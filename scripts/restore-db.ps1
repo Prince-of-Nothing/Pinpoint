@@ -112,7 +112,7 @@ $temp = Join-Path ([System.IO.Path]::GetTempPath()) ("pinpoint-restore-" + [guid
 try {
     Unprotect-Backup $opensslPath $File $temp
     Assert-PgDumpHeader $temp
-    $command = "compose -f `"$ComposeFile`" exec -T $Service pg_restore -U $DbUser -d $DbName --clean --if-exists --no-owner < `"$temp`""
+    $command = "docker compose -f `"$ComposeFile`" exec -T $Service pg_restore -U $DbUser -d $DbName --clean --if-exists --no-owner < `"$temp`""
     & cmd.exe /c $command
     if ($LASTEXITCODE -ne 0) {
         throw "pg_restore failed (exit $LASTEXITCODE); the database may be partially restored, inspect the output"

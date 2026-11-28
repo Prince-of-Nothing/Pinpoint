@@ -393,8 +393,8 @@ Full headless Chromium test (Puppeteer from the environment's shared
 `node_modules`):
 
 ```powershell
-$env:NODE_PATH="C:\Users\Dinusauuuur\AppData\Local\Temp\opencode\node_modules"
-$env:PINPOINT_OFFLINE_SCREENSHOT="C:\Users\Dinusauuuur\AppData\Local\Temp\opencode\web-offline-packs.png"
+$env:NODE_PATH="C:\Users\<user>\AppData\Local\Temp\opencode\node_modules"
+$env:PINPOINT_OFFLINE_SCREENSHOT="C:\Users\<user>\AppData\Local\Temp\opencode\web-offline-packs.png"
 node web/app/test/offline-smoke.mjs
 ```
 

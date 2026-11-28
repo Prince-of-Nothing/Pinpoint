@@ -375,10 +375,10 @@ Setup:
 cd tools/valhalla-web
 npm ci
 python prepare-sdk-dataset.py `
-  --tar C:\Users\Dinusauuuur\Desktop\git\Pinpoint\dist\offline\moldova\moldova-valhalla.tar `
-  --config C:\Users\Dinusauuuur\Desktop\git\Pinpoint\dist\offline\moldova\moldova-valhalla.json `
+  --tar C:\Users\<user>\Desktop\git\Pinpoint\dist\offline\moldova\moldova-valhalla.tar `
+  --config C:\Users\<user>\Desktop\git\Pinpoint\dist\offline\moldova\moldova-valhalla.json `
   --out .data\sdk-dataset
-$env:NODE_PATH = "C:\Users\Dinusauuuur\AppData\Local\Temp\opencode\node_modules"
+$env:NODE_PATH = "C:\Users\<user>\AppData\Local\Temp\opencode\node_modules"
 ```
 
 Positive path:

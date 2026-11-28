@@ -586,7 +586,7 @@ copy, not just the report table.
 ### P2.3 The README's screenshot-rebuild section is not reproducible
 
 `README.md:53-59` points at
-`C:\Users\Dinusauuuur\AppData\Local\Temp\opencode\today-ui-check.mjs` and
+`C:\Users\<user>\AppData\Local\Temp\opencode\today-ui-check.mjs` and
 `today-ui-live.mjs` "on the author's machine; they are not committed". An
 assessor cannot rerun this, and the absolute path exposes a local username.
 Either commit sanitized scripts under `docs/midterm2/tools/` with `.invalid`

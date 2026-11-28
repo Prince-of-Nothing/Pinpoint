@@ -9,7 +9,7 @@
 //! and a Chromium download:
 //!
 //! ```powershell
-//! $env:NODE_PATH="C:\Users\Dinusauuuur\AppData\Local\Temp\opencode\node_modules"
+//! $env:NODE_PATH="C:\Users\<user>\AppData\Local\Temp\opencode\node_modules"
 //! cargo test --locked --test map_route_e2e -- --ignored --nocapture
 //! ```
 //!

@@ -272,7 +272,7 @@ returned cookie and `X-CSRF-Token` were used for the resident 403 check and for
 Lighthouse:
 
 ```powershell
-$env:CHROME_PATH="C:\Users\Dinusauuuur\.cache\puppeteer\chrome\win64-156.0.8078.47\chrome-win64\chrome.exe"
+$env:CHROME_PATH="C:\Users\<user>\.cache\puppeteer\chrome\win64-156.0.8078.47\chrome-win64\chrome.exe"
 npx.cmd --yes lighthouse@12 https://pinpoint-uj4y.onrender.com/ `
   --only-categories=accessibility,best-practices `
   --output=json --output-path=lh-login.json `

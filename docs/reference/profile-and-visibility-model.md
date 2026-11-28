@@ -41,8 +41,8 @@ The mobile app controls presentation, but the backend must enforce
 visibility. It must authorize every profile, status, media, location, and
 relationship request based on the authenticated viewer and the target's
 current permissions. Hiding fields only in the app is not sufficient — see
-[Security Architecture §"Control sequence for a location read"](../architecture/security-architecture-and-data-protection.md#control-sequence-for-a-location-read).
+[Security Architecture §"Control sequence for a location read"](https://github.com/Prince-of-Nothing/Pinpoint/wiki).
 
 ---
 *Referenced from [Actors and Accounts](./actors-and-accounts.md) and
-[§8 Crosscutting Concepts](../architecture/crosscutting-concepts.md).*
+[§8 Crosscutting Concepts](https://github.com/Prince-of-Nothing/Pinpoint/wiki).*

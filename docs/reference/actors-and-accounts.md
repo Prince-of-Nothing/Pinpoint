@@ -41,4 +41,4 @@ relationship-based view rules, and
 `FriendRelationship`).
 
 ---
-*Referenced from [§8 Crosscutting Concepts](../architecture/crosscutting-concepts.md).*
+*Referenced from [§8 Crosscutting Concepts](https://github.com/Prince-of-Nothing/Pinpoint/wiki).*

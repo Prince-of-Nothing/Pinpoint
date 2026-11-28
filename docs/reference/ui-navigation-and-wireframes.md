@@ -21,5 +21,5 @@ Location status should never be hidden behind a social feed or ambiguous
 icon.
 
 ---
-*See [Location Sharing Lifecycle](../architecture/location-sharing-lifecycle.md)
+*See [Location Sharing Lifecycle](https://github.com/Prince-of-Nothing/Pinpoint/wiki)
 for the underlying flow these screens implement.*

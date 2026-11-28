@@ -1,0 +1,56 @@
+# The Moldova basemap for the Docker stack. Apply on top of the base file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.packs.yml up -d
+#
+# pack-fetch downloads the published Moldova PMTiles file once into a volume and
+# checks it against web/app/packs/moldova.json (length and SHA-256). The map
+# service then serves it from that volume at /map/packs/moldova/moldova.pmtiles,
+# with HTTP Range, and the gateway already forwards /map/ to the map service. So
+# the browser reads the basemap from this server, never from the release host.
+#
+# Combine with docker-compose.geo.yml for self-hosted search and routing.
+
+services:
+  # One-shot: fetch the pack into the shared volume, verified against the manifest.
+  pack-fetch:
+    image: curlimages/curl:8.10.1
+    restart: "no"
+    environment:
+      PACK_BASE_URL: ${PACK_BASE_URL:-https://github.com/Prince-of-Nothing/Pinpoint/releases/download/data-moldova-20261116}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        name=moldova.pmtiles
+        block=$$(grep -A3 "\"name\": \"$$name\"" /manifest/moldova.json)
+        bytes=$$(echo "$$block" | sed -n 's/.*"bytes": \([0-9][0-9]*\).*/\1/p')
+        sha=$$(echo "$$block" | sed -n 's/.*"sha256": "\([0-9a-f]*\)".*/\1/p')
+        [ -n "$$bytes" ] && [ -n "$$sha" ] || { echo "manifest entry for $$name not found"; exit 1; }
+        if [ -s "/packs/$$name" ] && [ "$$(wc -c < /packs/$$name)" = "$$bytes" ] \
+           && [ "$$(sha256sum /packs/$$name | cut -d' ' -f1)" = "$$sha" ]; then
+          echo "ok $$name (already present)"
+          exit 0
+        fi
+        curl -fsSL -o "/packs/$$name.part" "$$PACK_BASE_URL/$$name"
+        [ "$$(wc -c < /packs/$$name.part)" = "$$bytes" ] || { echo "size mismatch for $$name"; rm -f "/packs/$$name.part"; exit 1; }
+        [ "$$(sha256sum /packs/$$name.part | cut -d' ' -f1)" = "$$sha" ] || { echo "SHA-256 mismatch for $$name"; rm -f "/packs/$$name.part"; exit 1; }
+        mv "/packs/$$name.part" "/packs/$$name"
+        echo "ok $$name"
+    volumes:
+      - pack-data:/packs
+      - ./web/app/packs/moldova.json:/manifest/moldova.json:ro
+    networks:
+      - pinpoint-net
+
+  # The map service serves the verified file from the volume (read-only).
+  map:
+    environment:
+      PINPOINT_PACK_DIR: /packs
+    volumes:
+      - pack-data:/packs:ro
+    depends_on:
+      pack-fetch:
+        condition: service_completed_successfully
+
+volumes:
+  pack-data:

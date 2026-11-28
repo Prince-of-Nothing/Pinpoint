@@ -36,7 +36,7 @@ This directory contains visual assets referenced throughout the documentation.
 ## Referencing in Documentation
 
 ```markdown
-![Location Sharing Flow](../assets/ui-flows/location-sharing-sequence.png)
+*Location Sharing Flow: the diagram is not in the repository yet.*
 *Figure 1: Sequence diagram showing the location sharing initiation flow.*
 ```
 

@@ -790,6 +790,16 @@ async function readNotePhoto(file) {
   return canvas.toDataURL("image/jpeg", 0.82);
 }
 
+const EMPTY_MAP_DISMISSED_KEY = "pinpoint.emptyMapDismissed";
+
+function emptyMapDismissed() {
+  try {
+    return sessionStorage.getItem(EMPTY_MAP_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 async function updateMapEmptyState() {
   const el = $("map-empty-state");
   if (!el) return;
@@ -802,7 +812,9 @@ async function updateMapEmptyState() {
     // The offline module may not be ready; keep the prompt visible.
   }
   const online = Boolean($("online-map-toggle")?.checked);
-  el.classList.toggle("hidden", online || pack);
+  // A basemap is available when the server keeps the pack too.
+  const local = Boolean(await serverPackUrl());
+  el.classList.toggle("hidden", online || pack || local || emptyMapDismissed());
   const download = $("offline-map-download");
   if (download) download.hidden = pack;
 }
@@ -1571,7 +1583,8 @@ function stopMeasure(clear = true) {
 }
 
 async function createAppMap() {
-  const pmtilesUrl = await installedPmtilesUrl();
+  // Basemap: a pack installed on this device, else the copy kept on this server.
+  const pmtilesUrl = (await installedPmtilesUrl()) || (await serverPackUrl());
   const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
   mapApi = createMap({
     element: $("map"),
@@ -1584,6 +1597,7 @@ async function createAppMap() {
     },
     onLongPress: (point) => showMapMenu(point),
     onContextMenu: (point) => showMapMenu(point),
+    onFollowChange: (following) => syncLocateButton(following),
     onLoad: (api) => {
       api.setNoteMarkers(state.notes, (note) => showNote(note));
       if (state.trailVisible) api.drawTrail(state.history);
@@ -1596,6 +1610,28 @@ async function createAppMap() {
     getUserId: () => state.user?.id ?? "anon",
   });
   return mapApi;
+}
+
+const SERVER_PACK_URL = "/map/packs/moldova/moldova.pmtiles";
+let serverPackCheck = null;
+
+/**
+ * The Moldova basemap kept on this server. Only a copy served from disk counts:
+ * the server marks it `X-Pinpoint-Pack-Source: local`. An upstream-proxied copy
+ * is refused, because each tile would then be fetched from the release host and
+ * reveal the viewed area to it. Resolves to the URL or null, once per page.
+ */
+function serverPackUrl() {
+  if (!serverPackCheck) {
+    serverPackCheck = fetch(SERVER_PACK_URL, {
+      method: "HEAD",
+      cache: "no-store",
+      credentials: "same-origin",
+    })
+      .then((res) => res.ok && res.headers.get("X-Pinpoint-Pack-Source") === "local")
+      .catch(() => false);
+  }
+  return serverPackCheck.then((local) => (local ? SERVER_PACK_URL : null));
 }
 
 async function installedPmtilesUrl() {
@@ -1949,11 +1985,56 @@ $("diagnostic-form").addEventListener("submit", async (e) => {
   }
 });
 
+// The crosshair toggles follow: the first press finds the dot and keeps the
+// camera on it, a press while following stops that (the dot stays live for
+// route guidance). A drag over the map also stops the camera following.
+let locateUnwatch = null;
+
+function syncLocateButton(following) {
+  const btn = $("locate-button");
+  if (!btn) return;
+  btn.setAttribute("aria-pressed", String(Boolean(following)));
+  const label = following ? "Stop following my location" : "Locate me and follow";
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
+}
+
+function startLocateFollow(map) {
+  locateUnwatch?.();
+  locateUnwatch = map.watchSelf({
+    onError: (err, { fatal } = {}) => {
+      // Only a refused permission ends following; other errors pass and the
+      // device keeps reporting.
+      if (fatal) {
+        locateUnwatch = null;
+        map.setCameraFollow(false);
+        syncLocateButton(false);
+      }
+      setStatus(err.message, true);
+    },
+  });
+  map.setCameraFollow(true);
+  syncLocateButton(true);
+}
+
+function stopLocateFollow(map) {
+  locateUnwatch?.();
+  locateUnwatch = null;
+  map.setCameraFollow(false);
+  syncLocateButton(false);
+}
+
 $("locate-button").addEventListener("click", async () => {
   try {
     const map = await ensureMap();
+    if (map.isCameraFollowing()) {
+      stopLocateFollow(map);
+      setStatus("Stopped following your location.");
+      return;
+    }
     const fix = await map.locate();
-    setStatus(`Located: ${fix.lat.toFixed(5)}, ${fix.lon.toFixed(5)}`);
+    startLocateFollow(map);
+    setStatus(`Following you at ${fix.lat.toFixed(5)}, ${fix.lon.toFixed(5)}. Drag the map to look around.`);
   } catch (err) {
     setStatus(err.message, true);
   }
@@ -2333,6 +2414,14 @@ $("empty-online")?.addEventListener("click", () => {
   updateMapEmptyState();
 });
 $("online-map-toggle")?.addEventListener("change", updateMapEmptyState);
+$("empty-dismiss")?.addEventListener("click", () => {
+  try {
+    sessionStorage.setItem(EMPTY_MAP_DISMISSED_KEY, "1");
+  } catch {
+    // Storage blocked: the prompt simply hides for this view only.
+  }
+  $("map-empty-state")?.classList.add("hidden");
+});
 $("drawer-close")?.addEventListener("click", () => setDrawer(false));
 
 function setTrail(visible) {

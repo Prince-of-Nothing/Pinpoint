@@ -28,9 +28,10 @@ export DATABASE_URL=postgresql://pinpoint:$POSTGRES_PASSWORD@localhost:5432/pinp
 cargo run --bin pinpoint-server
 ```
 
-- Migrations v1–15 are applied at startup.
+- With Compose, Postgres has no host port by default. To run the server natively against the Compose database, start it with `docker compose -f docker-compose.yml -f docker-compose.dev-db.yml up -d db`, which publishes it on `127.0.0.1:5432` only.
+- Migrations v1–18 are applied at startup.
 - Sessions become PostgreSQL-authoritative: every authenticated `/api/` request reads the session row, so a revocation on another replica takes effect on the next request.
-- Session lifetime: `PINPOINT_SESSION_IDLE_MINUTES` (default 720 = 12 h) and `PINPOINT_SESSION_MAX_DAYS` (default 30).
+- Session lifetime: `PINPOINT_SESSION_IDLE_MINUTES` (default 120 = 2 h) and `PINPOINT_SESSION_MAX_DAYS` (default 30).
 - The private trail is pruned hourly after 7 days.
 
 ## 3. Full stack with Docker Compose
@@ -43,8 +44,9 @@ curl -fsS http://127.0.0.1:8000/health
 
 - `gateway` (nginx) is the only client entrypoint. It publishes only on loopback: `127.0.0.1:8000` HTTP and `127.0.0.1:8443` HTTPS. For a public host, start the `caddy` profile (`docker compose --profile public up -d`) with `PINPOINT_DOMAIN` set to your hostname; Caddy obtains the certificate and is the only container on ports 80 and 443. It routes `/api/v1/auth`, `/api/v1/users`, `/api/v1/locations`, `/api/v1/messages`, `/map` and `/` to healthy replicas.
 - Services: `auth` (:8001), `users` (:8002), `locations` (:8003), `map` (:8004), `messages` (:8007, via the gateway), `diag` (:8005), `admin` (:8006), `db` (Postgres 16) and `db-backup`.
+- Hosted servers use HTTPS: start the `public` profile with `PINPOINT_DOMAIN` set. The session cookie is `Secure` for every host except `localhost`, `127.0.0.1` and `::1`, so a browser that reaches a hosted name over plain HTTP does not keep the session.
 - Each app service runs two replicas by default; the gateway retries another healthy replica.
-- `diag` and `admin` publish their own ports for the dedicated consoles; the other services stay on the internal network.
+- Only `gateway` (loopback) and, with the `public` profile, `caddy` publish a port. `diag` and `admin` are reached through the gateway at `/api/v1/diagnostics/` and `/api/v1/admin/`, and `db` has no host port unless `docker-compose.dev-db.yml` is added.
 - The gateway answers `/api/v1/admin/` only from the host and the Docker network (`allow`/`deny` in `docker/nginx-gateway.conf`). To administer from elsewhere, use an SSH tunnel to the host.
 - First boot: wait until the services have created their tables, then apply the least-privilege grants and the cross-domain foreign keys as the superuser:
 
@@ -88,7 +90,7 @@ The restore script checks the `PGDMP` archive header and runs `pg_restore --clea
 
 - Use the `public` profile above (Caddy terminates TLS and the gateway trusts only its forwarding headers) and enable HSTS at the proxy. HTTPS sessions use `__Host-pinpoint_session` with `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/` and no `Domain`.
 - Set `DATABASE_URL` to a managed Postgres instance; enable backups and monitoring. The server applies migrations.
-- Set `PINPOINT_SESSION_IDLE_MINUTES=30` for a public host; the 12 h default is demo-friendly. Keep `PINPOINT_SESSION_MAX_DAYS=30`.
+- Set `PINPOINT_SESSION_IDLE_MINUTES=30` for a public host; the 2 h default suits daily use. Keep `PINPOINT_SESSION_MAX_DAYS=30`.
 - Set `PINPOINT_TILE_URL` to a self-hosted ODbL tile source. Never use `tile.openstreetmap.org`; the bundled fallback is demo-only.
 - Promote the first administrator deliberately; no demo accounts are seeded:
 

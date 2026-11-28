@@ -1,8 +1,12 @@
 # AGENTS.md — Pinpoint (Rust multiplatform)
 
+> **Commit rules:** before any git write (commit, push, tag or pull request), read
+> [`COMMIT_RULES.md`](COMMIT_RULES.md). It sets who commits, bans AI trailers and
+> footers, and keeps work on `Beta`.
+
 ## Repo shape (active — Rust only)
 
-- **Rust multiplatform client** (root crate `pinpoint-desktop` v3.0.0):
+- **Rust multiplatform client** (root crate `pinpoint-desktop` v3.0.1):
   `src/lib.rs` (portable core) + `src/main.rs` (desktop), eframe/egui UI +
   `reqwest`. One codebase for desktop / Android (`cargo-apk` + Gradle/Java
   bridge, ADR-0017) / iOS (`cargo-xcodebuild`) / wasm stub - see
@@ -97,6 +101,11 @@ Every commit is authored by the repository owner only. No `Co-authored-by:`
 trailers — not for teammates, not for bots (`qwen.ai[bot]`, copilot,
 dependabot).
 
+No AI trailers or footers in commit messages or PR bodies: no `Co-authored-by:`
+naming Claude, no `Claude-Session:` lines, no "Generated with Claude Code". Enable the
+repo hooks once per clone with `git config core.hooksPath .githooks`. The `commit-msg`
+hook rejects AI trailers, and the `pre-commit` hook rejects a Claude git identity.
+
 Prefix every subject with a type flag so history is scannable:
 
 - `[FEATURE] area: what was added` — new capability
@@ -126,7 +135,7 @@ All platform code lives in `src/platform.rs`; all OS branches are there.
 - `src/i18n.rs` — 79-language registry + `t()` + auto-detect.
 - `src/security/` — one mechanism per file (validation, rate_limit, encryption, audit, session, signing, mfa, password).
 - `src/patterns/` — Repository (InMemory + Postgres), Strategy, Command, State, Observer, Factory, Decorator, Proxy.
-- `src/server/` — Axum services: `mod.rs` (routers, /health, convergence middleware), `state/` (mod, store facade, users, friendships, locations, sessions, diagnostics), `*_handlers.rs`, `migrations.rs` (v1–15).
+- `src/server/` — Axum services: `mod.rs` (routers, /health, convergence middleware), `state/` (mod, store facade, users, friendships, locations, sessions, diagnostics), `*_handlers.rs`, `migrations.rs` (v1–18).
 - `src/bin/` — one binary per deployable (`pinpoint-server`, `auth`, `users`, `locations`, `map`, `diag` 8005, `admin` 8006).
 - `src/webapp/` — portable web clients (admin, kiosk, view-model).
 - `src/mobile/` — platform adapters (android, ios).

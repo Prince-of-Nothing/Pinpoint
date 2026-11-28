@@ -55,8 +55,11 @@ pub(crate) fn session_cookie(session_id: &str, secure: bool) -> String {
     }
 }
 
-/// HTTPS detection: TLS proxies (Render) forward the original scheme in
-/// `X-Forwarded-Proto`; an absolute-form `https` request URI also counts.
+/// Whether the session cookie gets `Secure`. HTTPS always does: TLS proxies
+/// forward the original scheme in `X-Forwarded-Proto`, and an absolute-form
+/// `https` request URI also counts. Plain HTTP is accepted only for a loopback
+/// host (local development). Any other host gets `Secure`, so a browser never
+/// keeps the session cookie from an unencrypted connection to a hosted server.
 pub(crate) fn request_is_secure(headers: &HeaderMap, uri: &axum::http::Uri) -> bool {
     uri.scheme_str() == Some("https")
         || headers
@@ -64,6 +67,31 @@ pub(crate) fn request_is_secure(headers: &HeaderMap, uri: &axum::http::Uri) -> b
             .and_then(|value| value.to_str().ok())
             .map(|proto| proto.eq_ignore_ascii_case("https"))
             .unwrap_or(false)
+        || host_is_remote(headers)
+}
+
+/// True when the `Host` header names a host other than loopback. A missing
+/// header counts as local: HTTP/1.1 requires one, so only in-process callers
+/// omit it.
+fn host_is_remote(headers: &HeaderMap) -> bool {
+    let Some(host) = headers
+        .get(axum::http::header::HOST)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    // Drop the port. A bracketed IPv6 literal such as `[::1]:8000` keeps only `::1`.
+    let name = match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or_default(),
+        None => host.rsplit_once(':').map_or(host, |(name, _)| name),
+    };
+    let loopback_name =
+        name.eq_ignore_ascii_case("localhost") || name.to_ascii_lowercase().ends_with(".localhost");
+    let loopback_ip = name
+        .parse::<std::net::IpAddr>()
+        .map(|ip| ip.is_loopback())
+        .unwrap_or(false);
+    !(loopback_name || loopback_ip)
 }
 
 /// Both names are cleared: a client may still hold the legacy HTTP cookie
@@ -121,7 +149,10 @@ fn unauthenticated() -> axum::response::Response {
 
 /// Count one failed sign-in and lock the account for 15 minutes after five in a row.
 fn record_failed_login(state: &AppState, user_id: i64) {
-    let mut store = state.store.lock().unwrap();
+    let mut store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(u) = store.users.iter_mut().find(|u| u.id == user_id) {
         u.failed_login_attempts = u.failed_login_attempts.saturating_add(1);
         if u.failed_login_attempts >= 5 {
@@ -154,7 +185,10 @@ pub async fn login(
     };
     // Scope the store lock so it is never held across the session await.
     let user = {
-        let store = state.store.lock().unwrap();
+        let store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         store.find_user_by_email(email).cloned()
     };
     let Some(user) = user else {
@@ -192,7 +226,10 @@ pub async fn login(
     // Transparent upgrade: legacy PBKDF2 hashes are re-hashed to Argon2id.
     if crate::security::password::needs_rehash(user.password_hash.as_deref().unwrap_or_default()) {
         let new_hash = crate::security::password::hash_password(password, 0);
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(u) = store.users.iter_mut().find(|u| u.id == user_id) {
             u.password_hash = Some(new_hash);
         }
@@ -207,7 +244,10 @@ pub async fn login(
             .and_then(|s| crate::security::mfa::verify_totp(s, code, now));
         match step {
             Some(st) if st > user.mfa_last_step => {
-                let mut store = state.store.lock().unwrap();
+                let mut store = state
+                    .store
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if let Some(u) = store.users.iter_mut().find(|u| u.id == user.id) {
                     u.mfa_last_step = st;
                 }
@@ -226,7 +266,10 @@ pub async fn login(
 
     // Reset only once the whole sign-in has succeeded, including the MFA step.
     {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(u) = store.users.iter_mut().find(|u| u.id == user_id) {
             u.failed_login_attempts = 0;
             u.locked_until = None;
@@ -275,7 +318,10 @@ pub async fn register(
     }
     // The email pre-check avoids a duplicate insert and a confusing error.
     {
-        let store = state.store.lock().unwrap();
+        let store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if store.find_user_by_email(&email).is_some() {
             // Same answer as any other refused sign-up, so the response never
             // confirms that an address already has an account.
@@ -319,7 +365,10 @@ pub async fn register(
         identity_subject: None,
     };
     {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         store.next_user_id = store.next_user_id.max(id + 1);
         store.users.push(user.clone());
     }
@@ -372,7 +421,10 @@ pub async fn session(
     let Some(Extension(cu)) = cu else {
         return unauthenticated();
     };
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(user) = store.find_user_by_id(cu.user_id).cloned() else {
         return unauthenticated();
     };
@@ -391,7 +443,10 @@ pub async fn me(
     let Some(Extension(cu)) = cu else {
         return unauthenticated();
     };
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     match store.find_user_by_id(cu.user_id) {
         Some(user) => {
             let mut resp = (StatusCode::OK, Json(user_json(user))).into_response();
@@ -413,7 +468,10 @@ pub async fn mfa_enroll(
     let Some(Extension(cu)) = cu else {
         return unauthenticated();
     };
-    let mut store = state.store.lock().unwrap();
+    let mut store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(me) = store.find_user_by_id(cu.user_id).cloned() else {
         return unauthenticated();
     };
@@ -442,7 +500,10 @@ pub async fn mfa_verify(
     };
     let code = body.get("code").and_then(Value::as_str).unwrap_or("");
     let now = chrono::Utc::now().timestamp() as u64;
-    let mut store = state.store.lock().unwrap();
+    let mut store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(user) = store.users.iter_mut().find(|u| u.id == cu.user_id) else {
         return unauthenticated();
     };
@@ -471,7 +532,10 @@ pub async fn mfa_status(
     let Some(Extension(cu)) = cu else {
         return unauthenticated();
     };
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let enabled = store
         .find_user_by_id(cu.user_id)
         .map(|u| u.mfa_enabled)
@@ -493,7 +557,10 @@ pub async fn mfa_disable(
     };
     let code = body.get("code").and_then(Value::as_str).unwrap_or("");
     let now = chrono::Utc::now().timestamp() as u64;
-    let mut store = state.store.lock().unwrap();
+    let mut store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(user) = store.users.iter_mut().find(|u| u.id == cu.user_id) else {
         return unauthenticated();
     };
@@ -546,7 +613,10 @@ pub async fn change_password(
         );
     }
     {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(user) = store.users.iter_mut().find(|u| u.id == cu.user_id) else {
             return unauthenticated();
         };
@@ -778,7 +848,10 @@ pub async fn anonymous(
     let recovery_hash = recovery_code_hash(&recovery_code);
 
     let (id, user) = {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let id = store.next_user_id;
         store.next_user_id += 1;
         let user = crate::models::User {
@@ -840,7 +913,10 @@ pub async fn anonymous_recover(
     let new_hash = recovery_code_hash(&new_code);
 
     let user = {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(index) = store.users.iter().position(|u| {
             u.auth_method == "anonymous" && u.recovery_code_hash.as_deref() == Some(hash.as_str())
         }) else {
@@ -902,6 +978,67 @@ mod registration_tests {
             &HeaderMap::new(),
             &axum::http::Uri::from_static("https://pinpoint.example/api/v1/auth/login")
         ));
+    }
+
+    #[test]
+    fn plain_http_is_secure_only_for_a_loopback_host() {
+        let uri = axum::http::Uri::from_static("/api/v1/auth/login");
+        let with_host = |host: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(axum::http::header::HOST, host.parse().unwrap());
+            headers
+        };
+        for local in [
+            "127.0.0.1:8000",
+            "localhost:8000",
+            "[::1]:8000",
+            "app.localhost",
+            "127.0.0.2",
+        ] {
+            assert!(
+                !request_is_secure(&with_host(local), &uri),
+                "{local} is local"
+            );
+        }
+        for remote in [
+            "pinpoint.example",
+            "pinpoint.example:8000",
+            "10.0.0.5:8000",
+            "[2001:db8::1]",
+        ] {
+            assert!(
+                request_is_secure(&with_host(remote), &uri),
+                "{remote} must be Secure"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_poisoned_store_lock_does_not_stop_the_next_request() {
+        let state = AppState::new();
+        let store = state.store.clone();
+        // A handler that panics while it holds the store lock poisons the mutex.
+        let _ = std::thread::spawn(move || {
+            let _guard = store.lock().unwrap();
+            panic!("handler panic while holding the store lock");
+        })
+        .join();
+        assert!(state.store.is_poisoned());
+        let app = crate::server::router(state);
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/register")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"email":"after-poison@example.com","password":"StrongPass!2026","full_name":"After Poison"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CREATED);
     }
 
     #[tokio::test]
@@ -1197,8 +1334,19 @@ mod registration_tests {
         let body = json_body(response).await;
         let csrf = body["csrf_token"].as_str().unwrap().to_string();
 
-        let users_before = { store.lock().unwrap().users.len() };
-        let sessions_before = { sessions.lock().unwrap().len() };
+        let users_before = {
+            store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .users
+                .len()
+        };
+        let sessions_before = {
+            sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .len()
+        };
 
         let response = post_json(
             &app,
@@ -1209,8 +1357,25 @@ mod registration_tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::CONFLICT);
-        assert_eq!({ store.lock().unwrap().users.len() }, users_before);
-        assert_eq!({ sessions.lock().unwrap().len() }, sessions_before);
+        assert_eq!(
+            {
+                store
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .users
+                    .len()
+            },
+            users_before
+        );
+        assert_eq!(
+            {
+                sessions
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .len()
+            },
+            sessions_before
+        );
     }
 
     #[tokio::test]

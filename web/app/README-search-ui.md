@@ -35,8 +35,8 @@ stage: © OpenStreetMap contributors · ODbL 1.0.
 ## Run the smoke test
 
 ```powershell
-$env:NODE_PATH="C:\Users\Dinusauuuur\AppData\Local\Temp\opencode\node_modules"
-$env:PINPOINT_SCREENSHOT="C:\Users\Dinusauuuur\AppData\Local\Temp\opencode\search-ui.png"
+$env:NODE_PATH="C:\Users\<user>\AppData\Local\Temp\opencode\node_modules"
+$env:PINPOINT_SCREENSHOT="C:\Users\<user>\AppData\Local\Temp\opencode\search-ui.png"
 node web/app/test/search-ui.mjs
 ```
 

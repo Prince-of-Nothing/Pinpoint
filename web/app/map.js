@@ -53,6 +53,7 @@ const EMPTY_FEATURES = { type: "FeatureCollection", features: [] };
  * @param {string} [options.styleUrl]
  * @param {(api: object) => void} [options.onLoad]
  * @param {(error: Error) => void} [options.onError]
+ * @param {(following: boolean) => void} [options.onFollowChange] fires when camera follow turns on or off.
  */
 export function createMap({
   element,
@@ -66,6 +67,7 @@ export function createMap({
   styleUrl,
   onLoad,
   onError,
+  onFollowChange,
 } = {}) {
   const container =
     typeof element === "string" ? document.querySelector(element) : element;
@@ -113,6 +115,10 @@ export function createMap({
   let measureMarkers = [];
   let friendLocations = [];
   let friendLabels = [];
+  // One device watch serves the dot, camera follow and route guidance.
+  let selfWatchId = null;
+  const selfWatchers = new Set();
+  let cameraFollow = false;
   let navigationControl = null;
   let scaleControl = null;
   let fullscreenControl = null;
@@ -152,6 +158,7 @@ export function createMap({
           fullscreenControl = new maplibregl.FullscreenControl();
           map.addControl(fullscreenControl, "bottom-right");
         }
+        // A user drag means "look elsewhere": stop camera follow, keep the dot live.
         // A style switch drops the adapter's accuracy layers; re-add them.
         map.on("style.load", () => {
           if (!destroyed) applyExtraLayers();
@@ -211,6 +218,29 @@ export function createMap({
     }
   }
   container.addEventListener("contextmenu", handleContextMenu);
+
+  // A press that travels across the map is the user looking elsewhere: camera
+  // follow stops, the dot stays live. Read from the DOM so it does not depend on
+  // which MapLibre event carries the user gesture.
+  const PAN_TOLERANCE_PX = 8;
+  let panStart = null;
+  function onPanDown(event) {
+    panStart = { x: event.clientX, y: event.clientY };
+  }
+  function onPanMove(event) {
+    if (!panStart || destroyed) return;
+    if (Math.hypot(event.clientX - panStart.x, event.clientY - panStart.y) > PAN_TOLERANCE_PX) {
+      panStart = null;
+      setCameraFollowState(false);
+    }
+  }
+  function onPanEnd() {
+    panStart = null;
+  }
+  container.addEventListener("pointerdown", onPanDown);
+  container.addEventListener("pointermove", onPanMove);
+  window.addEventListener("pointerup", onPanEnd);
+  window.addEventListener("pointercancel", onPanEnd);
 
   base.setTheme(currentTheme);
 
@@ -294,6 +324,10 @@ export function createMap({
     clearMeasure,
     setNoteMarkers,
     locate,
+    getSelf,
+    watchSelf,
+    setCameraFollow,
+    isCameraFollowing: () => cameraFollow,
     setTheme,
     getTheme,
     setOnline,
@@ -406,6 +440,8 @@ export function createMap({
     applySelfLocation();
     if (fly) {
       map.flyTo([lat, lon], Math.max(map.getZoom(), 15), { duration: 0.6 });
+    } else if (cameraFollow && mapReady) {
+      base.getMap()?.easeTo({ center: [lon, lat], duration: 400 });
     }
   }
 
@@ -413,6 +449,92 @@ export function createMap({
     if (destroyed) return;
     self = null;
     applySelfLocation();
+  }
+
+  /** The last known position, or null: `{ lat, lon, accuracy }`. */
+  function getSelf() {
+    return self ? { lat: self.lat, lon: self.lon, accuracy: self.accuracy } : null;
+  }
+
+  function setCameraFollowState(on) {
+    const next = Boolean(on) && !destroyed;
+    if (next === cameraFollow) return;
+    cameraFollow = next;
+    if (typeof onFollowChange === "function") onFollowChange(next);
+    if (next && self && mapReady) {
+      base.getMap()?.easeTo({ center: [self.lon, self.lat], duration: 400 });
+    }
+  }
+
+  /** Keep the camera on the dot while a watch runs (drag turns this off). */
+  function setCameraFollow(on) {
+    if (destroyed) return;
+    setCameraFollowState(on);
+  }
+
+  /**
+   * Subscribe to live position fixes. The first subscriber starts the device
+   * watch; the last one to unsubscribe stops it. Returns the unsubscribe
+   * function. `onError(Error, { fatal })` runs for each device error. Only a
+   * refused permission is `fatal`: the watch then ends. Other errors are
+   * passing problems and the watch keeps listening.
+   */
+  function watchSelf({ onFix, onError: onWatchError } = {}) {
+    if (destroyed) return () => {};
+    const watcher = { onFix, onError: onWatchError };
+    selfWatchers.add(watcher);
+    if (selfWatchId == null) {
+      if (!locationAvailable()) {
+        selfWatchers.delete(watcher);
+        if (typeof onWatchError === "function") onWatchError(new Error(locationUnavailableMessage()), { fatal: true });
+        return () => {};
+      }
+      selfWatchId = navigator.geolocation.watchPosition(
+        (position) => {
+          const fix = {
+            lat: position.coords.latitude,
+            lon: position.coords.longitude,
+            accuracy: position.coords.accuracy,
+          };
+          setSelfLocation(fix);
+          for (const entry of [...selfWatchers]) {
+            if (typeof entry.onFix === "function") entry.onFix(fix);
+          }
+        },
+        (error) => {
+          // Only "permission denied" (code 1) ends a watch. A timeout or an
+          // unavailable fix is transient: the device keeps reporting, so the
+          // watch stays and the listeners are told it is a passing problem.
+          const fatal = error?.code === 1;
+          const reason = new Error(locationErrorMessage(error));
+          if (fatal) {
+            const failed = [...selfWatchers];
+            selfWatchers.clear();
+            stopSelfWatch();
+            for (const entry of failed) {
+              if (typeof entry.onError === "function") entry.onError(reason, { fatal: true });
+            }
+            return;
+          }
+          for (const entry of [...selfWatchers]) {
+            if (typeof entry.onError === "function") entry.onError(reason, { fatal: false });
+          }
+        },
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 },
+      );
+    }
+    return () => {
+      selfWatchers.delete(watcher);
+      if (selfWatchers.size === 0) stopSelfWatch();
+    };
+  }
+
+  function stopSelfWatch() {
+    if (selfWatchId != null && typeof navigator !== "undefined" && navigator.geolocation) {
+      navigator.geolocation.clearWatch(selfWatchId);
+    }
+    selfWatchId = null;
+    if (cameraFollow) setCameraFollowState(false);
   }
 
   // Skipped mid basemap switch; the style.load handler re-applies it.
@@ -424,9 +546,6 @@ export function createMap({
     if (!mapReady) return;
     const live = base.getMap();
     if (!live) return;
-
-    selfMarker?.remove();
-    selfMarker = null;
 
     const data =
       self && self.accuracy > 0 && self.accuracy < 5000
@@ -462,7 +581,17 @@ export function createMap({
       live.getSource(SELF_SOURCE).setData(data);
     }
 
-    if (!self) return;
+    if (!self) {
+      selfMarker?.remove();
+      selfMarker = null;
+      return;
+    }
+    // Move the existing dot on each fix instead of rebuilding it.
+    if (selfMarker && selfMarker.getElement()?.isConnected) {
+      selfMarker.setLngLat([self.lon, self.lat]);
+      return;
+    }
+    selfMarker?.remove();
     const element = document.createElement("div");
     element.className = "pin-self";
     const dot = document.createElement("span");
@@ -476,10 +605,11 @@ export function createMap({
       .addTo(live);
   }
 
+  /** One fix, then the dot moves there and the map flies to it. */
   function locate() {
     return new Promise((resolve, reject) => {
-      if (!navigator.geolocation) {
-        reject(new Error("Geolocation is not available in this browser."));
+      if (!locationAvailable()) {
+        reject(new Error(locationUnavailableMessage()));
         return;
       }
       navigator.geolocation.getCurrentPosition(
@@ -492,14 +622,7 @@ export function createMap({
           setSelfLocation(fix, { fly: true });
           resolve(fix);
         },
-        (error) => {
-          const messages = {
-            1: "Location permission is blocked. Allow it in your browser's site settings, then try again.",
-            2: "Location is unavailable. Turn on device Location and try again.",
-            3: "Location request timed out. Try again.",
-          };
-          reject(new Error(messages[error?.code] ?? "Location unavailable - try again."));
-        },
+        (error) => reject(new Error(locationErrorMessage(error))),
         { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 },
       );
     });
@@ -986,12 +1109,18 @@ export function createMap({
 
   function destroy() {
     if (destroyed) return;
+    stopSelfWatch();
+    selfWatchers.clear();
     destroyed = true;
     onlineSeq += 1;
     onlineBusy = false;
     onlineToggle?.removeEventListener("change", onOnlineToggle);
     unsubscribeClick();
     container.removeEventListener("contextmenu", handleContextMenu);
+    container.removeEventListener("pointerdown", onPanDown);
+    container.removeEventListener("pointermove", onPanMove);
+    window.removeEventListener("pointerup", onPanEnd);
+    window.removeEventListener("pointercancel", onPanEnd);
     selectedMarker?.remove();
     selectedMarker = null;
     selfMarker?.remove();
@@ -1024,6 +1153,31 @@ export function createMap({
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * Device location needs a secure context: https, or localhost on this device.
+ * Plain http on another host has no `navigator.geolocation` at all.
+ */
+function locationAvailable() {
+  return typeof navigator !== "undefined" && Boolean(navigator.geolocation) && globalThis.isSecureContext !== false;
+}
+
+function locationUnavailableMessage() {
+  if (globalThis.isSecureContext === false) {
+    return "Location needs a secure connection. Open Pinpoint over https, or on this computer as localhost.";
+  }
+  return "Location is not available in this browser.";
+}
+
+/** The words the user sees for a failed position request. */
+export function locationErrorMessage(error) {
+  const messages = {
+    1: "Location is blocked for this site. Allow it in your browser's site settings, then press the location button again.",
+    2: "Location is unavailable. Turn on device Location and try again.",
+    3: "Location request timed out. Try again.",
+  };
+  return messages[error?.code] ?? "Location is unavailable right now. Try again.";
+}
 
 function readConfig(key, metaName) {
   const config = globalThis.PINPOINT_MAP_CONFIG;

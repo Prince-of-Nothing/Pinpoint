@@ -198,7 +198,9 @@ impl PinpointAppUI {
                             ui.label(RichText::new("Verified").size(12.0).color(theme::SUCCESS));
                         }
                         SafetyState::Changed => {
-                            ui.label(RichText::new("Changed").size(12.0).color(theme::ACCENT));
+                            // A changed key is a warning, so it reads in the danger colour
+                            // beside the header, not only inside the info window.
+                            ui.label(RichText::new("Key changed").size(12.0).color(theme::DANGER));
                         }
                         SafetyState::Unverified => {}
                     }
@@ -302,6 +304,18 @@ impl PinpointAppUI {
         if peer.is_none() {
             return;
         }
+        // A friend whose safety number changed must be compared again before
+        // anything goes to them. The draft stays in the composer meanwhile.
+        let send_allowed = match peer.and_then(|peer| self.peer_safety_state(peer)) {
+            Some(state) => can_send_to(state),
+            None => true,
+        };
+        if !send_allowed {
+            theme::caption(
+                ui,
+                "Their safety number changed. Compare it again before you send.",
+            );
+        }
         ui.horizontal(|ui| {
             let send_width = 74.0;
             let input_width = (ui.available_width() - send_width - 8.0).max(120.0);
@@ -316,13 +330,29 @@ impl PinpointAppUI {
                 input.request_focus();
                 self.message_focus_composer = false;
             }
-            if theme::primary_button(ui, "Send").clicked() || enter {
+            if (theme::primary_button(ui, "Send").clicked() || enter) && send_allowed {
                 if let Some(text) = message_to_send(&self.message_draft) {
                     self.message_draft.clear();
                     self.spawn_action(PendingAction::SendMessage { friend_id, text }, ctx);
                 }
             }
         });
+    }
+
+    /// The safety state of a friend's current key, or `None` while either side has
+    /// no key to compare.
+    fn peer_safety_state(&self, peer: &MessagePeer) -> Option<SafetyState> {
+        let my_id = {
+            let data = self.app.data();
+            let id = data.lock().unwrap().user.as_ref().map(|user| user.id);
+            id
+        };
+        let mine = self.app.message_public_bundle()?;
+        let theirs = peer.key.as_ref()?;
+        let safety = safety_number(&mine, my_id?, theirs, peer.user_id)?;
+        let data = self.app.data();
+        let data = data.lock().unwrap();
+        Some(data.safety_state(peer.user_id, &safety))
     }
 
     pub(crate) fn select_message_friend(&mut self, friend_id: i64, ctx: &egui::Context) {
@@ -372,6 +402,12 @@ pub(crate) fn safety_status_text(state: SafetyState) -> &'static str {
 /// Only a number that is not yet checked offers "Mark as verified".
 pub(crate) fn can_mark_verified(state: SafetyState) -> bool {
     state != SafetyState::Verified
+}
+
+/// Sending waits while a friend's safety number has changed and nobody has
+/// compared it again. Marking it verified is the way back to sending.
+pub(crate) fn can_send_to(state: SafetyState) -> bool {
+    state != SafetyState::Changed
 }
 
 #[cfg(test)]
@@ -448,5 +484,12 @@ mod tests {
         assert!(super::can_mark_verified(SafetyState::Unverified));
         assert!(super::can_mark_verified(SafetyState::Changed));
         assert!(!super::can_mark_verified(SafetyState::Verified));
+    }
+
+    #[test]
+    fn a_changed_safety_number_holds_sending_until_it_is_verified() {
+        assert!(super::can_send_to(SafetyState::Unverified));
+        assert!(super::can_send_to(SafetyState::Verified));
+        assert!(!super::can_send_to(SafetyState::Changed));
     }
 }

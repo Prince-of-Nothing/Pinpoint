@@ -27,6 +27,10 @@ pub mod i18n;
 pub mod local_route;
 pub mod logging;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod map_friends;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod map_search;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod mobile;
 pub mod models;
 #[cfg(not(target_arch = "wasm32"))]

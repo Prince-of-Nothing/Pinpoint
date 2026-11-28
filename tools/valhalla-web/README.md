@@ -44,12 +44,12 @@ npm run install:jansoft
 # Build the experimental valhalla-browser dataset from the M1 tar.
 # This writes ~120 MB; add --with-tiles for another ~120 MB.
 python prepare-sdk-dataset.py `
-  --tar C:\Users\Dinusauuuur\Desktop\git\Pinpoint\dist\offline\moldova\moldova-valhalla.tar `
-  --config C:\Users\Dinusauuuur\Desktop\git\Pinpoint\dist\offline\moldova\moldova-valhalla.json `
+  --tar C:\Users\<user>\Desktop\git\Pinpoint\dist\offline\moldova\moldova-valhalla.tar `
+  --config C:\Users\<user>\Desktop\git\Pinpoint\dist\offline\moldova\moldova-valhalla.json `
   --out .data\sdk-dataset
 
-$env:PINPOINT_MOLDOVA_TAR = "C:\Users\Dinusauuuur\Desktop\git\Pinpoint\dist\offline\moldova\moldova-valhalla.tar"
-$env:NODE_PATH = "C:\Users\Dinusauuuur\AppData\Local\Temp\opencode\node_modules"
+$env:PINPOINT_MOLDOVA_TAR = "C:\Users\<user>\Desktop\git\Pinpoint\dist\offline\moldova\moldova-valhalla.tar"
+$env:NODE_PATH = "C:\Users\<user>\AppData\Local\Temp\opencode\node_modules"
 node run.mjs
 ```
 

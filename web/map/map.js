@@ -19,7 +19,6 @@ const LOCATION_LAYER = "pinpoint-locations-circles";
 const ROUTE_SOURCE = "pinpoint-route";
 const ROUTE_CASING_LAYER = "pinpoint-route-casing";
 const ROUTE_LINE_LAYER = "pinpoint-route-line";
-const STYLE_ELEMENT_ID = "pinpoint-map-styles";
 
 const PRECISION_COLORS = {
   exact: "#34d399",
@@ -82,35 +81,23 @@ const THEME_PAINT = {
   },
 };
 
-const MAP_CSS = `
-.pinpoint-map {
-  position: relative;
-  background: #f4f1ea;
-  --pinpoint-popup-bg: #ffffff;
-  --pinpoint-popup-fg: #111827;
-  --pinpoint-popup-muted: #667085;
-}
-.pinpoint-map--dark {
-  background: #11161d;
-  --pinpoint-popup-bg: #1b232e;
-  --pinpoint-popup-fg: #f3f4f6;
-  --pinpoint-popup-muted: #a6b0bf;
-}
-.pinpoint-map .maplibregl-canvas { outline: none; }
-.pinpoint-map .maplibregl-popup-content {
-  background: var(--pinpoint-popup-bg);
-  color: var(--pinpoint-popup-fg);
-  border-radius: 10px;
-  padding: 10px 12px;
-  font: 13px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  box-shadow: 0 10px 30px rgb(15 23 42 / 22%);
-}
-.pinpoint-map .maplibregl-popup-tip { border-top-color: var(--pinpoint-popup-bg); }
-.pinpoint-map .maplibregl-popup-close-button { color: var(--pinpoint-popup-muted); }
-.pinpoint-popup-content { display: flex; flex-direction: column; gap: 2px; }
-.pinpoint-popup-content strong { font-size: 13px; font-weight: 650; }
-.pinpoint-popup-content span { color: var(--pinpoint-popup-muted); font-size: 11px; }
-`;
+// Rules for the popup and the theme; see injectStyles for how they are applied.
+const CLICK_TOLERANCE_PX = 8;
+
+const MAP_RULES = [
+  ".pinpoint-map { position: relative; background: #f4f1ea; --pinpoint-popup-bg: #ffffff; --pinpoint-popup-fg: #111827; --pinpoint-popup-muted: #667085; }",
+  ".pinpoint-map--dark { background: #11161d; --pinpoint-popup-bg: #1b232e; --pinpoint-popup-fg: #f3f4f6; --pinpoint-popup-muted: #a6b0bf; }",
+  ".pinpoint-map .maplibregl-canvas { outline: none; }",
+  '.pinpoint-map .maplibregl-popup-content { background: var(--pinpoint-popup-bg); color: var(--pinpoint-popup-fg); border-radius: 10px; padding: 10px 12px; font: 13px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; box-shadow: 0 10px 30px rgb(15 23 42 / 22%); }',
+  ".pinpoint-map .maplibregl-popup-tip { border-top-color: var(--pinpoint-popup-bg); }",
+  ".pinpoint-map .maplibregl-popup-close-button { color: var(--pinpoint-popup-muted); }",
+  ".pinpoint-popup-content { display: flex; flex-direction: column; gap: 2px; }",
+  ".pinpoint-popup-content strong { font-size: 13px; font-weight: 650; }",
+  ".pinpoint-popup-content span { color: var(--pinpoint-popup-muted); font-size: 11px; }",
+  ".pinpoint-self { display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }",
+  ".pinpoint-self__dot { width: 14px; height: 14px; border-radius: 50%; background: #34d399; box-shadow: 0 0 0 4px rgb(52 211 153 / 25%), 0 0 0 1px #ffffff; }",
+  ".pinpoint-self__label { font: 600 11px/1 ui-sans-serif, system-ui, sans-serif; color: #ffffff; background: rgb(17 24 39 / 85%); padding: 3px 6px; border-radius: 6px; }",
+];
 
 let pmtilesPromise = null;
 let pmtilesProtocolReady = false;
@@ -199,12 +186,26 @@ async function loadStyle(styleUrl, pmtilesUrl) {
   return bindPmtilesStyle(await response.json(), pmtilesUrl);
 }
 
+let stylesInjected = false;
+
+/**
+ * Add the popup and theme rules once. They go in as a constructable stylesheet
+ * (adoptedStyleSheets), which a `style-src 'self'` page CSP does not block; a
+ * `<style>` element would be refused. Engines without constructable sheets keep
+ * the MapLibre defaults, and the map still works.
+ */
 function injectStyles() {
-  if (document.getElementById(STYLE_ELEMENT_ID)) return;
-  const style = document.createElement("style");
-  style.id = STYLE_ELEMENT_ID;
-  style.textContent = MAP_CSS;
-  document.head.appendChild(style);
+  if (stylesInjected) return;
+  stylesInjected = true;
+  if (typeof CSSStyleSheet !== "function" || !("replaceSync" in CSSStyleSheet.prototype)) return;
+  if (!Array.isArray(document.adoptedStyleSheets)) return;
+  try {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(MAP_RULES.join("\n"));
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  } catch {
+    // The rules did not parse on this engine; the MapLibre defaults apply.
+  }
 }
 
 function toGeoJSON(locations) {
@@ -347,8 +348,61 @@ export function createMap({
   let pressTimer = null;
   let pressStart = null;
   let longPressFired = false;
+  // Where the pointer went down, and whether it has since moved past the click
+  // tolerance: a drag that ends over a feature or the map must not also click.
+  let pointerDownAt = null;
+  let pointerMoved = false;
+
+  let selfFix = null;
+  let selfMarker = null;
+
+  /** The device position: one labelled dot, placed once the map is loaded. */
+  function setSelf(fix) {
+    const lat = Number(fix?.lat ?? fix?.latitude);
+    const lon = Number(fix?.lon ?? fix?.longitude);
+    if (destroyed || !Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+    selfFix = { lat, lon, accuracy: Number(fix?.accuracy) || 0 };
+    applySelf();
+    return true;
+  }
+
+  function clearSelf() {
+    selfFix = null;
+    applySelf();
+  }
+
+  function getSelf() {
+    return selfFix ? { ...selfFix } : null;
+  }
+
+  function applySelf() {
+    if (destroyed || !loaded || !map) return;
+    if (!selfFix) {
+      selfMarker?.remove();
+      selfMarker = null;
+      return;
+    }
+    if (selfMarker) {
+      selfMarker.setLngLat([selfFix.lon, selfFix.lat]);
+      return;
+    }
+    const element = document.createElement("div");
+    element.className = "pinpoint-self";
+    const dot = document.createElement("span");
+    dot.className = "pinpoint-self__dot";
+    const label = document.createElement("span");
+    label.className = "pinpoint-self__label";
+    label.textContent = "You";
+    element.append(dot, label);
+    selfMarker = new maplibregl.Marker({ element, anchor: "center" })
+      .setLngLat([selfFix.lon, selfFix.lat])
+      .addTo(map);
+  }
 
   const handle = {
+    setSelf,
+    clearSelf,
+    getSelf,
     setLocations,
     onClick,
     setTheme,
@@ -377,6 +431,9 @@ export function createMap({
   }
 
   function startPress(event) {
+    const down = event.point ?? { x: 0, y: 0 };
+    pointerDownAt = { x: down.x, y: down.y };
+    pointerMoved = false;
     if (destroyed || typeof onLongPress !== "function") return;
     const button = event.originalEvent?.button;
     if (button !== undefined && button !== 0) return;
@@ -393,14 +450,18 @@ export function createMap({
   }
 
   function movePress(event) {
-    if (!pressStart || pressTimer === null) return;
     const point = event.point ?? { x: 0, y: 0 };
+    if (pointerDownAt && Math.hypot(point.x - pointerDownAt.x, point.y - pointerDownAt.y) > CLICK_TOLERANCE_PX) {
+      pointerMoved = true;
+    }
+    if (!pressStart || pressTimer === null) return;
     if (Math.hypot(point.x - pressStart.x, point.y - pressStart.y) > 8) {
       clearPress();
     }
   }
 
   function endPress() {
+    pointerDownAt = null;
     const fired = longPressFired;
     clearPress();
     if (fired) {
@@ -430,6 +491,7 @@ export function createMap({
 
     map.on("click", LOCATION_LAYER, (event) => {
       if (longPressFired) return;
+      if (pointerMoved) return;
       const feature = event.features?.[0];
       if (!feature) return;
 
@@ -685,6 +747,8 @@ export function createMap({
     pendingRoute = null;
     popup?.remove();
     popup = null;
+    selfMarker?.remove();
+    selfMarker = null;
     map?.remove();
     map = null;
     loaded = false;
@@ -743,6 +807,7 @@ export function createMap({
       map.on("click", (event) => {
         if (destroyed) return;
         if (longPressFired) return;
+        if (pointerMoved) return;
         const position = { lat: event.lngLat.lat, lon: event.lngLat.lng };
         for (const callback of clickListeners) callback(position);
       });

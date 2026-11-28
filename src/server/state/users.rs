@@ -42,7 +42,10 @@ impl AppState {
         if rows.is_empty() {
             return false;
         }
-        let deleted = self.deleted_users.lock().unwrap();
+        let deleted = self
+            .deleted_users
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (
             id,
             email,
@@ -174,7 +177,10 @@ impl AppState {
             }
             return Err("user insert failed".to_string());
         }
-        let mut store = self.store.lock().unwrap();
+        let mut store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let id = store.next_user_id;
         store.next_user_id += 1;
         Ok(id)
@@ -235,7 +241,10 @@ impl AppState {
             }
             return Err("oauth user insert failed".to_string());
         }
-        let mut store = self.store.lock().unwrap();
+        let mut store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let id = store.next_user_id;
         store.next_user_id += 1;
         Ok(id)
@@ -311,7 +320,10 @@ impl AppState {
     pub async fn sql_delete_user(&self, id: i64) {
         // Tombstone first: a persist that snapshotted the store just before
         // this call must not upsert the account back afterwards.
-        self.deleted_users.lock().unwrap().insert(id);
+        self.deleted_users
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id);
         let Some(pool) = &self.pg else { return };
         let statements = [
             // Shares owned by the user, or attached to a friendship involving

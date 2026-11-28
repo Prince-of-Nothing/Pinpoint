@@ -35,15 +35,38 @@ fn hash_session_id(raw: &str) -> String {
 }
 
 /// Idle timeout for an opaque session (sliding). `PINPOINT_SESSION_IDLE_MINUTES`
-/// overrides it; the 12 h default keeps the demo usable, while the docs show
-/// how to tighten it (30 min) for production.
-fn session_ttl() -> ChronoDuration {
-    let minutes = std::env::var("PINPOINT_SESSION_IDLE_MINUTES")
-        .ok()
+/// overrides it; the 2 h default keeps people signed in across a day's use, and
+/// the docs show how to tighten it (30 min) for a public host.
+const DEFAULT_IDLE_MINUTES: i64 = 120;
+
+fn idle_minutes_from(value: Option<&str>) -> i64 {
+    value
         .and_then(|v| v.trim().parse::<i64>().ok())
         .filter(|m| *m > 0)
-        .unwrap_or(720);
-    ChronoDuration::minutes(minutes)
+        .unwrap_or(DEFAULT_IDLE_MINUTES)
+}
+
+fn session_ttl() -> ChronoDuration {
+    let value = std::env::var("PINPOINT_SESSION_IDLE_MINUTES").ok();
+    ChronoDuration::minutes(idle_minutes_from(value.as_deref()))
+}
+
+#[cfg(test)]
+mod idle_timeout_tests {
+    use super::{idle_minutes_from, DEFAULT_IDLE_MINUTES};
+
+    #[test]
+    fn the_default_idle_timeout_is_two_hours() {
+        assert_eq!(DEFAULT_IDLE_MINUTES, 120);
+        assert_eq!(idle_minutes_from(None), 120);
+    }
+
+    #[test]
+    fn a_configured_value_overrides_the_default_and_bad_values_fall_back() {
+        assert_eq!(idle_minutes_from(Some(" 30 ")), 30);
+        assert_eq!(idle_minutes_from(Some("0")), 120, "zero is not a timeout");
+        assert_eq!(idle_minutes_from(Some("soon")), 120);
+    }
 }
 
 /// Absolute ceiling for a session, independent of activity.
@@ -116,7 +139,10 @@ impl AppState {
                     .await;
         }
         // Opportunistic cleanup so revoked/abandoned sessions don't pile up.
-        self.sessions.lock().unwrap().retain(|_, s| !s.is_expired());
+        self.sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|_, s| !s.is_expired());
         self.sessions
             .lock()
             .unwrap()
@@ -167,7 +193,7 @@ impl AppState {
                 }
                 Ok(None) => {
                     // Revoked or pruned: drop the local copy as well.
-                    self.sessions.lock().unwrap().remove(&session_id);
+                    self.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&session_id);
                     return None;
                 }
                 Err(_) => {
@@ -176,7 +202,12 @@ impl AppState {
                 }
             }
         }
-        let cached = self.sessions.lock().unwrap().get(&session_id).cloned();
+        let cached = self
+            .sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&session_id)
+            .cloned();
         if let Some(s) = cached {
             if s.is_expired() {
                 self.delete_session(&session_id).await;
@@ -229,7 +260,10 @@ impl AppState {
     }
 
     pub async fn delete_session(&self, session_id: &str) {
-        self.sessions.lock().unwrap().remove(session_id);
+        self.sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(session_id);
         if let Some(pool) = &self.pg {
             let _ = sqlx::query("DELETE FROM pinpoint_sessions WHERE session_id=$1")
                 .bind(session_id)
@@ -255,7 +289,10 @@ impl AppState {
     pub async fn touch_session(&self, session_id: &str) {
         let mut now = None;
         {
-            let mut sessions = self.sessions.lock().unwrap();
+            let mut sessions = self
+                .sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(s) = sessions.get_mut(session_id) {
                 let current = Utc::now();
                 if current - s.last_activity >= ChronoDuration::minutes(5) {
@@ -322,7 +359,10 @@ mod tests {
             let state = AppState::new();
             let (sid, _) = state.create_session(1, "email", false).await;
             {
-                let mut sessions = state.sessions.lock().unwrap();
+                let mut sessions = state
+                    .sessions
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let session = sessions.get_mut(&hash_session_id(&sid)).unwrap();
                 session.created_at =
                     Utc::now() - session_max_lifetime() - ChronoDuration::minutes(1);
@@ -342,12 +382,18 @@ mod tests {
             let state = AppState::new();
             let (stale, _) = state.create_session(1, "email", false).await;
             {
-                let mut sessions = state.sessions.lock().unwrap();
+                let mut sessions = state
+                    .sessions
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let session = sessions.get_mut(&hash_session_id(&stale)).unwrap();
                 session.last_activity = Utc::now() - session_ttl() - ChronoDuration::minutes(1);
             }
             let _ = state.create_session(2, "email", false).await;
-            let sessions = state.sessions.lock().unwrap();
+            let sessions = state
+                .sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             assert_eq!(sessions.len(), 1, "expired session rows must be pruned");
             assert!(!sessions.contains_key(&hash_session_id(&stale)));
         });

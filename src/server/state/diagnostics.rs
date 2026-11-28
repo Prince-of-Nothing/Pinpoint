@@ -99,7 +99,10 @@ impl AppState {
         let id = match self.next_sequence_id("pinpoint_report_id_seq").await {
             Some(id) => id,
             None => {
-                let mut store = self.store.lock().unwrap();
+                let mut store = self
+                    .store
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let id = store.next_report_id.max(1);
                 store.next_report_id = id + 1;
                 id
@@ -131,7 +134,10 @@ impl AppState {
             .execute(pool)
             .await;
         }
-        let mut store = self.store.lock().unwrap();
+        let mut store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         store.next_report_id = store.next_report_id.max(id + 1);
         store.diagnostic_reports.push(report.clone());
         if store.diagnostic_reports.len() > 1000 {
@@ -155,7 +161,10 @@ impl AppState {
         let id = match self.next_sequence_id("pinpoint_audit_id_seq").await {
             Some(id) => id,
             None => {
-                let mut store = self.store.lock().unwrap();
+                let mut store = self
+                    .store
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let id = store.next_audit_id.max(1);
                 store.next_audit_id = id + 1;
                 id
@@ -183,7 +192,10 @@ impl AppState {
             .execute(pool)
             .await;
         }
-        let mut store = self.store.lock().unwrap();
+        let mut store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         store.next_audit_id = store.next_audit_id.max(id + 1);
         store.admin_audit.push(entry.clone());
         if store.admin_audit.len() > 5000 {
@@ -203,7 +215,10 @@ impl AppState {
                 .execute(pool)
                 .await;
         }
-        let mut store = self.store.lock().unwrap();
+        let mut store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match store.diagnostic_reports.iter_mut().find(|r| r.id == id) {
             Some(report) => {
                 report.status = status.to_string();

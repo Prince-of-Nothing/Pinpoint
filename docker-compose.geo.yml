@@ -1,0 +1,140 @@
+# Self-hosted place search and routing for the Pinpoint stack. Apply on top of the
+# base file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.geo.yml up -d
+#
+# Adds Nominatim (place search and reverse geocoding) and OSRM (car, foot and bike
+# routing), all built from one OpenStreetMap extract, and points the map service at
+# them. Without this overlay the map service uses the public demo endpoints, which
+# docs/OSM_POLICY.md allows for demos only. Runbook: docs/SELF_HOSTED_GEO.md.
+#
+# Nothing here is published on a host port. The map service reaches these by name on
+# pinpoint-net. Pin the image tags to versions you have tested before production.
+
+services:
+  # One-shot: download the extract into the shared geo volume, once.
+  geo-fetch:
+    image: curlimages/curl:8.10.1
+    restart: "no"
+    environment:
+      GEO_PBF_URL: ${GEO_PBF_URL:-https://download.geofabrik.de/europe/moldova-latest.osm.pbf}
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        if [ -s /geo/moldova.osm.pbf ]; then echo "extract already present"; exit 0; fi
+        curl -fsSL -o /geo/moldova.osm.pbf.part "$$GEO_PBF_URL"
+        mv /geo/moldova.osm.pbf.part /geo/moldova.osm.pbf
+    volumes:
+      - geo-data:/geo
+    networks:
+      - pinpoint-net
+
+  # One-shot: process the extract for the three OSRM profiles (car, foot, bicycle).
+  osrm-prepare:
+    image: osrm/osrm-backend:v5.27.1
+    restart: "no"
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        cd /geo
+        for pair in car:car foot:foot bicycle:bike; do
+          profile=$${pair%%:*}
+          dir=/geo/osrm-$${pair##*:}
+          if [ -f "$$dir/moldova.osrm.partition" ]; then echo "$$dir already processed"; continue; fi
+          mkdir -p "$$dir"
+          cp /geo/moldova.osm.pbf "$$dir/moldova.osm.pbf"
+          osrm-extract -p "/opt/$$profile.lua" "$$dir/moldova.osm.pbf"
+          osrm-partition "$$dir/moldova.osrm"
+          osrm-customize "$$dir/moldova.osrm"
+          touch "$$dir/moldova.osrm.partition"
+        done
+    volumes:
+      - geo-data:/geo
+    depends_on:
+      geo-fetch:
+        condition: service_completed_successfully
+    networks:
+      - pinpoint-net
+
+  nominatim:
+    image: mediagis/nominatim:4.4
+    restart: unless-stopped
+    shm_size: 1gb
+    environment:
+      PBF_URL: ${GEO_PBF_URL:-https://download.geofabrik.de/europe/moldova-latest.osm.pbf}
+      REPLICATION_URL: ""
+      NOMINATIM_PASSWORD: ${NOMINATIM_DB_PASSWORD:?Set NOMINATIM_DB_PASSWORD in .env}
+      THREADS: "2"
+    volumes:
+      - nominatim-data:/var/lib/postgresql/14/main
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/status"]
+      interval: 30s
+      timeout: 5s
+      retries: 20
+      start_period: 1800s
+    networks:
+      - pinpoint-net
+
+  osrm-car:
+    image: osrm/osrm-backend:v5.27.1
+    restart: unless-stopped
+    entrypoint: ["osrm-routed"]
+    command: ["--algorithm", "mld", "/geo/osrm-car/moldova.osrm"]
+    volumes:
+      - geo-data:/geo:ro
+    depends_on:
+      osrm-prepare:
+        condition: service_completed_successfully
+    networks:
+      - pinpoint-net
+
+  osrm-foot:
+    image: osrm/osrm-backend:v5.27.1
+    restart: unless-stopped
+    entrypoint: ["osrm-routed"]
+    command: ["--algorithm", "mld", "/geo/osrm-foot/moldova.osrm"]
+    volumes:
+      - geo-data:/geo:ro
+    depends_on:
+      osrm-prepare:
+        condition: service_completed_successfully
+    networks:
+      - pinpoint-net
+
+  osrm-bike:
+    image: osrm/osrm-backend:v5.27.1
+    restart: unless-stopped
+    entrypoint: ["osrm-routed"]
+    command: ["--algorithm", "mld", "/geo/osrm-bike/moldova.osrm"]
+    volumes:
+      - geo-data:/geo:ro
+    depends_on:
+      osrm-prepare:
+        condition: service_completed_successfully
+    networks:
+      - pinpoint-net
+
+  # The map service answers /map/search, /map/reverse and /map/route from these.
+  map:
+    environment:
+      PINPOINT_NOMINATIM_URL: http://nominatim:8080
+      PINPOINT_OSRM_URL: http://osrm-car:5000
+      PINPOINT_OSRM_FOOT_URL: http://osrm-foot:5000
+      PINPOINT_OSRM_BIKE_URL: http://osrm-bike:5000
+    depends_on:
+      nominatim:
+        condition: service_healthy
+      osrm-car:
+        condition: service_started
+      osrm-foot:
+        condition: service_started
+      osrm-bike:
+        condition: service_started
+
+volumes:
+  geo-data:
+  nominatim-data:

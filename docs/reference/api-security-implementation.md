@@ -746,7 +746,7 @@ All errors follow RFC 7807 (Problem Details for HTTP APIs):
 ---
 
 *Related documents:*
-- *[Security Architecture and Data Protection](../architecture/security-architecture-and-data-protection.md)*
+- *[Security Architecture and Data Protection](https://github.com/Prince-of-Nothing/Pinpoint/wiki)*
 - *[Security Control Register](./security-control-register.md)*
-- *[Security Threats and Controls](../architecture/security-threats-and-controls.md)*
+- *[Security Threats and Controls](https://github.com/Prince-of-Nothing/Pinpoint/wiki)*
 - *[Domain Data Model](./domain-data-model.md)*

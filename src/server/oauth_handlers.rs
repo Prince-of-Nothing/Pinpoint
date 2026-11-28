@@ -147,7 +147,10 @@ async fn complete_sign_in(
     let full_name = identity_info.name;
 
     let existing = {
-        let store = state.store.lock().unwrap();
+        let store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         store.find_user_by_identity(&identity).cloned()
     };
     if let Some(user) = existing {
@@ -177,7 +180,10 @@ async fn complete_sign_in(
         Ok(id) => id,
         Err(_) => {
             // A concurrent callback may have won the unique index race.
-            let store = state.store.lock().unwrap();
+            let store = state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             return store
                 .find_user_by_identity(&identity)
                 .cloned()
@@ -204,7 +210,10 @@ async fn complete_sign_in(
         identity_subject: Some(identity),
     };
     {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         store.next_user_id = store.next_user_id.max(id + 1);
         store.users.push(user.clone());
     }

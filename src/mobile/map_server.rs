@@ -50,6 +50,8 @@ const MAP_JS: &[u8] = include_bytes!("../../web/map/map.js");
 const MAP_STYLE: &[u8] = include_bytes!("../../web/map/style.json");
 /// Route panel component shared with the web app (no imports, no network).
 const ROUTE_UI_JS: &[u8] = include_bytes!("../../web/app/route-ui.js");
+const GUIDANCE_JS: &[u8] = include_bytes!("../../web/app/guidance.js");
+const SERVICES_JS: &[u8] = include_bytes!("../../web/app/services.js");
 const ROUTE_UI_CSS: &[u8] = include_bytes!("../../web/app/route.css");
 /// The committed ODbL Monaco fixture. The same file is loaded from disk for
 /// downloaded packs; this copy keeps the prototype self-contained in the APK.
@@ -97,6 +99,16 @@ const ASSETS: &[EmbeddedAsset] = &[
         path: "app/route-ui.js",
         mime: MIME_JS,
         bytes: ROUTE_UI_JS,
+    },
+    EmbeddedAsset {
+        path: "app/guidance.js",
+        mime: MIME_JS,
+        bytes: GUIDANCE_JS,
+    },
+    EmbeddedAsset {
+        path: "app/services.js",
+        mime: MIME_JS,
+        bytes: SERVICES_JS,
     },
     EmbeddedAsset {
         path: "app/route.css",
@@ -273,6 +285,8 @@ fn router(
 ) -> Router {
     Router::new()
         .route("/map/route", get(crate::local_route::map_route))
+        .route("/map/search", get(crate::map_search::search))
+        .route("/map/friends", get(crate::map_friends::get))
         .route("/map/catalog", get(crate::offline_install::catalog))
         .route("/map/config", get(crate::offline_install::config))
         .route("/map/offline/status", get(crate::offline_install::status))
@@ -530,11 +544,15 @@ mod tests {
         assert!(!csp.contains('*') && !csp.contains("blob:"), "{csp}");
         let body = index.text().await.unwrap();
         assert!(body.contains("id=\"map\""));
+        // The page controller is an external module; check the link and the file.
+        assert!(body.contains("./map-page.js"));
+        let controller = include_str!("../../web/map/map-page.js");
         assert!(
-            body.contains("/fixtures/monaco.pmtiles") || body.contains("./fixtures/monaco.pmtiles")
+            controller.contains("/fixtures/monaco.pmtiles")
+                || controller.contains("./fixtures/monaco.pmtiles")
         );
         assert!(body.contains("route-panel"));
-        assert!(body.contains("../app/route-ui.js"));
+        assert!(controller.contains("../app/route-ui.js"));
         assert!(body.contains("../app/route.css"));
 
         let route_js = get(&server, "/app/route-ui.js").await;

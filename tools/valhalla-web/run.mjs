@@ -6,7 +6,7 @@
  * the same pattern), or install it locally.
  *
  * Usage:
- *   $env:NODE_PATH="C:\Users\Dinusauuuur\AppData\Local\Temp\opencode\node_modules"
+ *   $env:NODE_PATH="C:\Users\<user>\AppData\Local\Temp\opencode\node_modules"
  *   node tools/valhalla-web/run.mjs [--only adret,jansoft,vb-indexed,vb-raw]
  */
 

@@ -168,7 +168,9 @@ pub async fn send(
         return error_envelope("INVALID_ENVELOPE", "The sealed message is malformed.");
     }
     {
-        let limiter = message_limiter().lock().unwrap();
+        let limiter = message_limiter()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if matches!(
             limiter.check(&format!("message_send:{}", cu.user_id)),
             RateLimitResult::RateLimited { .. }

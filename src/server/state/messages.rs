@@ -120,11 +120,16 @@ impl AppState {
         if a == b {
             return false;
         }
-        self.store.lock().unwrap().friendships.iter().any(|f| {
-            f.status == "accepted"
-                && ((f.requester_id == a && f.receiver_id == b)
-                    || (f.requester_id == b && f.receiver_id == a))
-        })
+        self.store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .friendships
+            .iter()
+            .any(|f| {
+                f.status == "accepted"
+                    && ((f.requester_id == a && f.receiver_id == b)
+                        || (f.requester_id == b && f.receiver_id == a))
+            })
     }
 
     /// Store a sealed envelope. Duplicate signatures are rejected.
@@ -152,7 +157,10 @@ impl AppState {
                 Err(_) => return None,
             }
         } else {
-            let mut store = self.store.lock().unwrap();
+            let mut store = self
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if store
                 .messages
                 .iter()
@@ -165,7 +173,11 @@ impl AppState {
             store.messages.push(message.clone());
             return Some(message);
         }
-        self.store.lock().unwrap().messages.push(message.clone());
+        self.store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .messages
+            .push(message.clone());
         Some(message)
     }
 
@@ -177,7 +189,10 @@ impl AppState {
         before_id: Option<i64>,
         limit: usize,
     ) -> Vec<Message> {
-        let store = self.store.lock().unwrap();
+        let store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut rows: Vec<Message> = store
             .messages
             .iter()
@@ -197,7 +212,10 @@ impl AppState {
     }
 
     pub fn message_peer(&self, me: i64, friend: i64) -> Option<MessagePeer> {
-        let store = self.store.lock().unwrap();
+        let store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let friendship = store.friendships.iter().find(|f| {
             f.status == "accepted"
                 && ((f.requester_id == me && f.receiver_id == friend)
@@ -239,7 +257,10 @@ impl AppState {
 
     /// Accepted friends with unread counts and last activity. No plaintext.
     pub fn message_conversations(&self, me: i64) -> Vec<MessageConversation> {
-        let store = self.store.lock().unwrap();
+        let store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut out = Vec::new();
         for friendship in store.friendships.iter().filter(|f| f.status == "accepted") {
             let friend_id = if friendship.requester_id == me {
@@ -305,7 +326,10 @@ impl AppState {
                 return 0;
             }
         }
-        let mut store = self.store.lock().unwrap();
+        let mut store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut changed = 0;
         for message in store.messages.iter_mut() {
             if message.recipient_id == me
@@ -332,7 +356,10 @@ impl AppState {
                 .execute(pool)
                 .await;
         }
-        let mut store = self.store.lock().unwrap();
+        let mut store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         store.message_keys.remove(&user_id);
         store
             .messages

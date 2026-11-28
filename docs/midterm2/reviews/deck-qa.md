@@ -222,7 +222,7 @@ search bar and the bottom attribution line.
 
 ## Commands used
 
-- Puppeteer: `file:///C:/Users/Dinusauuuur/Desktop/git/Pinpoint/docs/midterm2/slides.html`
+- Puppeteer: `file:///C:/Users/<user>/Desktop/git/Pinpoint/docs/midterm2/slides.html`
   at 1600x900, one screenshot per active slide.
 - Print: `page.pdf({printBackground:true, preferCSSPageSize:true})` -> 13 pages.
 - PDF inspection: PyMuPDF page count, page size, text length, image count and ink

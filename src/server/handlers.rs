@@ -107,7 +107,10 @@ pub async fn health(State(state): State<AppState>) -> (StatusCode, Json<Value>) 
 /// `last_persist_at` is the last successful `persist()` timestamp; clients and
 /// load balancers can use this to detect stale replicas.
 pub async fn sync_status(State(state): State<AppState>) -> Json<Value> {
-    let last_persist = state.last_persist_at.lock().unwrap();
+    let last_persist = state
+        .last_persist_at
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let age_secs = last_persist
         .as_ref()
         .and_then(|t| t.elapsed().ok())

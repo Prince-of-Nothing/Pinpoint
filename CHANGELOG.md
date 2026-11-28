@@ -12,14 +12,40 @@ The per-item flagged list for this release is in
 
 ## [Unreleased]
 ### Added
+- [FEATURE] Compose: `docker-compose.packs.yml` fetches the Moldova pack once and serves it from the map service at `/map/packs/`, through the gateway's existing `/map/` route, so the browser basemap works in the Docker stack too.
+- [DOCS] Packaging: `packaging/SIGNING.md` now lists the free distribution path (unsigned Windows and iOS builds, ad-hoc macOS, checksums) before the paid options. `packaging/icons/pinpoint-1024.png` and `pinpoint-master.svg` are a placeholder 1024 px icon rebuilt from the 192 px launcher artwork.
+- [FEATURE] Native map: the desktop map window and the Android WebView show real friends, search places, show and follow your location, and guide a started route from it; the desktop Locate button follows you every five seconds.
+- [INFRA] Geo: `docker-compose.geo.yml` adds self-hosted Nominatim and OSRM (car, foot and bicycle) and points the map service at them; `docs/SELF_HOSTED_GEO.md` is the runbook.
+- [FEATURE] Map: the default basemap is the Moldova copy kept on your own server (`PINPOINT_PACK_DIR`), read from disk, so no tile request reaches the release host. `scripts/fetch-moldova-pack.ps1` downloads the pack and checks it against the manifest.
+- [INFRA] Release: a tag builds every platform. Android AAB (Play upload) beside the APK; iOS unsigned IPA on a macOS runner; Windows setup .exe (NSIS via cargo-packager), silently installed, run and removed in CI; macOS DMG, ad-hoc signed; Linux `.deb` and AppImage (appimagetool pinned by SHA-256). Signing still needs the credentials listed in `packaging/SIGNING.md`.
+- [DOCS] Security: `docs/security/keychain-master-key-plan.md` plans moving the fallback keychain master key out of the app-data folder (Android Keystore, DPAPI, passphrase). Plan only.
 - [DOCS] Performance: `docs/performance/db-reload-plan.md` plans how to stop reloading the whole database on every API request and how to narrow the global store lock. Plan only; nothing is implemented yet.
+- [FEATURE] Map: your location dot stays on the map and follows you. The locate button starts and stops following, a drag over the map stops the camera following but keeps the dot live, and a GPS hiccup no longer stops it.
+- [FEATURE] Navigation: guidance names the next turn and its distance, moves on as you pass each one, recalculates when you leave the route, and says when you have arrived.
+- [DOCS] Maps: `docs/goals/maps.md` sets the acceptance criteria, the providers and the diagnosis for the map goal.
 - [FEATURE] Photo notes: each account can store 200 photos and 500 MB by default (`PHOTO_NOTE_MAX_COUNT`, `PHOTO_NOTE_MAX_MB`). A note that would pass either limit is refused with 507 `PHOTO_QUOTA_EXCEEDED`.
 
 ### Security
+- [SECURITY] Sessions: the session cookie is `Secure` for every host except loopback. Plain HTTP to a hosted name cannot keep a session, so a hosted server must use HTTPS (the `public` profile). Local development on `localhost` or `127.0.0.1` is unchanged.
+- [SECURITY] Compose: Postgres is no longer published on a host port by default. `docker-compose.dev-db.yml` opts native development back in, on loopback only.
+- [SECURITY] Gateway: every location sends `Strict-Transport-Security`. nginx drops server-level `add_header` lines in a location that sets its own, so the HTTPS config never sent HSTS on proxied responses.
+- [SECURITY] Compose: diagnostics and the admin API no longer publish host ports on 8005 and 8006. Both are reached through the gateway, and `tests/compose_ports.rs` fails if any service other than the gateway or Caddy publishes a port.
+- [SECURITY] Messages: a changed safety number shows `Key changed` in the danger colour beside the chat header, not only inside the safety-number window.
+- [SECURITY] Sessions: the idle timeout defaults to 2 hours instead of 12. `PINPOINT_SESSION_IDLE_MINUTES` still overrides it, and 30 minutes is the recommended setting for a public host.
 - [SECURITY] Gateway: API routes are rate limited per client address at the edge (20 requests a second, bursts of 120), and the public `/registry` no longer lists internal service hosts and ports.
 - [SECURITY] Sign-up: an email that already has an account gets the same answer as any other refused sign-up, so the response no longer confirms it is registered.
 - [SECURITY] Lookup: `/api/v1/users/lookup` is throttled per client to 60 requests a minute.
 - [SECURITY] Gateway: `/api/v1/admin/` answers only from the host and the Docker network; internet clients get 403.
+- [SECURITY] Map page: its two scripts are now files (`theme-init.js`, `map-page.js`), and the page CSP allows only same-origin scripts (`script-src 'self'`), so injected inline script does not run. Inline styles stay allowed, because MapLibre sets them at runtime.
+
+### Changed
+- [FIX] Server: the per-request `CONVERGE` lines moved from stderr to debug level. Set `RUST_LOG=pinpoint=debug` to see them.
+
+### Fixed
+- [FIX] Map: the "Choose a map" prompt is a compact strip, so it no longer covers the map, the location dot or friends' pins; it can be dismissed with "Not now".
+- [FIX] Directions start from your own location when it is known, not the map centre, so a route no longer comes out 0 m long; a route to where you already are says so.
+- [FIX] Map: a drag that ends over the map no longer opens the place under the pointer.
+- [FIX] Map: the popup style is applied through a constructable stylesheet, so the strict `style-src 'self'` policy no longer blocks it.
 
 ## [3.0.1] - 2026-11-27
 ### Security

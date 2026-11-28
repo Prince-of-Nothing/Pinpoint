@@ -36,12 +36,19 @@ impl AppState {
             .lock()
             .unwrap()
             .insert(provider.clone(), client.endpoints());
-        self.oauth_clients.lock().unwrap().insert(provider, client);
+        self.oauth_clients
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(provider, client);
     }
 
     /// Server-side secret for a configured provider.
     pub fn oauth_secret(&self, provider: &str) -> Option<String> {
-        self.oauth_secrets.lock().unwrap().get(provider).cloned()
+        self.oauth_secrets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(provider)
+            .cloned()
     }
 
     /// Remote endpoints for a configured provider (no secret/id inside).
@@ -58,13 +65,23 @@ impl AppState {
 
     /// Enabled providers, sorted so the client renders a stable order.
     pub fn oauth_providers(&self) -> Vec<String> {
-        let mut names: Vec<String> = self.oauth_clients.lock().unwrap().keys().cloned().collect();
+        let mut names: Vec<String> = self
+            .oauth_clients
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .keys()
+            .cloned()
+            .collect();
         names.sort();
         names
     }
 
     pub fn oauth_client(&self, provider: &str) -> Option<OAuthClient> {
-        self.oauth_clients.lock().unwrap().get(provider).cloned()
+        self.oauth_clients
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(provider)
+            .cloned()
     }
 
     /// Start an authorization: returns the opaque state and the provider URL.
@@ -74,7 +91,10 @@ impl AppState {
         let state = generate_state();
         let verifier = generate_verifier();
         let url = authorize_url(&client.provider, &client.redirect_uri, &state, &verifier);
-        let mut pending = self.oauth_pending.lock().unwrap();
+        let mut pending = self
+            .oauth_pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         pending.retain(|_, entry| entry.started.elapsed() < OAUTH_STATE_TTL);
         pending.insert(
             state.clone(),
@@ -90,7 +110,10 @@ impl AppState {
     /// Consume a state exactly once. A provider mismatch, an expired entry or a
     /// replayed state all return `None`.
     pub fn take_oauth_state(&self, state: &str, provider: &str) -> Option<String> {
-        let mut pending = self.oauth_pending.lock().unwrap();
+        let mut pending = self
+            .oauth_pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let entry = pending.remove(state)?;
         if entry.provider != provider || entry.started.elapsed() >= OAUTH_STATE_TTL {
             return None;

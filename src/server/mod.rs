@@ -120,7 +120,10 @@ pub async fn session_auth(
             // session. Admin deactivation also revokes sessions; this check
             // covers stale caches and other replicas.
             let active = {
-                let store = state.store.lock().unwrap();
+                let store = state
+                    .store
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 store
                     .find_user_by_id(session.user_id)
                     .is_some_and(|u| u.is_active)
@@ -155,7 +158,10 @@ pub async fn session_auth(
             // account can use anything else. Enforced here so every service
             // and every client gets the same rule.
             let must_change = {
-                let store = state.store.lock().unwrap();
+                let store = state
+                    .store
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 store
                     .find_user_by_id(session.user_id)
                     .is_some_and(|u| u.must_change_password)
@@ -235,14 +241,14 @@ pub async fn converge(
     next: Next,
 ) -> axum::response::Response {
     let method = req.method().clone();
-    eprintln!("CONVERGE run {} {}", method, loggable_uri(req.uri()));
+    tracing::debug!("CONVERGE run {} {}", method, loggable_uri(req.uri()));
     if needs_store_refresh(req.uri().path()) {
         state.refresh_from_db().await;
     }
     let res = next.run(req).await;
     if method != axum::http::Method::GET {
         state.persist().await;
-        eprintln!("CONVERGE persisted");
+        tracing::debug!("CONVERGE persisted");
     }
     res
 }
@@ -345,6 +351,7 @@ pub fn router(state: AppState) -> Router {
         .route("/measure.js", get(web_handlers::measure_js))
         .route("/server-address.js", get(web_handlers::server_address_js))
         .route("/services.js", get(web_handlers::services_js))
+        .route("/guidance.js", get(web_handlers::guidance_js))
         .route("/map-layers.js", get(web_handlers::map_layers_js))
         .route("/sharing.js", get(web_handlers::sharing_js))
         .route("/appearance.js", get(web_handlers::appearance_js))
@@ -649,6 +656,16 @@ pub fn map_router() -> Router<AppState> {
         .route("/map/capabilities", get(map_handlers::capabilities))
         .route("/map/attribution", get(map_handlers::attribution))
         .route("/map/health", get(map_handlers::health))
+        // The Moldova pack for the browser basemap. The gateway forwards /map/ to
+        // this service, so compose deployments serve it without a gateway change.
+        .route(
+            "/map/packs/:pack/manifest.json",
+            get(offline_handlers::manifest),
+        )
+        .route(
+            "/map/packs/:pack/:file",
+            get(offline_handlers::asset).options(offline_handlers::preflight),
+        )
 }
 
 pub mod map_handlers {
@@ -702,7 +719,10 @@ pub mod map_handlers {
     }
 
     pub fn tile_cache_len() -> usize {
-        tile_cache().lock().unwrap().len()
+        tile_cache()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
     }
 
     pub async fn health() -> Json<serde_json::Value> {
@@ -764,7 +784,11 @@ pub mod map_handlers {
                 .into_response();
         }
         let key = (z, x, y);
-        if let Some(cached) = tile_cache().lock().unwrap().get(&key) {
+        if let Some(cached) = tile_cache()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&key)
+        {
             if cached.inserted.elapsed() < TILE_TTL {
                 let mut headers = HeaderMap::new();
                 headers.insert(header::CONTENT_TYPE, "image/png".parse().unwrap());
@@ -820,7 +844,9 @@ pub mod map_handlers {
                             if !body.is_empty() {
                                 let bytes = body.to_vec();
                                 {
-                                    let mut cache = tile_cache().lock().unwrap();
+                                    let mut cache = tile_cache()
+                                        .lock()
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                                     if cache.len() >= TILE_CACHE_MAX {
                                         cache.clear();
                                     }
@@ -876,7 +902,9 @@ pub mod map_handlers {
                         Ok(body) => {
                             let bytes = body.to_vec();
                             {
-                                let mut cache = tile_cache().lock().unwrap();
+                                let mut cache = tile_cache()
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                                 if cache.len() >= TILE_CACHE_MAX {
                                     cache.clear();
                                 }
@@ -978,7 +1006,9 @@ pub mod map_handlers {
     }
 
     fn cache_get(key: &str, ttl: Duration) -> Option<Value> {
-        let cache = map_cache().lock().unwrap();
+        let cache = map_cache()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (value, inserted) = cache.get(key)?;
         if inserted.elapsed() < ttl {
             Some(value.clone())
@@ -988,7 +1018,9 @@ pub mod map_handlers {
     }
 
     fn cache_put(key: String, value: Value) {
-        let mut cache = map_cache().lock().unwrap();
+        let mut cache = map_cache()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if cache.len() >= MAP_CACHE_MAX {
             cache.clear();
         }
@@ -1428,6 +1460,32 @@ mod offline_router_tests {
         assert!(!needs_store_refresh("/map/tiles/10/1/2"));
         assert!(!needs_store_refresh("/health"));
         assert!(!needs_store_refresh("/offline-packs/demo/manifest.json"));
+    }
+
+    #[tokio::test]
+    async fn the_pack_manifest_is_served_on_the_map_route_and_unknown_files_are_not() {
+        let manifest = map_router()
+            .with_state(AppState::new())
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/map/packs/moldova/manifest.json")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(manifest.status(), axum::http::StatusCode::OK);
+        let unknown = map_router()
+            .with_state(AppState::new())
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/map/packs/moldova/unknown.bin")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unknown.status(), axum::http::StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

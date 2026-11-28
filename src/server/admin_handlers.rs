@@ -40,7 +40,10 @@ pub(crate) fn require_admin(
         return Err(unauthenticated());
     };
     let role = {
-        let store = state.store.lock().unwrap();
+        let store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         store.find_user_by_id(cu.user_id).map(|u| u.role.clone())
     };
     match role.as_deref() {
@@ -73,7 +76,10 @@ pub(crate) async fn record_admin_action(
     detail: Option<&str>,
 ) {
     let actor_username = {
-        let store = state.store.lock().unwrap();
+        let store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         store
             .find_user_by_id(actor_id)
             .map(|u| super::usernames::username_for(u.id))
@@ -95,7 +101,10 @@ pub async fn overview(
     // A replica may have started before accounts were created elsewhere.
     state.refresh_from_db().await;
     let (users, active, friendships, shares, diagnostics, audit_events) = {
-        let store = state.store.lock().unwrap();
+        let store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         (
             store.users.len(),
             store.users.iter().filter(|u| u.is_active).count(),
@@ -109,7 +118,11 @@ pub async fn overview(
             store.admin_audit.len(),
         )
     };
-    let sessions = state.sessions.lock().unwrap().len();
+    let sessions = state
+        .sessions
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .len();
     (
         StatusCode::OK,
         Json(json!({
@@ -135,7 +148,10 @@ pub async fn list_users(
         return resp;
     }
     state.refresh_from_db().await;
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let users: Vec<Value> = store.users.iter().map(admin_user_json).collect();
     (StatusCode::OK, Json(json!({ "users": users }))).into_response()
 }
@@ -167,7 +183,10 @@ pub async fn update_user(
     let is_active = body.get("is_active").and_then(Value::as_bool);
     let must_change = body.get("must_change_password").and_then(Value::as_bool);
     let changes = {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(user) = store.users.iter_mut().find(|u| u.id == id) else {
             return error_envelope("USER_NOT_FOUND", "User not found.");
         };
@@ -284,7 +303,10 @@ pub async fn reset_password(
         crate::security::password::DEFAULT_ITERS,
     );
     let handle = {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(user) = store.users.iter_mut().find(|u| u.id == id) else {
             return error_envelope("USER_NOT_FOUND", "User not found.");
         };
@@ -344,7 +366,10 @@ pub async fn delete_user(
         );
     }
     let handle = {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(user) = store.users.iter().find(|u| u.id == id) else {
             return error_envelope("USER_NOT_FOUND", "User not found.");
         };

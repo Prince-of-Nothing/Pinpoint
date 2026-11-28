@@ -812,7 +812,9 @@ async function updateMapEmptyState() {
     // The offline module may not be ready; keep the prompt visible.
   }
   const online = Boolean($("online-map-toggle")?.checked);
-  el.classList.toggle("hidden", online || pack || emptyMapDismissed());
+  // A basemap is available when the server keeps the pack too.
+  const local = Boolean(await serverPackUrl());
+  el.classList.toggle("hidden", online || pack || local || emptyMapDismissed());
   const download = $("offline-map-download");
   if (download) download.hidden = pack;
 }
@@ -1581,7 +1583,8 @@ function stopMeasure(clear = true) {
 }
 
 async function createAppMap() {
-  const pmtilesUrl = await installedPmtilesUrl();
+  // Basemap: a pack installed on this device, else the copy kept on this server.
+  const pmtilesUrl = (await installedPmtilesUrl()) || (await serverPackUrl());
   const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
   mapApi = createMap({
     element: $("map"),
@@ -1607,6 +1610,28 @@ async function createAppMap() {
     getUserId: () => state.user?.id ?? "anon",
   });
   return mapApi;
+}
+
+const SERVER_PACK_URL = "/offline/packs/moldova/moldova.pmtiles";
+let serverPackCheck = null;
+
+/**
+ * The Moldova basemap kept on this server. Only a copy served from disk counts:
+ * the server marks it `X-Pinpoint-Pack-Source: local`. An upstream-proxied copy
+ * is refused, because each tile would then be fetched from the release host and
+ * reveal the viewed area to it. Resolves to the URL or null, once per page.
+ */
+function serverPackUrl() {
+  if (!serverPackCheck) {
+    serverPackCheck = fetch(SERVER_PACK_URL, {
+      method: "HEAD",
+      cache: "no-store",
+      credentials: "same-origin",
+    })
+      .then((res) => res.ok && res.headers.get("X-Pinpoint-Pack-Source") === "local")
+      .catch(() => false);
+  }
+  return serverPackCheck.then((local) => (local ? SERVER_PACK_URL : null));
 }
 
 async function installedPmtilesUrl() {

@@ -7,6 +7,10 @@
 //! manifest from `web/app/packs/` and streams the three artifacts with Range
 //! passthrough, which PMTiles readers and resumable downloads need.
 //!
+//! Local copy: with `PINPOINT_PACK_DIR` set, a whitelisted file found in that
+//! directory is served from disk (Range included) and nothing is fetched from
+//! the release host. The viewed area then never reaches an upstream server.
+//!
 //! Security: the pack id and the file names are whitelisted constants. The
 //! client never supplies a URL, so the handler cannot be used as an SSRF hop;
 //! unknown ids/files return `404` before any outbound request. `Range` is the
@@ -50,6 +54,10 @@ const PACK_FILES: &[(&str, &str)] = &[
 ];
 
 const CACHE_CONTROL: &str = "public, max-age=300";
+/// Where the bytes came from: `local` (a file in `PINPOINT_PACK_DIR`) or
+/// `upstream` (the release proxy). The web client uses the server copy as its
+/// default basemap only when it is `local`, so viewed areas stay on this server.
+const PACK_SOURCE_HEADER: &str = "x-pinpoint-pack-source";
 const ACAO: &str = "*";
 const EXPOSE_HEADERS: &str = "Content-Range, Content-Length, Accept-Ranges";
 
@@ -99,6 +107,11 @@ pub async fn asset(
         return not_found();
     };
     let is_head = method == Method::HEAD;
+    if let Some(dir) = local_pack_dir() {
+        if let Some(response) = serve_from_disk(&dir, name, content_type, is_head, &headers).await {
+            return response;
+        }
+    }
     let url = upstream_url(&pack_base_url(), name);
 
     let mut request = if is_head {
@@ -139,6 +152,10 @@ pub async fn asset(
         header::CACHE_CONTROL,
         HeaderValue::from_static(CACHE_CONTROL),
     );
+    response_headers.insert(
+        header::HeaderName::from_static(PACK_SOURCE_HEADER),
+        HeaderValue::from_static("upstream"),
+    );
     for name in [header::CONTENT_LENGTH, header::CONTENT_RANGE] {
         if let Some(value) = upstream.headers().get(&name) {
             response_headers.insert(name, value.clone());
@@ -174,6 +191,119 @@ pub async fn preflight() -> Response {
     );
     apply_cors(headers);
     response
+}
+
+/// `PINPOINT_PACK_DIR`: a directory holding the verified pack files. Unset or
+/// empty means the release proxy only.
+fn local_pack_dir() -> Option<std::path::PathBuf> {
+    std::env::var("PINPOINT_PACK_DIR")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+}
+
+/// Serve a whitelisted artifact from `dir`. `None` when the file is not there,
+/// so the caller falls back to the release proxy. `name` is always a whitelisted
+/// constant, never client input, so the join cannot leave `dir`.
+async fn serve_from_disk(
+    dir: &std::path::Path,
+    name: &'static str,
+    content_type: &'static str,
+    is_head: bool,
+    request_headers: &HeaderMap,
+) -> Option<Response> {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+    let path = dir.join(name);
+    let meta = tokio::fs::metadata(&path).await.ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let len = meta.len();
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(CACHE_CONTROL),
+    );
+    apply_cors(&mut headers);
+
+    headers.insert(
+        header::HeaderName::from_static(PACK_SOURCE_HEADER),
+        HeaderValue::from_static("local"),
+    );
+    let requested = match request_headers.get(header::RANGE) {
+        Some(value) => match value
+            .to_str()
+            .ok()
+            .and_then(|raw| parse_byte_range(raw, len))
+        {
+            Some(range) => Some(range),
+            None => {
+                headers.insert(
+                    header::CONTENT_RANGE,
+                    HeaderValue::from_str(&format!("bytes */{len}")).ok()?,
+                );
+                return Some(
+                    (StatusCode::RANGE_NOT_SATISFIABLE, headers, Body::empty()).into_response(),
+                );
+            }
+        },
+        None => None,
+    };
+    let (status, start, end) = match requested {
+        Some((start, end)) => (StatusCode::PARTIAL_CONTENT, start, end),
+        None => (StatusCode::OK, 0, len.saturating_sub(1)),
+    };
+    let count = if len == 0 { 0 } else { end - start + 1 };
+    headers.insert(
+        header::CONTENT_LENGTH,
+        HeaderValue::from_str(&count.to_string()).ok()?,
+    );
+    if requested.is_some() {
+        headers.insert(
+            header::CONTENT_RANGE,
+            HeaderValue::from_str(&format!("bytes {start}-{end}/{len}")).ok()?,
+        );
+    }
+    if is_head || count == 0 {
+        return Some((status, headers, Body::empty()).into_response());
+    }
+    let mut file = tokio::fs::File::open(&path).await.ok()?;
+    file.seek(std::io::SeekFrom::Start(start)).await.ok()?;
+    let body = Body::from_stream(tokio_util::io::ReaderStream::new(file.take(count)));
+    Some((status, headers, body).into_response())
+}
+
+/// One `bytes=` range over a file of `len` bytes, as inclusive `(start, end)`.
+/// Multi-range, empty and unsatisfiable requests give `None`.
+fn parse_byte_range(raw: &str, len: u64) -> Option<(u64, u64)> {
+    let spec = raw.trim().strip_prefix("bytes=")?;
+    if spec.contains(',') || len == 0 {
+        return None;
+    }
+    let (first, last) = spec.split_once('-')?;
+    let (first, last) = (first.trim(), last.trim());
+    if first.is_empty() {
+        // Suffix range: the last N bytes.
+        let suffix: u64 = last.parse().ok().filter(|n| *n > 0)?;
+        return Some((len.saturating_sub(suffix), len - 1));
+    }
+    let start: u64 = first.parse().ok()?;
+    if start >= len {
+        return None;
+    }
+    let end = if last.is_empty() {
+        len - 1
+    } else {
+        let parsed: u64 = last.parse().ok()?;
+        if parsed < start {
+            return None;
+        }
+        parsed.min(len - 1)
+    };
+    Some((start, end))
 }
 
 /// `(file name, Content-Type)` when `pack`/`file` are both whitelisted.
@@ -576,6 +706,124 @@ mod tests {
                 .get(header::ACCESS_CONTROL_ALLOW_HEADERS)
                 .unwrap(),
             "Range, If-Range"
+        );
+    }
+}
+
+#[cfg(test)]
+mod local_pack_tests {
+    use super::*;
+
+    fn range(raw: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::RANGE, HeaderValue::from_str(raw).unwrap());
+        headers
+    }
+
+    async fn bytes_of(response: Response) -> Vec<u8> {
+        axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec()
+    }
+
+    #[test]
+    fn byte_ranges_are_clamped_and_rejected_correctly() {
+        assert_eq!(parse_byte_range("bytes=0-99", 1000), Some((0, 99)));
+        assert_eq!(parse_byte_range("bytes=900-", 1000), Some((900, 999)));
+        assert_eq!(parse_byte_range("bytes=-100", 1000), Some((900, 999)));
+        assert_eq!(parse_byte_range("bytes=990-2000", 1000), Some((990, 999)));
+        assert_eq!(parse_byte_range("bytes=1000-", 1000), None);
+        assert_eq!(parse_byte_range("bytes=5-2", 1000), None);
+        assert_eq!(parse_byte_range("bytes=0-1,5-6", 1000), None);
+        assert_eq!(parse_byte_range("bytes=-0", 1000), None);
+        assert_eq!(parse_byte_range("items=0-1", 1000), None);
+        assert_eq!(parse_byte_range("bytes=0-1", 0), None);
+    }
+
+    #[tokio::test]
+    async fn a_local_range_read_returns_exactly_those_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let data: Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(dir.path().join("moldova.pmtiles"), &data).unwrap();
+
+        let response = serve_from_disk(
+            dir.path(),
+            "moldova.pmtiles",
+            "application/vnd.pmtiles",
+            false,
+            &range("bytes=10-19"),
+        )
+        .await
+        .expect("file is present");
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            response.headers()[header::CONTENT_RANGE],
+            "bytes 10-19/1000"
+        );
+        assert_eq!(response.headers()[header::CONTENT_LENGTH], "10");
+        assert_eq!(response.headers()[header::ACCEPT_RANGES], "bytes");
+        assert_eq!(response.headers()["x-pinpoint-pack-source"], "local");
+        assert_eq!(bytes_of(response).await, data[10..20].to_vec());
+    }
+
+    #[tokio::test]
+    async fn a_full_read_and_a_head_report_the_whole_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = vec![7u8; 1000];
+        std::fs::write(dir.path().join("moldova.pmtiles"), &data).unwrap();
+        let full = serve_from_disk(
+            dir.path(),
+            "moldova.pmtiles",
+            "application/vnd.pmtiles",
+            false,
+            &HeaderMap::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(full.status(), StatusCode::OK);
+        assert_eq!(bytes_of(full).await.len(), 1000);
+
+        let head = serve_from_disk(
+            dir.path(),
+            "moldova.pmtiles",
+            "application/vnd.pmtiles",
+            true,
+            &HeaderMap::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(head.headers()[header::CONTENT_LENGTH], "1000");
+        assert!(bytes_of(head).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_unsatisfiable_range_is_416_and_a_missing_file_falls_back() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("moldova.pmtiles"), vec![1u8; 1000]).unwrap();
+        let refused = serve_from_disk(
+            dir.path(),
+            "moldova.pmtiles",
+            "application/vnd.pmtiles",
+            false,
+            &range("bytes=5000-"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(refused.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        assert_eq!(refused.headers()[header::CONTENT_RANGE], "bytes */1000");
+
+        let absent = serve_from_disk(
+            dir.path(),
+            "moldova-search.sqlite",
+            "application/vnd.sqlite3",
+            false,
+            &HeaderMap::new(),
+        )
+        .await;
+        assert!(
+            absent.is_none(),
+            "a file that is not on disk is left to the proxy"
         );
     }
 }

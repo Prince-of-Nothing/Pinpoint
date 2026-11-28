@@ -77,6 +77,13 @@ async function centreGap(page, selector) {
       externalRequests.push(url);
     }
   });
+  // Pack responses: which copy served the default basemap, and its status.
+  const packResponses = [];
+  page.on("response", (response) => {
+    if (response.url().includes("/offline/packs/moldova/moldova.pmtiles")) {
+      packResponses.push({ status: response.status(), source: response.headers()["x-pinpoint-pack-source"] || null });
+    }
+  });
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.addInitScript(() => {
     window.__cspViolations = [];
@@ -95,6 +102,16 @@ async function centreGap(page, selector) {
   await sleep(1500);
 
   step("A11: the empty-state prompt sits under the command bar and leaves the centre free.");
+  // A14: with a Moldova copy kept on this server (PINPOINT_EXPECT_PACK=1), it is the
+  // default basemap, served from disk with Range reads, and the empty prompt stays hidden.
+  if (process.env.PINPOINT_EXPECT_PACK === "1") {
+    await sleep(3000);
+    const local = packResponses.filter((r) => r.source === "local");
+    assert.ok(local.some((r) => r.status === 206), `the default basemap is read from the server copy (A14): ${JSON.stringify(packResponses)}`);
+    const promptHidden = await page.evaluate(() => document.getElementById("map-empty-state")?.classList.contains("hidden") ?? true);
+    assert.ok(promptHidden, "the empty-state prompt is hidden when a basemap is on the server (A14)");
+  }
+
   // A11: the empty-state prompt sits under the command bar and leaves the centre free.
   const centreOwner = await page.evaluate(() => {
     const map = document.querySelector("#map").getBoundingClientRect();

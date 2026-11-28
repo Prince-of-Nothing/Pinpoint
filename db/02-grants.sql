@@ -8,12 +8,14 @@
 -- auth service (pinpoint-auth): credentials + MFA fields.
 GRANT ALL ON pinpoint_users, pinpoint_state TO pinpoint_auth;
 GRANT ALL ON pinpoint_counters TO pinpoint_auth;
+-- Sessions: auth creates, reads, touches and revokes them (session_auth).
+GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_sessions TO pinpoint_auth;
 --
 -- users service (pinpoint-users): profile + friendships (+ own counters).
 GRANT ALL ON pinpoint_users, pinpoint_friendships, pinpoint_state TO pinpoint_users;
 GRANT ALL ON pinpoint_counters TO pinpoint_users;
 -- admin service (pinpoint-admin) reuses the users role and adds observability.
-GRANT SELECT, UPDATE ON pinpoint_sessions TO pinpoint_users;
+GRANT SELECT, UPDATE, DELETE ON pinpoint_sessions TO pinpoint_users;
 -- Account deletion must remove the user's message key and both directions.
 GRANT DELETE ON pinpoint_messages, pinpoint_message_keys TO pinpoint_users;
 GRANT SELECT, INSERT, UPDATE ON pinpoint_diagnostic_reports TO pinpoint_users;
@@ -39,6 +41,8 @@ GRANT ALL ON pinpoint_shares, pinpoint_locations, pinpoint_checkins, pinpoint_em
 GRANT SELECT ON pinpoint_friendships TO pinpoint_locations;
 GRANT SELECT (id, email, full_name, role, is_active, must_change_password, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key) ON pinpoint_users TO pinpoint_locations;
 GRANT UPDATE (next_share_id, next_checkin_id, next_emergency_id) ON pinpoint_counters TO pinpoint_locations;
+-- Sessions: every authenticated request reads the row and refreshes last_activity.
+GRANT SELECT, UPDATE ON pinpoint_sessions TO pinpoint_locations;
 -- Private place notes: written by locations, removed with the account by users.
 GRANT ALL ON pinpoint_place_notes TO pinpoint_locations;
 GRANT USAGE, SELECT ON SEQUENCE pinpoint_place_notes_id_seq TO pinpoint_locations;

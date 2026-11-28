@@ -1,70 +1,75 @@
-# Signing and store credentials
+# Signing and distribution
 
 Every release artifact is built by `.github/workflows/release.yml` when a
-`v*` tag is pushed on `main`. Until the credentials below exist, the builds
-are **unsigned** (or ad-hoc signed on macOS), and the release notes say so.
-Credentials go into GitHub Actions secrets on the repository. They never go
-into the repository, a commit or a chat.
+`v*` tag is pushed on `main`. The owner has no paid signing credentials yet,
+so this document covers the free path first. Paid or store credentials are
+listed last, as options for later.
 
-## Already set
+Credentials, when they exist, go into GitHub Actions secrets on the
+repository. They never go into the repository, a commit or a chat.
 
-| Secret | Used for |
-| --- | --- |
-| `PINPOINT_KEYSTORE_BASE64`, `PINPOINT_KEYSTORE_PASSWORD`, `PINPOINT_KEY_ALIAS`, `PINPOINT_KEY_PASSWORD` | Android: the APK and the AAB are signed with the release key on tags. |
+## Current state (free path, no credentials needed)
 
-Keep an offline backup of the Android keystore. Losing it means a new app
-identity on Google Play, so the backup matters more than any other secret.
+| Artifact | Signed | How a user installs it |
+| --- | --- | --- |
+| Android `.apk` | Yes, with the release key already in the repository secrets | Install the APK directly on the device |
+| Android `.aab` | Yes, same key (jarsigner) | Upload to Google Play (needs a Play Console account) |
+| Windows `-setup.exe` | No | Run it. Windows SmartScreen shows "Windows protected your PC": click "More info", then "Run anyway" |
+| Windows `.zip` | No | Unzip and run `pinpoint-desktop.exe` |
+| macOS `.dmg` / `.zip` | Ad-hoc only (no Developer ID, not notarized) | Open the DMG, drag Pinpoint to Applications, then right-click Pinpoint and choose Open the first time |
+| Linux `.deb` | No (not needed) | `sudo apt install ./pinpoint-desktop-linux-amd64-<v>.deb` |
+| Linux `.AppImage` | No (not needed) | `chmod +x` and run it |
+| iOS `-unsigned.ipa` | No | Cannot be installed directly on an iPhone. Sideload it with AltStore or SideStore, which re-signs it on the device with a free Apple ID (apps expire after 7 days and must be refreshed). Installing from the App Store or TestFlight needs the paid Apple account below |
+| Web | Not applicable | The web client is served by `pinpoint-server`; no signing |
+| `SHA256SUMS.txt` | Not signed | Check each download with `sha256sum -c SHA256SUMS.txt` |
 
-## What the owner must provide
+### The Android key that already exists
 
-Each item lists the secret names that CI will read once they are added. The
-workflow does not read them yet; wiring them is a separate change.
+The repository secrets `PINPOINT_KEYSTORE_BASE64`, `PINPOINT_KEYSTORE_PASSWORD`,
+`PINPOINT_KEY_ALIAS` and `PINPOINT_KEY_PASSWORD` were set on 2026-11-14, and
+the dry run signed the APK and AAB with them. Keep this key forever: every
+future update to an installed app must be signed with the same key. If the
+owner cannot find the keystore file, a new key can be created, but that
+replaces the secrets and the signing identity for every future update. Do not
+replace the secrets without that decision.
 
-### 1. Google Play (Android store upload)
+## Optional paid or store paths (later)
+
+These are not needed to build or install the artifacts above.
+
+### Google Play
 
 - A Google Play Console developer account (one-time registration fee).
 - Enrol the app in Play App Signing and upload the AAB that CI produces.
-- Store listing material: privacy policy URL (`/privacy` on the server),
+- Store listing material: privacy policy (`/privacy` on the server),
   data-safety form (the app shares location with friends), content rating,
-  screenshots and a 512 px icon.
-- Optional, to automate uploads: a service-account JSON with the Play
-  Developer API enabled, as `PLAY_SERVICE_ACCOUNT_JSON`.
+  screenshots and a 512 px icon (`packaging/icons/pinpoint-1024.png`, resized).
 
-### 2. Apple (iOS and macOS)
+### Apple (iOS installs from the App Store or TestFlight, and macOS notarization)
 
 - An Apple Developer Program membership (annual fee).
-- Team ID (10 characters) as `APPLE_TEAM_ID`.
-- The bundle ID `com.pinpoint.desktop` registered as an App ID.
-- iOS: an Apple Distribution certificate exported as `.p12`
-  (`IOS_DIST_P12_BASE64`, `IOS_DIST_P12_PASSWORD`) and an App Store
-  provisioning profile for that App ID (`IOS_PROVISION_BASE64`).
-- macOS: a Developer ID Application certificate exported as `.p12`
-  (`MACOS_DEVID_P12_BASE64`, `MACOS_DEVID_P12_PASSWORD`). Without it, the DMG
-  opens only after right-click, Open.
-- Notarization and TestFlight use an App Store Connect API key: the key ID,
-  issuer ID and the `.p8` file (`ASC_KEY_ID`, `ASC_ISSUER_ID`,
-  `ASC_KEY_P8_BASE64`).
+- `APPLE_TEAM_ID`, the bundle ID `com.pinpoint.desktop` registered as an App ID.
+- iOS: an Apple Distribution certificate as `.p12` (`IOS_DIST_P12_BASE64`,
+  `IOS_DIST_P12_PASSWORD`) and an App Store provisioning profile
+  (`IOS_PROVISION_BASE64`).
+- macOS: a Developer ID Application certificate as `.p12`
+  (`MACOS_DEVID_P12_BASE64`, `MACOS_DEVID_P12_PASSWORD`) to remove the
+  right-click step.
+- An App Store Connect API key for notarization and TestFlight: `ASC_KEY_ID`,
+  `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64`.
 
-### 3. Windows (setup .exe signing)
+### Windows code signing
 
-- A code-signing certificate. Either a `.pfx` with its password
-  (`WINDOWS_SIGN_PFX_BASE64`, `WINDOWS_SIGN_PFX_PASSWORD`), or an Azure
-  Trusted Signing account. EV certificates now live on hardware tokens, so
-  they cannot be used from CI; choose OV or Azure Trusted Signing.
-- Without a signature, Windows SmartScreen warns before the setup .exe runs.
+- Free option: SignPath Foundation offers free code signing to qualifying
+  open-source projects. Check eligibility for this repository.
+- Paid option: an OV code-signing certificate as `.pfx` (`WINDOWS_SIGN_PFX_BASE64`,
+  `WINDOWS_SIGN_PFX_PASSWORD`), or Azure Trusted Signing. EV certificates use
+  hardware tokens, so they cannot be used from CI.
 
-### 4. Linux
+### Linux
 
-- Nothing is required. The `.deb` and the AppImage are unsigned, and the
-  SHA-256 sums protect the download.
 - Optional: a GPG key (`GPG_PRIVATE_KEY`, `GPG_PASSPHRASE`) to sign
   `SHA256SUMS.txt`.
-
-### 5. Brand assets (not secrets, but needed for a premium release)
-
-- A 1024 x 1024 master app icon as PNG. The repository has only a 192 px
-  icon, so the macOS `.icns`, the Windows `.ico` and the iOS icon set come out
-  soft. Send it, or commit it under `packaging/icons/`.
 
 ## Release order
 

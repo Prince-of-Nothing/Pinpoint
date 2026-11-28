@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Pinpoint">
+  <!-- Placeholder master icon rebuilt from the 192 px launcher artwork. Replace with the designed master. -->
+  <rect width="1024" height="1024" fill="#0b1220"/>
+  <path fill="#ff6b6b" d="M512.0 912.0 L725.2 537.3 L298.8 537.3 Z"/>
+  <circle cx="512.0" cy="416.0" r="245.3" fill="#ff6b6b"/>
+  <circle cx="512.0" cy="410.7" r="93.3" fill="#ffffff"/>
+</svg>

@@ -98,7 +98,7 @@ High = block publish. Medium = fix before launch. Low = track.
 
 - F-1: fixed. Postgres has no host port. `docker-compose.dev-db.yml` opts native development in, on loopback only. `tests/compose_ports.rs` guards it.
 - F-2: fixed. Diagnostics and admin have no host ports and are reached through the gateway.
-- F-3: partly fixed. The default gateway binds to loopback, and every gateway location sends HSTS. Making HTTPS the default for a hosted server is still open; the `public` profile (Caddy) is the HTTPS path today.
+- F-3: fixed. The default gateway binds to loopback, every gateway location sends HSTS, and the session cookie is `Secure` for every host except loopback, so a hosted server reached over plain HTTP cannot keep a session. Hosted servers use the `public` profile (Caddy, HTTPS).
 - F-4: fixed. `pinpoint://publish` opens the map and never publishes. `src/mobile/mod.rs` tests that.
 - F-5: fixed for auth and diagnostics (`limit_req`). Map tiles stay unlimited on purpose.
 - F-6: fixed. Sign-up answers a taken email like any refused sign-up.

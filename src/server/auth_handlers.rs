@@ -55,8 +55,11 @@ pub(crate) fn session_cookie(session_id: &str, secure: bool) -> String {
     }
 }
 
-/// HTTPS detection: TLS proxies (Render) forward the original scheme in
-/// `X-Forwarded-Proto`; an absolute-form `https` request URI also counts.
+/// Whether the session cookie gets `Secure`. HTTPS always does: TLS proxies
+/// forward the original scheme in `X-Forwarded-Proto`, and an absolute-form
+/// `https` request URI also counts. Plain HTTP is accepted only for a loopback
+/// host (local development). Any other host gets `Secure`, so a browser never
+/// keeps the session cookie from an unencrypted connection to a hosted server.
 pub(crate) fn request_is_secure(headers: &HeaderMap, uri: &axum::http::Uri) -> bool {
     uri.scheme_str() == Some("https")
         || headers
@@ -64,6 +67,31 @@ pub(crate) fn request_is_secure(headers: &HeaderMap, uri: &axum::http::Uri) -> b
             .and_then(|value| value.to_str().ok())
             .map(|proto| proto.eq_ignore_ascii_case("https"))
             .unwrap_or(false)
+        || host_is_remote(headers)
+}
+
+/// True when the `Host` header names a host other than loopback. A missing
+/// header counts as local: HTTP/1.1 requires one, so only in-process callers
+/// omit it.
+fn host_is_remote(headers: &HeaderMap) -> bool {
+    let Some(host) = headers
+        .get(axum::http::header::HOST)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    // Drop the port. A bracketed IPv6 literal such as `[::1]:8000` keeps only `::1`.
+    let name = match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or_default(),
+        None => host.rsplit_once(':').map_or(host, |(name, _)| name),
+    };
+    let loopback_name =
+        name.eq_ignore_ascii_case("localhost") || name.to_ascii_lowercase().ends_with(".localhost");
+    let loopback_ip = name
+        .parse::<std::net::IpAddr>()
+        .map(|ip| ip.is_loopback())
+        .unwrap_or(false);
+    !(loopback_name || loopback_ip)
 }
 
 /// Both names are cleared: a client may still hold the legacy HTTP cookie
@@ -902,6 +930,39 @@ mod registration_tests {
             &HeaderMap::new(),
             &axum::http::Uri::from_static("https://pinpoint.example/api/v1/auth/login")
         ));
+    }
+
+    #[test]
+    fn plain_http_is_secure_only_for_a_loopback_host() {
+        let uri = axum::http::Uri::from_static("/api/v1/auth/login");
+        let with_host = |host: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(axum::http::header::HOST, host.parse().unwrap());
+            headers
+        };
+        for local in [
+            "127.0.0.1:8000",
+            "localhost:8000",
+            "[::1]:8000",
+            "app.localhost",
+            "127.0.0.2",
+        ] {
+            assert!(
+                !request_is_secure(&with_host(local), &uri),
+                "{local} is local"
+            );
+        }
+        for remote in [
+            "pinpoint.example",
+            "pinpoint.example:8000",
+            "10.0.0.5:8000",
+            "[2001:db8::1]",
+        ] {
+            assert!(
+                request_is_secure(&with_host(remote), &uri),
+                "{remote} must be Secure"
+            );
+        }
     }
 
     #[tokio::test]

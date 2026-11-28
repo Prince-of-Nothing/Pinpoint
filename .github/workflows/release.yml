@@ -299,25 +299,25 @@ jobs:
             Set-Content dist/server/README.txt -NoNewline
           Compress-Archive -Path dist/desktop/* -DestinationPath "dist/pinpoint-desktop-windows-x64-$version.zip" -Force
           Compress-Archive -Path dist/server/* -DestinationPath "dist/pinpoint-server-windows-x64-$version.zip" -Force
-      - name: Install cargo-packager (MSI)
+      - name: Install cargo-packager (installer)
         run: cargo install cargo-packager --version 0.11.8 --locked
-      - name: Build the MSI installer
+      - name: Build the setup .exe installer
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
-          cargo packager --release --formats wix
+          cargo packager --release --formats nsis
           if ($LASTEXITCODE -ne 0) { throw "cargo packager failed" }
-          $msi = Get-ChildItem target/packager -Recurse -Filter *.msi | Select-Object -First 1
-          if (-not $msi) { throw "cargo packager did not produce an MSI" }
-          Copy-Item $msi.FullName "dist/pinpoint-desktop-windows-x64-$version.msi"
-          Write-Host "built pinpoint-desktop-windows-x64-$version.msi"
+          $setup = Get-ChildItem target/packager -Recurse -Filter *-setup.exe | Select-Object -First 1
+          if (-not $setup) { throw "cargo packager did not produce a setup .exe" }
+          Copy-Item $setup.FullName "dist/pinpoint-desktop-windows-x64-$version-setup.exe"
+          Write-Host "built pinpoint-desktop-windows-x64-$version-setup.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows
           path: |
             dist/*.zip
-            dist/*.msi
+            dist/*-setup.exe
           if-no-files-found: error
 
   linux:
@@ -670,17 +670,19 @@ jobs:
             if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force }
           }
 
-      - name: Install, run and uninstall the MSI
+      - name: Install, run and uninstall the setup .exe
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
-          $msi = (Resolve-Path "dist/pinpoint-desktop-windows-x64-$version.msi").Path
-          $log = "$env:RUNNER_TEMP\msi-install.log"
-          $install = Start-Process msiexec.exe -ArgumentList @("/i", "`"$msi`"", "/qn", "/norestart", "/L*v", "`"$log`"") -Wait -PassThru
-          if ($install.ExitCode -ne 0) { throw "msiexec install failed with $($install.ExitCode); see $log" }
-          $exe = Join-Path $env:ProgramFiles "Pinpoint\pinpoint-desktop.exe"
-          if (-not (Test-Path $exe)) { throw "the MSI did not install $exe" }
+          $setup = (Resolve-Path "dist/pinpoint-desktop-windows-x64-$version-setup.exe").Path
+          # Silent NSIS install into a scratch folder (/D= must be the last argument).
+          $target = Join-Path $env:RUNNER_TEMP "pinpoint-installed"
+          Remove-Item $target -Recurse -Force -ErrorAction SilentlyContinue
+          $install = Start-Process -FilePath $setup -ArgumentList "/S", "/D=$target" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "setup install failed with $($install.ExitCode)" }
+          $exe = Join-Path $target "pinpoint-desktop.exe"
+          if (-not (Test-Path $exe)) { throw "the setup did not install $exe" }
           $helpOut = "$env:RUNNER_TEMP\installed-help.out"
           $helpErr = "$env:RUNNER_TEMP\installed-help.err"
           $desktop = Start-Process -FilePath $exe -ArgumentList "--help" `
@@ -689,10 +691,13 @@ jobs:
           $help = (Get-Content $helpOut -Raw -ErrorAction SilentlyContinue) +
             (Get-Content $helpErr -Raw -ErrorAction SilentlyContinue)
           if ($help -notmatch [regex]::Escape($version)) { throw "installed desktop --help does not report $version" }
-          $remove = Start-Process msiexec.exe -ArgumentList @("/x", "`"$msi`"", "/qn", "/norestart") -Wait -PassThru
-          if ($remove.ExitCode -ne 0) { throw "msiexec uninstall failed with $($remove.ExitCode)" }
+          $uninstaller = Get-ChildItem $target -Filter "uninstall*.exe" | Select-Object -First 1
+          if (-not $uninstaller) { throw "the setup did not write an uninstaller" }
+          $remove = Start-Process -FilePath $uninstaller.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($remove.ExitCode -ne 0) { throw "uninstall failed with $($remove.ExitCode)" }
+          Start-Sleep -Seconds 2
           if (Test-Path $exe) { throw "uninstall left $exe behind" }
-          Write-Host "MSI installs $version, runs and uninstalls cleanly"
+          Write-Host "setup installs $version, runs and uninstalls cleanly"
 
   verify-linux:
     name: Verify downloaded Linux packages
@@ -1030,7 +1035,7 @@ jobs:
             "pinpoint-desktop-linux-x64-${version}.zip" \
             "pinpoint-desktop-macos-${version}.dmg" \
             "pinpoint-desktop-macos-${version}.zip" \
-            "pinpoint-desktop-windows-x64-${version}.msi" \
+            "pinpoint-desktop-windows-x64-${version}-setup.exe" \
             "pinpoint-desktop-windows-x64-${version}.zip" \
             "pinpoint-ios-${version}-unsigned.ipa" \
             "pinpoint-server-linux-x64-${version}.zip" \

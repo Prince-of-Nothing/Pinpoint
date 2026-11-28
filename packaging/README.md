@@ -10,7 +10,7 @@ releases nothing.
 | Android | `pinpoint-android-<v>.apk` (universal arm64 + armv7) | `apk` job, Gradle + cargo-apk | Release key (set) | Signature, version |
 | Android | `pinpoint-android-<v>.aab` (Play upload) | `apk` job, Gradle `bundleRelease` | Release key (set), jarsigner | `jarsigner -verify` |
 | iOS | `pinpoint-ios-<v>-unsigned.ipa` | `ios` job, macOS runner, `aarch64-apple-ios` | None | arm64 Mach-O, Info.plist, IPA layout |
-| Windows | `pinpoint-desktop-windows-x64-<v>.msi` | `windows` job, cargo-packager (WiX) | None | Installs, runs `--help`, uninstalls |
+| Windows | `pinpoint-desktop-windows-x64-<v>-setup.exe` | `windows` job, cargo-packager (NSIS) | None | Silent install, runs `--help`, uninstalls |
 | Windows | `pinpoint-desktop-windows-x64-<v>.zip`, `pinpoint-server-windows-x64-<v>.zip` | `windows` job | None | Desktop and server start, `/health`, `/privacy` |
 | macOS | `pinpoint-desktop-macos-<v>.dmg` | `macos` job, `hdiutil` | Ad-hoc (no Developer ID) | Mounts, `codesign --verify` |
 | macOS | `pinpoint-desktop-macos-<v>.zip` (Pinpoint.app), `pinpoint-server-macos-<v>.zip` | `macos` job | Ad-hoc | Launches, server serves pages |
@@ -28,7 +28,7 @@ need the API at the same origin, so it is not shipped separately.
 ```powershell
 cargo build --release --locked --bin pinpoint-desktop
 cargo install cargo-packager --version 0.11.8 --locked
-cargo packager --release --formats wix      # target/packager/*.msi
+cargo packager --release --formats nsis     # target/packager/*-setup.exe
 ```
 
 Config lives in `Cargo.toml` (`[package.metadata.packager]`,

@@ -12,7 +12,7 @@ The per-item flagged list for this release is in
 
 ## [Unreleased]
 ### Added
-- [INFRA] Release: a tag builds every platform. Android AAB (Play upload) beside the APK; iOS unsigned IPA on a macOS runner; Windows MSI installer (WiX via cargo-packager), installed, run and removed in CI; macOS DMG, ad-hoc signed; Linux `.deb` and AppImage (appimagetool pinned by SHA-256). Signing still needs the credentials listed in `packaging/SIGNING.md`.
+- [INFRA] Release: a tag builds every platform. Android AAB (Play upload) beside the APK; iOS unsigned IPA on a macOS runner; Windows setup .exe (NSIS via cargo-packager), silently installed, run and removed in CI; macOS DMG, ad-hoc signed; Linux `.deb` and AppImage (appimagetool pinned by SHA-256). Signing still needs the credentials listed in `packaging/SIGNING.md`.
 - [DOCS] Security: `docs/security/keychain-master-key-plan.md` plans moving the fallback keychain master key out of the app-data folder (Android Keystore, DPAPI, passphrase). Plan only.
 - [DOCS] Performance: `docs/performance/db-reload-plan.md` plans how to stop reloading the whole database on every API request and how to narrow the global store lock. Plan only; nothing is implemented yet.
 - [FEATURE] Map: your location dot stays on the map and follows you. The locate button starts and stops following, a drag over the map stops the camera following but keeps the dot live, and a GPS hiccup no longer stops it.

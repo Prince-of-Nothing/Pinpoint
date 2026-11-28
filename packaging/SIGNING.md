@@ -45,13 +45,13 @@ workflow does not read them yet; wiring them is a separate change.
   issuer ID and the `.p8` file (`ASC_KEY_ID`, `ASC_ISSUER_ID`,
   `ASC_KEY_P8_BASE64`).
 
-### 3. Windows (MSI and EXE signing)
+### 3. Windows (setup .exe signing)
 
 - A code-signing certificate. Either a `.pfx` with its password
   (`WINDOWS_SIGN_PFX_BASE64`, `WINDOWS_SIGN_PFX_PASSWORD`), or an Azure
   Trusted Signing account. EV certificates now live on hardware tokens, so
   they cannot be used from CI; choose OV or Azure Trusted Signing.
-- Without a signature, Windows SmartScreen warns before the MSI runs.
+- Without a signature, Windows SmartScreen warns before the setup .exe runs.
 
 ### 4. Linux
 

@@ -138,9 +138,13 @@ sqlx = { version = "0.8", default-features = false, features = [
 ] }
 
 # Desktop keeps accesskit + Linux windowing; Android uses the native activity
-# backend (accesskit is only compatible with game-activity on Android).
-[target.'cfg(not(target_os = "android"))'.dependencies]
+# backend (accesskit is only compatible with game-activity on Android). iOS has
+# no glutin/EGL backend, so it renders with wgpu (Metal) instead of glow.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 eframe = { version = "0.32", default-features = true, features = ["glow"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+eframe = { version = "0.32", default-features = false, features = ["wgpu", "default_fonts"] }
 
 # Separate native WebView window for the shared MapLibre map page. Optional
 # (`map-webview` feature) and desktop-only: it needs WebView2 on Windows,
@@ -215,7 +219,6 @@ assets = [
     ["target/release/pinpoint-desktop", "/usr/bin/pinpoint-desktop", "755"],
     ["packaging/linux/pinpoint.desktop", "/usr/share/applications/pinpoint.desktop", "644"],
 ]
-description = "Privacy-first location-sharing client (offline map-first, OSM ODbL)."
 
 # macOS .app bundle (cargo-bundle, optional â€” see packaging/macos/README).
 [package.metadata.bundle]
@@ -229,11 +232,12 @@ copyright = "MIT Â© 2026 Pinpoint"
 # manual lat/lon today; GPS requires the same entitlements as Android/iOS
 # (see ios/Info.plist NSLocation* keys).
 
-# Windows MSI installer (cargo-packager with the WiX Toolset). The release
-# workflow builds the release binaries first, then runs
-# `cargo packager --release --formats wix`; the MSI is written to
-# target/packager and copied into dist/. Unsigned until a code-signing
-# certificate exists (see packaging/SIGNING.md).
+# Windows installer (cargo-packager, NSIS). The release workflow builds the
+# release binaries first, then runs `cargo packager --release --formats nsis`;
+# the setup .exe is written to target/packager and copied into dist/. NSIS
+# replaces the WiX MSI: cargo-packager's WiX template fails in light.exe
+# (LGHT0094 WixCA). Unsigned until a code-signing certificate exists
+# (see packaging/SIGNING.md).
 [package.metadata.packager]
 product-name = "Pinpoint"
 identifier = "com.pinpoint.desktop"
@@ -241,8 +245,8 @@ publisher = "Pinpoint Team"
 description = "Privacy-first location-sharing client (offline map-first, OSM ODbL)."
 copyright = "Copyright (c) 2026 Pinpoint"
 license-file = "LICENSE"
-icons = ["android/res/mipmap-xxxhdpi/ic_launcher.png"]
-formats = ["wix"]
+icons = ["packaging/windows/pinpoint.ico", "android/res/mipmap-xxxhdpi/ic_launcher.png"]
+formats = ["nsis"]
 binaries = [{ path = "pinpoint-desktop", main = true }]
 binaries-dir = "target/release"
 out-dir = "target/packager"

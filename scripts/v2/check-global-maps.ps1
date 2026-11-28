@@ -25,7 +25,7 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 # The data repo is a separate checkout; absent on machines that never built it.
-$dataRepo = "C:\Users\Dinusauuuur\Documents\GitHub\pinpoint-maps"
+$dataRepo = "$env:USERPROFILE\Documents\GitHub\pinpoint-maps"
 $script:failed = @()
 $script:skipped = @()
 $script:passed = @()

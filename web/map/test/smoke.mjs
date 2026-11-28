@@ -835,9 +835,11 @@ try {
     indexHtml.includes('id="maps-panel"') && indexHtml.includes('aria-live="polite"'),
     "Maps panel exposes live download progress",
   );
+  // The page script moved out of index.html into map-page.js (CSP: no inline script).
+  const mapPageText = readFileSync(path.join(WEB_ROOT, "map", "map-page.js"), "utf8");
   check(
-    indexHtml.includes("pinpoint.onlineMap") &&
-      indexHtml.includes("https://tiles.openfreemap.org/styles/liberty"),
+    mapPageText.includes("pinpoint.onlineMap") &&
+      mapPageText.includes("https://tiles.openfreemap.org/styles/liberty"),
     "online style URL and localStorage key are page-owned",
   );
   check(

@@ -235,6 +235,17 @@ pub async fn login(
         }
     }
     // MFA gate: enrolled users must present a valid TOTP in the login body.
+    // The TOTP state is read from Postgres, so a change made on another replica
+    // (enrolment, disable) applies here at once.
+    let user = match state.sql_load_mfa(user_id).await {
+        Some((secret, enabled, last_step)) => crate::models::User {
+            totp_secret: secret,
+            mfa_enabled: enabled,
+            mfa_last_step: last_step,
+            ..user
+        },
+        None => user,
+    };
     if user.mfa_enabled {
         let now = chrono::Utc::now().timestamp() as u64;
         let code = body.get("totp").and_then(Value::as_str).unwrap_or("");
@@ -242,8 +253,16 @@ pub async fn login(
             .totp_secret
             .as_deref()
             .and_then(|s| crate::security::mfa::verify_totp(s, code, now));
-        match step {
-            Some(st) if st > user.mfa_last_step => {
+        // The step is consumed in Postgres, so a replayed code fails on any replica.
+        let accepted = match step {
+            Some(st) if st > user.mfa_last_step => state
+                .sql_accept_totp_step(user_id, st, false)
+                .await
+                .then_some(st),
+            _ => None,
+        };
+        match accepted {
+            Some(st) => {
                 let mut store = state
                     .store
                     .lock()
@@ -252,7 +271,7 @@ pub async fn login(
                     u.mfa_last_step = st;
                 }
             }
-            _ => {
+            None => {
                 // A wrong or replayed code counts toward the lockout, like a wrong password.
                 record_failed_login(&state, user_id);
                 return (
@@ -461,6 +480,41 @@ pub async fn me(
 }
 
 /// `POST /auth/mfa/enroll` — generate a TOTP secret for the session user.
+/// The TOTP state of a user: `(secret, enabled, last_step)`. Postgres is the
+/// source when it is configured, so every replica sees the same enrolment.
+async fn mfa_state(state: &AppState, user_id: i64) -> Option<(Option<String>, bool, u64)> {
+    if let Some(stored) = state.sql_load_mfa(user_id).await {
+        return Some(stored);
+    }
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    store
+        .find_user_by_id(user_id)
+        .map(|u| (u.totp_secret.clone(), u.mfa_enabled, u.mfa_last_step))
+}
+
+/// Mirrors a change into the in-memory copy used by this replica's handlers.
+fn set_mfa_memory(
+    state: &AppState,
+    user_id: i64,
+    secret: Option<String>,
+    enabled: bool,
+    step: u64,
+) {
+    let mut store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(u) = store.users.iter_mut().find(|u| u.id == user_id) {
+        u.totp_secret = secret;
+        u.mfa_enabled = enabled;
+        u.mfa_last_step = step;
+    }
+}
+
+/// `POST /auth/mfa/enroll` — generate a TOTP secret for the session user.
 pub async fn mfa_enroll(
     State(state): State<AppState>,
     cu: Option<Extension<CurrentUser>>,
@@ -468,20 +522,25 @@ pub async fn mfa_enroll(
     let Some(Extension(cu)) = cu else {
         return unauthenticated();
     };
-    let mut store = state
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(me) = store.find_user_by_id(cu.user_id).cloned() else {
-        return unauthenticated();
+    let email = {
+        let store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match store.find_user_by_id(cu.user_id) {
+            Some(me) => me.email.clone(),
+            None => return unauthenticated(),
+        }
     };
     let secret = crate::security::mfa::generate_secret();
-    let uri = crate::security::mfa::otpauth_uri(&secret, &me.email, "Pinpoint");
-    if let Some(user) = store.users.iter_mut().find(|u| u.id == me.id) {
-        user.totp_secret = Some(secret.clone());
-        user.mfa_enabled = false;
-        user.mfa_last_step = 0;
+    let uri = crate::security::mfa::otpauth_uri(&secret, &email, "Pinpoint");
+    if !state.sql_set_totp_secret(cu.user_id, &secret).await {
+        return error_envelope(
+            "MFA_UNAVAILABLE",
+            "Two-factor setup could not be saved. Try again.",
+        );
     }
+    set_mfa_memory(&state, cu.user_id, Some(secret.clone()), false, 0);
     (
         StatusCode::OK,
         Json(json!({ "secret": secret, "otpauth_uri": uri })),
@@ -500,20 +559,23 @@ pub async fn mfa_verify(
     };
     let code = body.get("code").and_then(Value::as_str).unwrap_or("");
     let now = chrono::Utc::now().timestamp() as u64;
-    let mut store = state
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(user) = store.users.iter_mut().find(|u| u.id == cu.user_id) else {
+    let Some((secret, _enabled, last_step)) = mfa_state(&state, cu.user_id).await else {
         return unauthenticated();
     };
-    let Some(secret) = user.totp_secret.clone() else {
+    let Some(secret) = secret else {
         return error_envelope("MFA_NOT_ENROLLED", "No MFA secret to verify.");
     };
     match crate::security::mfa::verify_totp(&secret, code, now) {
-        Some(step) if step > user.mfa_last_step => {
-            user.mfa_enabled = true;
-            user.mfa_last_step = step;
+        Some(step) if step > last_step => {
+            // Enables MFA only if this request is the one that consumes the step.
+            if !state.sql_accept_totp_step(cu.user_id, step, true).await {
+                return (
+                    StatusCode::UNAUTHORIZED,
+                    Json(json!({"error": {"code": "INVALID_MFA_CODE", "message": "Invalid or already-used authenticator code."}})),
+                )
+                    .into_response();
+            }
+            set_mfa_memory(&state, cu.user_id, Some(secret), true, step);
             (StatusCode::OK, Json(json!({ "mfa_enabled": true }))).into_response()
         }
         _ => (
@@ -532,13 +594,9 @@ pub async fn mfa_status(
     let Some(Extension(cu)) = cu else {
         return unauthenticated();
     };
-    let store = state
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let enabled = store
-        .find_user_by_id(cu.user_id)
-        .map(|u| u.mfa_enabled)
+    let enabled = mfa_state(&state, cu.user_id)
+        .await
+        .map(|(_, enabled, _)| enabled)
         .unwrap_or(false);
     (StatusCode::OK, Json(json!({ "mfa_enabled": enabled }))).into_response()
 }
@@ -557,21 +615,25 @@ pub async fn mfa_disable(
     };
     let code = body.get("code").and_then(Value::as_str).unwrap_or("");
     let now = chrono::Utc::now().timestamp() as u64;
-    let mut store = state
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(user) = store.users.iter_mut().find(|u| u.id == cu.user_id) else {
+    let Some((secret, _enabled, last_step)) = mfa_state(&state, cu.user_id).await else {
         return unauthenticated();
     };
-    let Some(secret) = user.totp_secret.clone() else {
+    let Some(secret) = secret else {
         return error_envelope("MFA_NOT_ENROLLED", "No MFA secret to disable.");
     };
     match crate::security::mfa::verify_totp(&secret, code, now) {
-        Some(step) if step > user.mfa_last_step => {
-            user.totp_secret = None;
-            user.mfa_enabled = false;
-            user.mfa_last_step = 0;
+        Some(step) if step > last_step => {
+            // Consumes the step, then clears the secret, so a code cannot be replayed.
+            if !state.sql_accept_totp_step(cu.user_id, step, false).await
+                || !state.sql_clear_totp(cu.user_id).await
+            {
+                return (
+                    StatusCode::UNAUTHORIZED,
+                    Json(json!({"error": {"code": "INVALID_MFA_CODE", "message": "Invalid or already-used authenticator code."}})),
+                )
+                    .into_response();
+            }
+            set_mfa_memory(&state, cu.user_id, None, false, 0);
             (StatusCode::OK, Json(json!({ "mfa_enabled": false }))).into_response()
         }
         _ => (

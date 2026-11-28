@@ -119,14 +119,21 @@ pub async fn session_auth(
             // A deactivated or deleted account must not keep using an old
             // session. Admin deactivation also revokes sessions; this check
             // covers stale caches and other replicas.
-            let active = {
+            // A account created moments ago by another service is not in this
+            // replica's periodic snapshot yet, so ask Postgres when the cache misses.
+            let cached = {
                 let store = state
                     .store
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                store
-                    .find_user_by_id(session.user_id)
-                    .is_some_and(|u| u.is_active)
+                store.find_user_by_id(session.user_id).map(|u| u.is_active)
+            };
+            let active = match cached {
+                Some(active) => active,
+                None => state
+                    .sql_user_is_active(session.user_id)
+                    .await
+                    .unwrap_or(false),
             };
             if !active {
                 return next.run(req).await;

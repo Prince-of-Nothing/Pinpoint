@@ -290,6 +290,83 @@ impl AppState {
         }
     }
 
+    /// Whether the account is active, read from Postgres. `None` without a
+    /// database, when there is no such row, or when the read fails.
+    pub async fn sql_user_is_active(&self, id: i64) -> Option<bool> {
+        let pool = self.pg.as_ref()?;
+        sqlx::query_scalar::<_, bool>("SELECT is_active FROM pinpoint_users WHERE id=$1")
+            .bind(id)
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten()
+    }
+
+    /// TOTP state of one user as Postgres holds it: `(secret, enabled, last_step)`.
+    /// `None` without a database, or when the row cannot be read.
+    pub async fn sql_load_mfa(&self, id: i64) -> Option<(Option<String>, bool, u64)> {
+        let pool = self.pg.as_ref()?;
+        let row: Option<(Option<String>, bool, i64)> = sqlx::query_as(
+            "SELECT totp_secret, mfa_enabled, mfa_last_step FROM pinpoint_users WHERE id=$1",
+        )
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .ok()?;
+        row.map(|(secret, enabled, step)| (secret, enabled, step.max(0) as u64))
+    }
+
+    /// Stores a fresh enrolment secret, not yet enabled. Returns false when a
+    /// configured database cannot write it.
+    pub async fn sql_set_totp_secret(&self, id: i64, secret: &str) -> bool {
+        let Some(pool) = &self.pg else {
+            return true;
+        };
+        sqlx::query(
+            "UPDATE pinpoint_users SET totp_secret=$2, mfa_enabled=false, mfa_last_step=0 WHERE id=$1",
+        )
+        .bind(id)
+        .bind(secret)
+        .execute(pool)
+        .await
+        .is_ok()
+    }
+
+    /// Accepts a TOTP step once. Returns true only when this call moved
+    /// `mfa_last_step` forward, so a code cannot be replayed on another replica.
+    /// `enable` also turns MFA on (enrolment). Without a database this is true.
+    pub async fn sql_accept_totp_step(&self, id: i64, step: u64, enable: bool) -> bool {
+        let Some(pool) = &self.pg else {
+            return true;
+        };
+        sqlx::query(
+            "UPDATE pinpoint_users SET mfa_last_step=$2, mfa_enabled=(mfa_enabled OR $3) \
+             WHERE id=$1 AND mfa_last_step < $2 AND totp_secret IS NOT NULL",
+        )
+        .bind(id)
+        .bind(step as i64)
+        .bind(enable)
+        .execute(pool)
+        .await
+        .map(|r| r.rows_affected() == 1)
+        .unwrap_or(false)
+    }
+
+    /// Removes the TOTP secret and turns MFA off. Returns false when a configured
+    /// database cannot write it.
+    pub async fn sql_clear_totp(&self, id: i64) -> bool {
+        let Some(pool) = &self.pg else {
+            return true;
+        };
+        sqlx::query(
+            "UPDATE pinpoint_users SET totp_secret=NULL, mfa_enabled=false, mfa_last_step=0 WHERE id=$1",
+        )
+        .bind(id)
+        .execute(pool)
+        .await
+        .is_ok()
+    }
+
     /// Admin-issued temporary password: replace the hash, force a rotation at
     /// next sign-in, clear lockout, and optionally clear MFA. Returns false
     /// when a configured database cannot write the row.

@@ -239,7 +239,10 @@ impl AppState {
         accuracy: Option<f64>,
     ) {
         let point = {
-            let mut store = self.store.lock().unwrap();
+            let mut store = self
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let id = store.next_history_id;
             store.next_history_id += 1;
             let point = LocationPoint {
@@ -287,7 +290,10 @@ impl AppState {
                 .execute(pool)
                 .await;
         }
-        let mut store = self.store.lock().unwrap();
+        let mut store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         store.location_history.retain(|point| {
             chrono::DateTime::parse_from_rfc3339(&point.recorded_at)
                 .map(|at| at.with_timezone(&chrono::Utc).to_rfc3339() >= cutoff)
@@ -314,7 +320,10 @@ impl AppState {
     /// `None` when the database cannot answer, so the caller can fail closed.
     pub async fn photo_note_usage(&self, user_id: i64) -> Option<(usize, usize)> {
         let Some(pool) = &self.pg else {
-            let store = self.store.lock().unwrap();
+            let store = self
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let usage = store
                 .place_notes
                 .iter()
@@ -383,9 +392,16 @@ mod tests {
                 accuracy: None,
                 recorded_at: (chrono::Utc::now() - chrono::Duration::days(days_ago)).to_rfc3339(),
             };
-            state.store.lock().unwrap().location_history = vec![point(1, 8), point(2, 1)];
+            state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .location_history = vec![point(1, 8), point(2, 1)];
             state.prune_location_history().await;
-            let store = state.store.lock().unwrap();
+            let store = state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             assert_eq!(store.location_history.len(), 1);
             assert_eq!(store.location_history[0].id, 2);
         });

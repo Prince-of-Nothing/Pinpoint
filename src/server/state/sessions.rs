@@ -139,7 +139,10 @@ impl AppState {
                     .await;
         }
         // Opportunistic cleanup so revoked/abandoned sessions don't pile up.
-        self.sessions.lock().unwrap().retain(|_, s| !s.is_expired());
+        self.sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|_, s| !s.is_expired());
         self.sessions
             .lock()
             .unwrap()
@@ -190,7 +193,7 @@ impl AppState {
                 }
                 Ok(None) => {
                     // Revoked or pruned: drop the local copy as well.
-                    self.sessions.lock().unwrap().remove(&session_id);
+                    self.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&session_id);
                     return None;
                 }
                 Err(_) => {
@@ -199,7 +202,12 @@ impl AppState {
                 }
             }
         }
-        let cached = self.sessions.lock().unwrap().get(&session_id).cloned();
+        let cached = self
+            .sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&session_id)
+            .cloned();
         if let Some(s) = cached {
             if s.is_expired() {
                 self.delete_session(&session_id).await;
@@ -252,7 +260,10 @@ impl AppState {
     }
 
     pub async fn delete_session(&self, session_id: &str) {
-        self.sessions.lock().unwrap().remove(session_id);
+        self.sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(session_id);
         if let Some(pool) = &self.pg {
             let _ = sqlx::query("DELETE FROM pinpoint_sessions WHERE session_id=$1")
                 .bind(session_id)
@@ -278,7 +289,10 @@ impl AppState {
     pub async fn touch_session(&self, session_id: &str) {
         let mut now = None;
         {
-            let mut sessions = self.sessions.lock().unwrap();
+            let mut sessions = self
+                .sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(s) = sessions.get_mut(session_id) {
                 let current = Utc::now();
                 if current - s.last_activity >= ChronoDuration::minutes(5) {
@@ -345,7 +359,10 @@ mod tests {
             let state = AppState::new();
             let (sid, _) = state.create_session(1, "email", false).await;
             {
-                let mut sessions = state.sessions.lock().unwrap();
+                let mut sessions = state
+                    .sessions
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let session = sessions.get_mut(&hash_session_id(&sid)).unwrap();
                 session.created_at =
                     Utc::now() - session_max_lifetime() - ChronoDuration::minutes(1);
@@ -365,12 +382,18 @@ mod tests {
             let state = AppState::new();
             let (stale, _) = state.create_session(1, "email", false).await;
             {
-                let mut sessions = state.sessions.lock().unwrap();
+                let mut sessions = state
+                    .sessions
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let session = sessions.get_mut(&hash_session_id(&stale)).unwrap();
                 session.last_activity = Utc::now() - session_ttl() - ChronoDuration::minutes(1);
             }
             let _ = state.create_session(2, "email", false).await;
-            let sessions = state.sessions.lock().unwrap();
+            let sessions = state
+                .sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             assert_eq!(sessions.len(), 1, "expired session rows must be pruned");
             assert!(!sessions.contains_key(&hash_session_id(&stale)));
         });

@@ -154,7 +154,10 @@ pub async fn create_share(
     // Shares are written directly to Postgres, never by a whole-store
     // snapshot, so a stale replica cannot resurrect a revoked share.
     let (status, share) = {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !store.friendships.iter().any(|f| {
             f.id == friendship_id
                 && f.status == "accepted"
@@ -206,7 +209,10 @@ pub async fn list_shares(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let shares: Vec<Value> = store
         .shares
         .iter()
@@ -228,7 +234,10 @@ pub async fn update_share(
         Err(resp) => return resp,
     };
     let (view, updated) = {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let pos = match store.shares.iter().position(|s| s.id == id) {
             Some(p) if store.shares[p].owner_id == cu.user_id => p,
             _ => return error_envelope("SHARE_NOT_FOUND", "Share not found."),
@@ -331,7 +340,10 @@ pub async fn delete_share(
         Err(resp) => return resp,
     };
     {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let pos = match store.shares.iter().position(|s| s.id == id) {
             Some(p) => p,
             None => return error_envelope("SHARE_NOT_FOUND", "Share not found."),
@@ -369,7 +381,10 @@ pub async fn publish_location(
         );
     }
     let (shares_updated, location) = {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let user_id = cu.user_id;
         let user_name = store
             .find_user_by_id(user_id)
@@ -445,7 +460,10 @@ pub async fn list_history(
             .collect();
         return (StatusCode::OK, Json(points)).into_response();
     }
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let points: Vec<LocationPoint> = store
         .location_history
         .iter()
@@ -566,7 +584,10 @@ pub async fn create_note(
         }
     }
     let plaintext = {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let id = store.next_note_id;
         store.next_note_id += 1;
         PlaceNote {
@@ -606,7 +627,10 @@ pub async fn create_note(
     };
     let saved = PlaceNote { id, ..plaintext };
     if state.pg.is_none() {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         store.place_notes.push(PlaceNote { id, ..stored });
     }
     (StatusCode::CREATED, Json(saved)).into_response()
@@ -663,7 +687,10 @@ pub async fn list_notes(
             .collect();
         return (StatusCode::OK, Json(notes)).into_response();
     }
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let notes: Vec<PlaceNote> = store
         .place_notes
         .iter()
@@ -697,7 +724,10 @@ pub async fn delete_note(
         };
     }
     {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let pos = match store
             .place_notes
             .iter()
@@ -723,7 +753,10 @@ pub async fn list_friend_locations(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let me = cu.user_id;
     let locations: Vec<Value> = store
         .locations
@@ -755,7 +788,10 @@ pub async fn get_my_location(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     match store.locations.iter().find(|l| l.user_id == cu.user_id) {
         Some(l) => (
             StatusCode::OK,
@@ -812,7 +848,10 @@ pub async fn create_check_in(
             "kind must be manual, scheduled, or trip",
         );
     }
-    let mut store = state.store.lock().unwrap();
+    let mut store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let me = match store.find_user_by_id(cu.user_id).cloned() {
         Some(u) => u,
         None => return error_envelope("USER_NOT_FOUND", "User not found."),
@@ -850,7 +889,10 @@ pub async fn list_check_ins(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut items: Vec<Value> = store
         .check_ins
         .iter()
@@ -878,7 +920,10 @@ pub async fn delete_check_in(
         Err(resp) => return resp,
     };
     {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let pos = match store.check_ins.iter().position(|c| c.id == id) {
             Some(p) if store.check_ins[p].user_id == cu.user_id => p,
             _ => return error_envelope("CHECK_IN_NOT_FOUND", "Check-in not found."),
@@ -912,7 +957,10 @@ pub async fn trigger_emergency(
         );
     }
     let (alert, location) = {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let me = match store.find_user_by_id(cu.user_id).cloned() {
             Some(u) => u,
             None => return error_envelope("USER_NOT_FOUND", "User not found."),
@@ -975,7 +1023,10 @@ pub async fn list_emergencies(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut items: Vec<Value> = store
         .emergencies
         .iter()
@@ -1007,7 +1058,10 @@ pub async fn resolve_emergency(
         .get("resolved")
         .and_then(Value::as_bool)
         .unwrap_or(true);
-    let mut store = state.store.lock().unwrap();
+    let mut store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let alert = match store.emergencies.iter_mut().find(|e| e.id == id) {
         Some(e) if e.user_id == cu.user_id => e,
         _ => return error_envelope("EMERGENCY_NOT_FOUND", "Emergency alert not found."),

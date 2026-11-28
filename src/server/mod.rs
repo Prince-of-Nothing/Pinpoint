@@ -120,7 +120,10 @@ pub async fn session_auth(
             // session. Admin deactivation also revokes sessions; this check
             // covers stale caches and other replicas.
             let active = {
-                let store = state.store.lock().unwrap();
+                let store = state
+                    .store
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 store
                     .find_user_by_id(session.user_id)
                     .is_some_and(|u| u.is_active)
@@ -155,7 +158,10 @@ pub async fn session_auth(
             // account can use anything else. Enforced here so every service
             // and every client gets the same rule.
             let must_change = {
-                let store = state.store.lock().unwrap();
+                let store = state
+                    .store
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 store
                     .find_user_by_id(session.user_id)
                     .is_some_and(|u| u.must_change_password)
@@ -703,7 +709,10 @@ pub mod map_handlers {
     }
 
     pub fn tile_cache_len() -> usize {
-        tile_cache().lock().unwrap().len()
+        tile_cache()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
     }
 
     pub async fn health() -> Json<serde_json::Value> {
@@ -765,7 +774,11 @@ pub mod map_handlers {
                 .into_response();
         }
         let key = (z, x, y);
-        if let Some(cached) = tile_cache().lock().unwrap().get(&key) {
+        if let Some(cached) = tile_cache()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&key)
+        {
             if cached.inserted.elapsed() < TILE_TTL {
                 let mut headers = HeaderMap::new();
                 headers.insert(header::CONTENT_TYPE, "image/png".parse().unwrap());
@@ -821,7 +834,9 @@ pub mod map_handlers {
                             if !body.is_empty() {
                                 let bytes = body.to_vec();
                                 {
-                                    let mut cache = tile_cache().lock().unwrap();
+                                    let mut cache = tile_cache()
+                                        .lock()
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                                     if cache.len() >= TILE_CACHE_MAX {
                                         cache.clear();
                                     }
@@ -877,7 +892,9 @@ pub mod map_handlers {
                         Ok(body) => {
                             let bytes = body.to_vec();
                             {
-                                let mut cache = tile_cache().lock().unwrap();
+                                let mut cache = tile_cache()
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                                 if cache.len() >= TILE_CACHE_MAX {
                                     cache.clear();
                                 }
@@ -979,7 +996,9 @@ pub mod map_handlers {
     }
 
     fn cache_get(key: &str, ttl: Duration) -> Option<Value> {
-        let cache = map_cache().lock().unwrap();
+        let cache = map_cache()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (value, inserted) = cache.get(key)?;
         if inserted.elapsed() < ttl {
             Some(value.clone())
@@ -989,7 +1008,9 @@ pub mod map_handlers {
     }
 
     fn cache_put(key: String, value: Value) {
-        let mut cache = map_cache().lock().unwrap();
+        let mut cache = map_cache()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if cache.len() >= MAP_CACHE_MAX {
             cache.clear();
         }

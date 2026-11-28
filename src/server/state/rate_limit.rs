@@ -161,7 +161,10 @@ impl AuthRateLimiter {
     pub fn allow(&self, bucket: &str, client: &str, limit: AuthLimit) -> Option<u64> {
         let key = self.digest(bucket, client);
         let now = Instant::now();
-        let mut windows = self.windows.lock().unwrap();
+        let mut windows = self
+            .windows
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let stale = MAX_WINDOW_SECS.saturating_mul(2);
         windows.retain(|_, (start, _)| now.duration_since(*start).as_secs() < stale);
         let entry = windows.entry(key).or_insert((now, 0));
@@ -274,7 +277,10 @@ mod tests {
             window_secs: 60,
         };
         assert!(limiter.allow("/login", "203.0.113.7", limit).is_none());
-        let windows = limiter.windows.lock().unwrap();
+        let windows = limiter
+            .windows
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         assert!(windows.keys().all(|key| !key.contains("203.0.113.7")));
     }
 }

@@ -441,7 +441,10 @@ impl AppState {
                 .flatten();
         if let Some((data,)) = loaded {
             if let Ok(store) = serde_json::from_value::<Store>(data) {
-                *self.store.lock().unwrap() = store;
+                *self
+                    .store
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = store;
                 let _ = self.persist().await;
                 return;
             }
@@ -471,7 +474,10 @@ impl AppState {
         if self.owner.owns_messages() {
             self.load_messages_domain(&mut store).await;
         }
-        *self.store.lock().unwrap() = store;
+        *self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = store;
         true
     }
 
@@ -490,9 +496,16 @@ impl AppState {
             .bind(self.owner.lock_key())
             .execute(&mut *tx)
             .await;
-        let mut store = self.store.lock().unwrap().snapshot();
+        let mut store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .snapshot();
         {
-            let deleted = self.deleted_users.lock().unwrap();
+            let deleted = self
+                .deleted_users
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             strip_deleted_users(&mut store, &deleted);
         }
         if self.owner.owns_snapshot() {
@@ -540,7 +553,10 @@ impl AppState {
                 .await;
         }
         let _ = tx.commit().await;
-        *self.last_persist_at.lock().unwrap() = Some(SystemTime::now());
+        *self
+            .last_persist_at
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(SystemTime::now());
     }
 }
 

@@ -33,7 +33,10 @@ pub async fn list_users(
     if let Err(resp) = require_admin(&state, cu) {
         return resp;
     }
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let users: Vec<Value> = store
         .users
         .iter()
@@ -94,7 +97,10 @@ pub async fn create_user(
         return error_envelope("VALIDATION_FAILED", &password_check.errors.join("; "));
     }
     {
-        let store = state.store.lock().unwrap();
+        let store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if store.find_user_by_email(&email).is_some() {
             return error_envelope(
                 "VALIDATION_FAILED",
@@ -153,7 +159,10 @@ pub async fn create_user(
         identity_subject: None,
     };
     {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         store.users.push(user.clone());
     }
     record_admin_action(
@@ -188,7 +197,10 @@ pub async fn get_user(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(user) = store.find_user_by_id(id) else {
         return not_found("USER_NOT_FOUND", "User not found.");
     };
@@ -226,7 +238,10 @@ pub async fn lookup_user(
     if wanted.is_empty() {
         return error_envelope("VALIDATION_FAILED", "username is required");
     }
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(user) = find_user_by_username(&store.users, wanted) else {
         return not_found("USER_NOT_FOUND", "No account with that username.");
     };
@@ -296,7 +311,10 @@ pub async fn update_user(
         }
     }
     let (old_role, old_active) = {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let user = match store.users.iter_mut().find(|u| u.id == id) {
             Some(u) => u,
             None => return error_envelope("USER_NOT_FOUND", "User not found."),
@@ -362,7 +380,10 @@ pub async fn update_user(
             .await;
         }
     }
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let view = user_json(store.find_user_by_id(id).unwrap());
     (StatusCode::OK, Json(view)).into_response()
 }
@@ -371,7 +392,10 @@ pub async fn update_user(
 /// the user existed. Sessions are revoked before the row is deleted.
 async fn purge_user(state: &AppState, id: i64) -> Option<String> {
     let handle = {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let pos = store.users.iter().position(|u| u.id == id)?;
         let handle = username_for(store.users[pos].id);
         store.users.remove(pos);
@@ -443,7 +467,10 @@ pub async fn delete_me(
         );
     }
     let hash = {
-        let store = state.store.lock().unwrap();
+        let store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         store
             .find_user_by_id(cu.user_id)
             .and_then(|u| u.password_hash.clone())
@@ -483,7 +510,10 @@ pub async fn search_users(
         return resp;
     }
     let needle = q.get("q").cloned().unwrap_or_default().to_lowercase();
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let hits: Vec<Value> = store
         .users
         .iter()
@@ -519,7 +549,10 @@ pub async fn create_friendship(
         .trim_start_matches('@')
         .to_string();
     let friendship = {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if receiver_username.is_empty() {
             return error_envelope("VALIDATION_FAILED", "receiver_username is required.");
         }
@@ -592,7 +625,10 @@ pub async fn list_friendships(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let friendships: Vec<Value> = store
         .friendships
         .iter()
@@ -624,7 +660,10 @@ pub async fn respond_friendship(
     };
     let action = body.get("action").and_then(Value::as_str).unwrap_or("");
     let updated = {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let friendship = match store.friendships.iter_mut().find(|f| f.id == id) {
             Some(f) if f.receiver_id == cu.user_id && f.status == "pending" => f,
             Some(f) if f.receiver_id == cu.user_id => {
@@ -667,7 +706,10 @@ pub async fn delete_friendship(
         Err(resp) => return resp,
     };
     {
-        let mut store = state.store.lock().unwrap();
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let pos = match store.friendships.iter().position(|f| {
             f.id == id && (f.requester_id == cu.user_id || f.receiver_id == cu.user_id)
         }) {

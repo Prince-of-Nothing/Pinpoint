@@ -124,7 +124,10 @@ pub async fn submit_report(
 
     let (user_id, username) = match cu {
         Some(Extension(cu)) => {
-            let store = state.store.lock().unwrap();
+            let store = state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             match store.find_user_by_id(cu.user_id) {
                 Some(user) => (Some(user.id), Some(username_for(user.id))),
                 None => (None, None),
@@ -173,7 +176,10 @@ pub async fn list_reports(
         .unwrap_or(100)
         .clamp(1, 500);
     state.refresh_from_db().await;
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut reports: Vec<&crate::models::DiagnosticReport> = store
         .diagnostic_reports
         .iter()
@@ -219,7 +225,10 @@ pub async fn update_report(
     }
     state.refresh_from_db().await;
     let previous = {
-        let store = state.store.lock().unwrap();
+        let store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         store
             .diagnostic_reports
             .iter()
@@ -260,7 +269,10 @@ pub async fn list_audit(
         .unwrap_or(200)
         .clamp(1, 1000);
     state.refresh_from_db().await;
-    let store = state.store.lock().unwrap();
+    let store = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut entries: Vec<&crate::models::AdminAuditEntry> = store.admin_audit.iter().collect();
     entries.sort_by_key(|e| std::cmp::Reverse(e.id));
     let total = entries.len();

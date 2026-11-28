@@ -24,7 +24,7 @@ $env:PINPOINT_PACK_DIR = "C:\pinpoint\packs"
 ```
 
 With `PINPOINT_PACK_DIR` set, the server answers
-`GET /offline/packs/moldova/moldova.pmtiles` from disk, with HTTP Range, and
+`GET /map/packs/moldova/moldova.pmtiles` from disk, with HTTP Range, and
 marks the response `X-Pinpoint-Pack-Source: local`. The web map uses that copy as
 its default basemap only when the header says `local`. Without a local copy the
 server proxies the release host, and every tile request then reveals the viewed
@@ -34,7 +34,7 @@ install instead.
 Check it:
 
 ```powershell
-curl.exe -I http://127.0.0.1:8000/offline/packs/moldova/moldova.pmtiles
+curl.exe -I http://127.0.0.1:8000/map/packs/moldova/moldova.pmtiles
 ```
 
 The reply should include `x-pinpoint-pack-source: local`.
@@ -73,13 +73,28 @@ Before a production deployment, pin the image tags in the overlay
 have tested. This overlay was written but not run end to end on the dev machine,
 because the Docker daemon there did not respond.
 
-## 3. Where the pack is served from in the Docker stack
+## 3. The basemap in the Docker stack
 
-The offline pack routes live in the combined `pinpoint-server` router, not in
-the split service binaries that the compose file runs. So a compose deployment
-does not yet serve `/offline/packs/moldova/` from `PINPOINT_PACK_DIR`. Until that
-is wired, run the combined server (`pinpoint-server`) for the basemap, or treat
-the compose basemap as the online option. This is an open item for the owner.
+`docker-compose.packs.yml` fetches the pack once into a volume, checks it against
+the manifest, and mounts it read-only into the map service:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.packs.yml up -d
+```
+
+The map service serves the file at `/map/packs/moldova/moldova.pmtiles`, with HTTP
+Range. The gateway already forwards `/map/` to the map service, so no gateway change
+is needed. The browser reads the basemap through the same origin as the app.
+
+Use the three overlays together for the whole stack:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.packs.yml -f docker-compose.geo.yml up -d
+```
+
+Pin the image tags before production, as in section 2. The pack overlay pulls the
+release from GitHub once. If you prefer a copy you already hold, put it in the
+volume yourself and skip `pack-fetch`.
 
 ## Checks
 

@@ -1612,7 +1612,7 @@ async function createAppMap() {
   return mapApi;
 }
 
-const SERVER_PACK_URL = "/offline/packs/moldova/moldova.pmtiles";
+const SERVER_PACK_URL = "/map/packs/moldova/moldova.pmtiles";
 let serverPackCheck = null;
 
 /**

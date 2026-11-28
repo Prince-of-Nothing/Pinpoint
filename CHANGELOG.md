@@ -12,6 +12,7 @@ The per-item flagged list for this release is in
 
 ## [Unreleased]
 ### Added
+- [FEATURE] Compose: `docker-compose.packs.yml` fetches the Moldova pack once and serves it from the map service at `/map/packs/`, through the gateway's existing `/map/` route, so the browser basemap works in the Docker stack too.
 - [DOCS] Packaging: `packaging/SIGNING.md` now lists the free distribution path (unsigned Windows and iOS builds, ad-hoc macOS, checksums) before the paid options. `packaging/icons/pinpoint-1024.png` and `pinpoint-master.svg` are a placeholder 1024 px icon rebuilt from the 192 px launcher artwork.
 - [FEATURE] Native map: the desktop map window and the Android WebView show real friends, search places, show and follow your location, and guide a started route from it; the desktop Locate button follows you every five seconds.
 - [INFRA] Geo: `docker-compose.geo.yml` adds self-hosted Nominatim and OSRM (car, foot and bicycle) and points the map service at them; `docs/SELF_HOSTED_GEO.md` is the runbook.

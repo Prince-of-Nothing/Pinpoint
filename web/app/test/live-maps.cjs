@@ -80,7 +80,7 @@ async function centreGap(page, selector) {
   // Pack responses: which copy served the default basemap, and its status.
   const packResponses = [];
   page.on("response", (response) => {
-    if (response.url().includes("/offline/packs/moldova/moldova.pmtiles")) {
+    if (response.url().includes("/packs/moldova/moldova.pmtiles")) {
       packResponses.push({ status: response.status(), source: response.headers()["x-pinpoint-pack-source"] || null });
     }
   });

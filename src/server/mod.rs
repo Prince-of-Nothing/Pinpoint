@@ -656,6 +656,16 @@ pub fn map_router() -> Router<AppState> {
         .route("/map/capabilities", get(map_handlers::capabilities))
         .route("/map/attribution", get(map_handlers::attribution))
         .route("/map/health", get(map_handlers::health))
+        // The Moldova pack for the browser basemap. The gateway forwards /map/ to
+        // this service, so compose deployments serve it without a gateway change.
+        .route(
+            "/map/packs/:pack/manifest.json",
+            get(offline_handlers::manifest),
+        )
+        .route(
+            "/map/packs/:pack/:file",
+            get(offline_handlers::asset).options(offline_handlers::preflight),
+        )
 }
 
 pub mod map_handlers {
@@ -1450,6 +1460,32 @@ mod offline_router_tests {
         assert!(!needs_store_refresh("/map/tiles/10/1/2"));
         assert!(!needs_store_refresh("/health"));
         assert!(!needs_store_refresh("/offline-packs/demo/manifest.json"));
+    }
+
+    #[tokio::test]
+    async fn the_pack_manifest_is_served_on_the_map_route_and_unknown_files_are_not() {
+        let manifest = map_router()
+            .with_state(AppState::new())
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/map/packs/moldova/manifest.json")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(manifest.status(), axum::http::StatusCode::OK);
+        let unknown = map_router()
+            .with_state(AppState::new())
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/map/packs/moldova/unknown.bin")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unknown.status(), axum::http::StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

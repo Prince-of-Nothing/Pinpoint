@@ -15,6 +15,9 @@ The per-item flagged list for this release is in
 - [INFRA] Release: a tag builds every platform. Android AAB (Play upload) beside the APK; iOS unsigned IPA on a macOS runner; Windows MSI installer (WiX via cargo-packager), installed, run and removed in CI; macOS DMG, ad-hoc signed; Linux `.deb` and AppImage (appimagetool pinned by SHA-256). Signing still needs the credentials listed in `packaging/SIGNING.md`.
 - [DOCS] Security: `docs/security/keychain-master-key-plan.md` plans moving the fallback keychain master key out of the app-data folder (Android Keystore, DPAPI, passphrase). Plan only.
 - [DOCS] Performance: `docs/performance/db-reload-plan.md` plans how to stop reloading the whole database on every API request and how to narrow the global store lock. Plan only; nothing is implemented yet.
+- [FEATURE] Map: your location dot stays on the map and follows you. The locate button starts and stops following, a drag over the map stops the camera following but keeps the dot live, and a GPS hiccup no longer stops it.
+- [FEATURE] Navigation: guidance names the next turn and its distance, moves on as you pass each one, recalculates when you leave the route, and says when you have arrived.
+- [DOCS] Maps: `docs/goals/maps.md` sets the acceptance criteria, the providers and the diagnosis for the map goal.
 - [FEATURE] Photo notes: each account can store 200 photos and 500 MB by default (`PHOTO_NOTE_MAX_COUNT`, `PHOTO_NOTE_MAX_MB`). A note that would pass either limit is refused with 507 `PHOTO_QUOTA_EXCEEDED`.
 
 ### Security
@@ -31,6 +34,12 @@ The per-item flagged list for this release is in
 
 ### Changed
 - [FIX] Server: the per-request `CONVERGE` lines moved from stderr to debug level. Set `RUST_LOG=pinpoint=debug` to see them.
+
+### Fixed
+- [FIX] Map: the "Choose a map" prompt is a compact strip, so it no longer covers the map, the location dot or friends' pins; it can be dismissed with "Not now".
+- [FIX] Directions start from your own location when it is known, not the map centre, so a route no longer comes out 0 m long; a route to where you already are says so.
+- [FIX] Map: a drag that ends over the map no longer opens the place under the pointer.
+- [FIX] Map: the popup style is applied through a constructable stylesheet, so the strict `style-src 'self'` policy no longer blocks it.
 
 ## [3.0.1] - 2026-11-27
 ### Security

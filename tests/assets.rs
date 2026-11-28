@@ -17,6 +17,7 @@ const MESSAGE_CRYPTO: &str = include_str!("../web/app/message-crypto.js");
 const MAP_FOUNDATION: &str = include_str!("../web/map/map.js");
 const ROUTE_UI: &str = include_str!("../web/app/route-ui.js");
 const ROUTE_CSS: &str = include_str!("../web/app/route.css");
+const GUIDANCE_JS: &str = include_str!("../web/app/guidance.js");
 const SERVICE_WORKER: &str = include_str!("../web/sw.js");
 
 const ATTRIBUTION_URLS: &[&str] = &[
@@ -88,6 +89,7 @@ fn shipped_web_assets_have_no_third_party_hosts() {
         ("map/map.js (foundation)", MAP_FOUNDATION),
         ("route-ui.js", ROUTE_UI),
         ("route.css", ROUTE_CSS),
+        ("guidance.js", GUIDANCE_JS),
     ] {
         let lower = text.to_ascii_lowercase();
         for host in BANNED_HOSTS {

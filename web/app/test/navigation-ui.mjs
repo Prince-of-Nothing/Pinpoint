@@ -235,4 +235,10 @@ assert.ok(Math.abs(twoSegments - oneSegment * 2) < 1e-6);
 assert.equal(lineLengthMeters([]), 0);
 assert.equal(lineLengthMeters([["bad", 0]]), 0);
 
+// Location: a plain-HTTP origin gets a clear message, a refused permission has its own,
+// and the follow button is a toggle with aria-pressed (docs/goals/maps.md A3, A4, A2).
+assert.match(map, /Location needs a secure connection/, "insecure origins get a clear location message (A3)");
+assert.match(map, /Location is blocked for this site/, "a refused permission gets its own message (A4)");
+assert.match(page, /id="locate-button"[^>]*aria-pressed="false"/, "the locate button is a toggle (A2)");
+
 console.log("PASS  tabs switch real screens and the map exposes basemap and layer controls");

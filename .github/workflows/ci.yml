@@ -115,6 +115,8 @@ jobs:
         run: node web/app/test/password-length.mjs
       - name: Navigation checks
         run: node web/app/test/navigation-ui.mjs
+      - name: Route guidance checks
+        run: node web/app/test/guidance.mjs
       - name: Drawer dismissal checks
         run: node web/app/test/drawer-dismiss.mjs
       - name: Search shortcut checks
@@ -171,6 +173,8 @@ jobs:
         run: node web/app/test/live-search-shortcut.cjs
       - name: Web drawer live check
         run: node web/app/test/live-web-drawer.cjs
+      - name: Map live check
+        run: node web/app/test/live-maps.cjs
       - name: Route sheet live check
         run: node web/app/test/live-route-escape.cjs
       - name: Place sheet live check

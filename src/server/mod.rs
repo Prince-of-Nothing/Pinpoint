@@ -345,6 +345,7 @@ pub fn router(state: AppState) -> Router {
         .route("/measure.js", get(web_handlers::measure_js))
         .route("/server-address.js", get(web_handlers::server_address_js))
         .route("/services.js", get(web_handlers::services_js))
+        .route("/guidance.js", get(web_handlers::guidance_js))
         .route("/map-layers.js", get(web_handlers::map_layers_js))
         .route("/sharing.js", get(web_handlers::sharing_js))
         .route("/appearance.js", get(web_handlers::appearance_js))

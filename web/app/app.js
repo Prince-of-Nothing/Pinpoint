@@ -790,6 +790,16 @@ async function readNotePhoto(file) {
   return canvas.toDataURL("image/jpeg", 0.82);
 }
 
+const EMPTY_MAP_DISMISSED_KEY = "pinpoint.emptyMapDismissed";
+
+function emptyMapDismissed() {
+  try {
+    return sessionStorage.getItem(EMPTY_MAP_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 async function updateMapEmptyState() {
   const el = $("map-empty-state");
   if (!el) return;
@@ -802,7 +812,7 @@ async function updateMapEmptyState() {
     // The offline module may not be ready; keep the prompt visible.
   }
   const online = Boolean($("online-map-toggle")?.checked);
-  el.classList.toggle("hidden", online || pack);
+  el.classList.toggle("hidden", online || pack || emptyMapDismissed());
   const download = $("offline-map-download");
   if (download) download.hidden = pack;
 }
@@ -1584,6 +1594,7 @@ async function createAppMap() {
     },
     onLongPress: (point) => showMapMenu(point),
     onContextMenu: (point) => showMapMenu(point),
+    onFollowChange: (following) => syncLocateButton(following),
     onLoad: (api) => {
       api.setNoteMarkers(state.notes, (note) => showNote(note));
       if (state.trailVisible) api.drawTrail(state.history);
@@ -1949,11 +1960,56 @@ $("diagnostic-form").addEventListener("submit", async (e) => {
   }
 });
 
+// The crosshair toggles follow: the first press finds the dot and keeps the
+// camera on it, a press while following stops that (the dot stays live for
+// route guidance). A drag over the map also stops the camera following.
+let locateUnwatch = null;
+
+function syncLocateButton(following) {
+  const btn = $("locate-button");
+  if (!btn) return;
+  btn.setAttribute("aria-pressed", String(Boolean(following)));
+  const label = following ? "Stop following my location" : "Locate me and follow";
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
+}
+
+function startLocateFollow(map) {
+  locateUnwatch?.();
+  locateUnwatch = map.watchSelf({
+    onError: (err, { fatal } = {}) => {
+      // Only a refused permission ends following; other errors pass and the
+      // device keeps reporting.
+      if (fatal) {
+        locateUnwatch = null;
+        map.setCameraFollow(false);
+        syncLocateButton(false);
+      }
+      setStatus(err.message, true);
+    },
+  });
+  map.setCameraFollow(true);
+  syncLocateButton(true);
+}
+
+function stopLocateFollow(map) {
+  locateUnwatch?.();
+  locateUnwatch = null;
+  map.setCameraFollow(false);
+  syncLocateButton(false);
+}
+
 $("locate-button").addEventListener("click", async () => {
   try {
     const map = await ensureMap();
+    if (map.isCameraFollowing()) {
+      stopLocateFollow(map);
+      setStatus("Stopped following your location.");
+      return;
+    }
     const fix = await map.locate();
-    setStatus(`Located: ${fix.lat.toFixed(5)}, ${fix.lon.toFixed(5)}`);
+    startLocateFollow(map);
+    setStatus(`Following you at ${fix.lat.toFixed(5)}, ${fix.lon.toFixed(5)}. Drag the map to look around.`);
   } catch (err) {
     setStatus(err.message, true);
   }
@@ -2333,6 +2389,14 @@ $("empty-online")?.addEventListener("click", () => {
   updateMapEmptyState();
 });
 $("online-map-toggle")?.addEventListener("change", updateMapEmptyState);
+$("empty-dismiss")?.addEventListener("click", () => {
+  try {
+    sessionStorage.setItem(EMPTY_MAP_DISMISSED_KEY, "1");
+  } catch {
+    // Storage blocked: the prompt simply hides for this view only.
+  }
+  $("map-empty-state")?.classList.add("hidden");
+});
 $("drawer-close")?.addEventListener("click", () => setDrawer(false));
 
 function setTrail(visible) {

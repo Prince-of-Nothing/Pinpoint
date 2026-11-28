@@ -99,6 +99,7 @@
             <div class="row">
               <button type="button" id="empty-online">Use online map</button>
               <button type="button" id="empty-download" class="secondary">Install Moldova (220 MB)</button>
+              <button type="button" id="empty-dismiss" class="secondary">Not now</button>
             </div>
             <p class="muted small">
               The online map sends tile requests to OpenFreeMap. Friend pins,
@@ -158,7 +159,7 @@
               </svg>
             </button>
           </form>
-          <button id="locate-button" class="icon-btn" type="button" aria-label="Locate me">
+          <button id="locate-button" class="icon-btn" type="button" aria-label="Locate me and follow" aria-pressed="false" title="Locate me and follow">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
               <circle cx="12" cy="12" r="6" fill="none" stroke="currentColor" stroke-width="2" />
               <path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="2" />

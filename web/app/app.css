@@ -1683,36 +1683,42 @@ body:has(#app-panel:not(.hidden)) #status { bottom: calc(4.8rem + var(--safe-bot
   color: var(--accent-ink);
 }
 
-/* Empty first map: privacy-preserving onboarding instead of a blank surface. */
+/* Empty first map: a privacy-preserving prompt under the command bar. It must
+   not cover the map: the location dot and friend pins sit underneath it, so
+   only the card itself takes pointer events and the rest stays pannable. */
 .map-empty-state {
   position: absolute;
-  inset: 0;
+  top: calc(4.5rem + var(--safe-top));
+  left: 0;
+  right: 0;
   z-index: 800;
-  display: grid;
-  place-items: center;
-  padding: 1.5rem;
+  display: flex;
+  justify-content: center;
+  padding: 0 1.5rem;
   pointer-events: none;
-  background: radial-gradient(circle at 50% 40%, rgba(233, 236, 230, 0.9), rgba(233, 236, 230, 0.99));
-}
-[data-theme="dark"] .map-empty-state {
-  background: radial-gradient(circle at 50% 40%, rgba(21, 41, 31, 0.4), rgba(14, 31, 23, 0.9));
 }
 .map-empty-card {
   pointer-events: auto;
-  width: min(30rem, 100%);
-  padding: 1.4rem 1.5rem;
+  width: min(34rem, 100%);
+  padding: 0.75rem 0.9rem;
   border: 1px solid var(--border);
-  border-radius: 1rem;
+  border-radius: 0.9rem;
   background: var(--glass-strong);
   box-shadow: var(--shadow);
+  /* A compact strip: it sits over the map top and must leave pins readable. */
+  display: grid;
+  gap: 0.35rem 0.6rem;
 }
+.map-empty-card .eyebrow { display: none; }
 .map-empty-card h2 {
   font-family: var(--serif);
-  font-size: 1.45rem;
+  font-size: 1.02rem;
   font-weight: 600;
-  margin: 0.2rem 0 0.6rem;
+  margin: 0;
 }
-.map-empty-card .small { font-size: 0.78rem; }
+.map-empty-card > p.muted:not(.small) { margin: 0; font-size: 0.84rem; line-height: 1.35; }
+.map-empty-card .row { margin: 0.1rem 0 0; flex-wrap: wrap; }
+.map-empty-card .small { margin: 0; font-size: 0.72rem; line-height: 1.35; }
 
 /* Offline prompt now lives in the side panel, not over the map cards. */
 .drawer .offline-map-banner {
@@ -1885,8 +1891,6 @@ input[type="file"]::file-selector-button {
     border-radius: 1rem;
   }
   .drawer.closed { display: none; }
-  .map-empty-card { padding: 1.1rem; }
-  .map-empty-card h2 { font-size: 1.25rem; }
 }
 
 @media (max-width: 520px) {
@@ -1931,13 +1935,10 @@ input[type="file"]::file-selector-button {
   .search-form { padding-left: 0.8rem; }
   .search-form input { font-size: 0.9rem; }
 
-  /* Empty map card: compact, full-width actions, no sideways scroll. */
-  .map-empty-state { padding: 0.75rem; }
-  .map-empty-card { padding: 1rem 0.9rem; border-radius: 0.85rem; }
-  .map-empty-card h2 { font-size: 1.1rem; margin: 0.15rem 0 0.5rem; }
-  .map-empty-card .row { flex-direction: column; }
-  .map-empty-card .row button { width: 100%; }
-  .map-empty-card .muted { margin: 0.4rem 0; line-height: 1.45; }
+  /* Empty map prompt: a compact strip, actions wrap, no sideways scroll. */
+  .map-empty-state { padding: 0 0.6rem; }
+  .map-empty-card { padding: 0.65rem 0.75rem; border-radius: 0.8rem; }
+  .map-empty-card .row button { min-height: 2.5rem; }
 
   /* Drawer header: smaller title, tighter padding, close stays 44 px. */
   .drawer { padding: 0 0.85rem 1rem; }

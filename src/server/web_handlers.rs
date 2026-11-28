@@ -19,6 +19,7 @@ const MAP_JS: &str = include_str!("../../web/app/map.js");
 const MEASURE_JS: &str = include_str!("../../web/app/measure.js");
 const SERVER_ADDRESS_JS: &str = include_str!("../../web/app/server-address.js");
 const SERVICES_JS: &str = include_str!("../../web/app/services.js");
+const GUIDANCE_JS: &str = include_str!("../../web/app/guidance.js");
 const MAP_LAYERS_JS: &str = include_str!("../../web/app/map-layers.js");
 const NAV_JS: &str = include_str!("../../web/app/nav.js");
 const DRAWER_DISMISS_JS: &str = include_str!("../../web/app/drawer-dismiss.js");
@@ -221,6 +222,10 @@ pub async fn server_address_js() -> Response {
 
 pub async fn services_js() -> Response {
     module_js(SERVICES_JS)
+}
+
+pub async fn guidance_js() -> Response {
+    module_js(GUIDANCE_JS)
 }
 
 pub async fn map_layers_js() -> Response {

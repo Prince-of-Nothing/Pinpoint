@@ -10,9 +10,12 @@ import {
   searchPlaces,
   serverSearchProvider,
 } from "./services.js";
+import { guide, isSamePlace } from "./guidance.js";
 
 const $ = (id) => document.getElementById(id);
 const MIN_QUERY = 3;
+// Off-route recalculation waits this long between requests.
+const RECALC_COOLDOWN_MS = 15_000;
 
 export function initNavigation({ mapApi, setStatus, getUserId }) {
   const form = $("search-form");
@@ -36,7 +39,9 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
     routes: [],
     index: 0,
     controller: null,
-    watchId: null,
+    unwatch: null,
+    guidance: null,
+    recalcAt: 0,
     via: [],
     avoid: [],
     addingStop: false,
@@ -462,7 +467,9 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
   }
 
   function openRouteFor(place) {
-    route.origin = route.origin || centerOrigin();
+    stopFollowing();
+    // A start the user picked by hand stays; an automatic one follows them.
+    if (!route.origin || route.origin.auto) route.origin = automaticOrigin();
     route.destination = {
       lat: Number(place.latitude),
       lon: Number(place.longitude),
@@ -473,6 +480,9 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
     route.stopIndex = 0;
     renderRouteFields();
     showRoutePanel();
+    if (route.origin.auto && route.origin.label !== "My location") {
+      setStatus("Starting from the map centre. Press the location button to start from where you are.");
+    }
     planRoute();
   }
 
@@ -497,7 +507,19 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
 
   function centerOrigin() {
     const c = mapApi.map.getCenter();
-    return { lat: c.lat, lon: c.lng, label: `Map centre (${c.lat.toFixed(4)}, ${c.lng.toFixed(4)})` };
+    return {
+      lat: c.lat,
+      lon: c.lng,
+      label: `Map centre (${c.lat.toFixed(4)}, ${c.lng.toFixed(4)})`,
+      auto: true,
+    };
+  }
+
+  /** Where a new route starts: the user's own dot when it is known, else the map centre. */
+  function automaticOrigin() {
+    const self = mapApi.getSelf?.();
+    if (self) return { lat: self.lat, lon: self.lon, label: "My location", auto: true };
+    return centerOrigin();
   }
 
   function renderRouteFields() {
@@ -525,10 +547,22 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
     });
   }
 
-  async function planRoute() {
+  async function planRoute({ fit = true } = {}) {
     if (!route.origin || !route.destination) return;
+    if (isSamePlace(route.origin, route.destination)) {
+      // Nothing to route: a 0 m route with a turn at the start only confuses.
+      route.routes = [];
+      mapApi.clearRoute();
+      $("route-steps").innerHTML = "";
+      $("route-alternatives").innerHTML = "";
+      $("route-summary").textContent = "You're already here.";
+      setStatus("You're already at this place.");
+      return;
+    }
     if (route.controller) route.controller.abort();
     route.controller = new AbortController();
+    const fromLat = route.origin.lat;
+    const fromLon = route.origin.lon;
     $("route-summary").textContent = "Routing…";
     $("route-steps").innerHTML = "";
     $("route-alternatives").innerHTML = "";
@@ -556,11 +590,12 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
       if (!res.ok) throw new Error(body?.error?.message || "Routing failed.");
       route.routes = Array.isArray(body.routes) ? body.routes : [];
       if (!route.routes.length) throw new Error("No route found between these points.");
+      route.plannedFrom = { lat: fromLat, lon: fromLon };
       route.index = 0;
       route.stopIndex = 0;
       rememberRoute(route.routes[0]);
       renderAlternatives();
-      applyRoute(0);
+      applyRoute(0, { fit });
     } catch (err) {
       if (err.name === "AbortError") return;
       $("route-summary").textContent = err.message;
@@ -568,12 +603,13 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
     }
   }
 
-  function applyRoute(index) {
+  function applyRoute(index, { fit = true } = {}) {
     const chosen = route.routes[index];
     if (!chosen) return;
     route.index = index;
     mapApi.drawRoute(chosen, route.via);
-    mapApi.fitRoute(chosen);
+    // Guidance redraws the line without moving the camera the user is following.
+    if (fit) mapApi.fitRoute(chosen);
     $("route-summary").textContent = `${formatDistance(chosen.distance_m)} · ${formatDuration(chosen.duration_s)} · ${route.mode}`;
     renderRouteProgress(chosen);
     const steps = $("route-steps");
@@ -942,10 +978,9 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
   }
 
   function stopFollowing() {
-    if (route.watchId != null) {
-      navigator.geolocation.clearWatch(route.watchId);
-      route.watchId = null;
-    }
+    route.unwatch?.();
+    route.unwatch = null;
+    route.guidance = null;
   }
 
   function showNavBanner(step, meta, { retry = false } = {}) {
@@ -960,9 +995,9 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
     $("nav-retry").classList.add("hidden");
   }
 
+  // The dot is the device position, not part of the route, so it stays.
   function exitNavigation() {
     stopFollowing();
-    mapApi.clearSelfLocation();
     hideNavBanner();
   }
 
@@ -1012,49 +1047,71 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
       setStatus("Plan a route first.", true);
       return;
     }
-    // Navigation always starts in preview mode; GPS is an enhancement, not a
-    // prerequisite. A denied permission must never make Start a dead end.
-    enterNavigationPreview();
-    if (!navigator.geolocation) {
-      showNavBanner("Location unavailable", "Route preview only — this browser has no geolocation.", {
-        retry: false,
-      });
+    if (!route.routes[route.index]) {
+      setStatus("Plan a route first.", true);
       return;
     }
+    // Navigation always starts in preview mode; GPS is an enhancement, not a
+    // prerequisite. A denied permission must never make Start a dead end.
     stopFollowing();
-    let firstFix = true;
-    route.watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        const fix = {
-          lat: pos.coords.latitude,
-          lon: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-        };
-        mapApi.setSelfLocation(fix);
-        route.origin = { lat: fix.lat, lon: fix.lon, label: "My location" };
-        renderRouteFields();
-        updateLiveNext(fix);
-        const chosen = route.routes[route.index];
-        const step = chosen?.steps?.[0]?.text || "Following route";
-        const meta = chosen
-          ? `Following · ${formatDistance(chosen.distance_m)} · ${formatDuration(chosen.duration_s)}`
-          : "Following";
-        showNavBanner(step, meta);
-        if (firstFix) {
-          mapApi.map.panTo([fix.lat, fix.lon], { animate: true });
-          firstFix = false;
+    enterNavigationPreview();
+    route.guidance = { stepIndex: -1, offCount: 0 };
+    route.recalcAt = 0;
+    route.unwatch = mapApi.watchSelf({
+      onFix: onGuidanceFix,
+      onError: (err, { fatal } = {}) => {
+        if (!fatal) {
+          // A passing fix problem: guidance keeps listening for the next fix.
+          setStatus(`${err.message} Route guidance keeps trying.`, true);
+          return;
         }
-        setStatus("Following your location. Route preview only — no voice guidance.");
-      },
-      (err) => {
-        const message = geolocationErrorMessage(err);
-        showNavBanner("Location unavailable", `${message} Route preview is still active.`, {
+        route.unwatch = null;
+        route.guidance = null;
+        showNavBanner("Location unavailable", `${err.message} Route preview is still active.`, {
           retry: true,
         });
-        setStatus(`${message} Allow location and press Enable location.`, true);
+        setStatus(`${err.message} Allow location and press Enable location.`, true);
       },
-      { enableHighAccuracy: true, maximumAge: 10000, timeout: 12000 },
-    );
+    });
+  }
+
+  /** One position fix while navigating: where we are, what is next, off route or arrived. */
+  function onGuidanceFix(fix) {
+    const chosen = route.routes[route.index];
+    const destination = route.destination;
+    if (!chosen || !destination) return;
+    route.origin = { lat: fix.lat, lon: fix.lon, label: "My location", auto: true };
+    renderRouteFields();
+    updateLiveNext(fix);
+    const state = guide({
+      route: chosen,
+      fix,
+      destination,
+      origin: route.plannedFrom,
+      previous: route.guidance || {},
+    });
+    route.guidance = state;
+
+    if (state.arrived) {
+      stopFollowing();
+      showNavBanner("You have arrived", destination.label || "Destination");
+      setStatus("You have arrived.");
+      return;
+    }
+    const now = Date.now();
+    if (state.offRoute && now - route.recalcAt > RECALC_COOLDOWN_MS) {
+      route.recalcAt = now;
+      route.guidance = { ...state, offCount: 0 };
+      showNavBanner("Off route", "Recalculating from your location…");
+      setStatus("Off route. Recalculating from your location.");
+      planRoute({ fit: false });
+      return;
+    }
+    const headline = state.nextText.startsWith("Arrive")
+      ? `Destination in ${formatDistance(state.distanceToNextM)}`
+      : `In ${formatDistance(state.distanceToNextM)}: ${state.nextText}`;
+    showNavBanner(headline, `${state.currentText} · ${formatDistance(state.remainingM)} left`);
+    setStatus("Following your location. Route guidance is on.");
   }
 
   function onMapClick({ lat, lon }) {

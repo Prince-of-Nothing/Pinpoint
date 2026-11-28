@@ -529,6 +529,9 @@ pub struct PinpointAppUI {
     /// First map view asked for location; a grant retries the fix once.
     location_prompted: bool,
     location_pending: bool,
+    /// Locate was pressed and stays on: fixes keep coming (see `ui/map.rs`).
+    follow_me: bool,
+    last_follow_fix: Option<std::time::Instant>,
     /// Last point reported by the Android MapLibre WebView bridge.
     webview_map_click: Option<(f64, f64)>,
     // On-device PIN app lock
@@ -662,6 +665,8 @@ impl PinpointAppUI {
             message_poll_at: None,
             location_prompted: false,
             location_pending: false,
+            follow_me: false,
+            last_follow_fix: None,
             webview_map_click: None,
             lock_enabled,
             locked: lock_enabled,

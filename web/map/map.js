@@ -94,6 +94,9 @@ const MAP_RULES = [
   ".pinpoint-popup-content { display: flex; flex-direction: column; gap: 2px; }",
   ".pinpoint-popup-content strong { font-size: 13px; font-weight: 650; }",
   ".pinpoint-popup-content span { color: var(--pinpoint-popup-muted); font-size: 11px; }",
+  ".pinpoint-self { display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }",
+  ".pinpoint-self__dot { width: 14px; height: 14px; border-radius: 50%; background: #34d399; box-shadow: 0 0 0 4px rgb(52 211 153 / 25%), 0 0 0 1px #ffffff; }",
+  ".pinpoint-self__label { font: 600 11px/1 ui-sans-serif, system-ui, sans-serif; color: #ffffff; background: rgb(17 24 39 / 85%); padding: 3px 6px; border-radius: 6px; }",
 ];
 
 let pmtilesPromise = null;
@@ -350,7 +353,56 @@ export function createMap({
   let pointerDownAt = null;
   let pointerMoved = false;
 
+  let selfFix = null;
+  let selfMarker = null;
+
+  /** The device position: one labelled dot, placed once the map is loaded. */
+  function setSelf(fix) {
+    const lat = Number(fix?.lat ?? fix?.latitude);
+    const lon = Number(fix?.lon ?? fix?.longitude);
+    if (destroyed || !Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+    selfFix = { lat, lon, accuracy: Number(fix?.accuracy) || 0 };
+    applySelf();
+    return true;
+  }
+
+  function clearSelf() {
+    selfFix = null;
+    applySelf();
+  }
+
+  function getSelf() {
+    return selfFix ? { ...selfFix } : null;
+  }
+
+  function applySelf() {
+    if (destroyed || !loaded || !map) return;
+    if (!selfFix) {
+      selfMarker?.remove();
+      selfMarker = null;
+      return;
+    }
+    if (selfMarker) {
+      selfMarker.setLngLat([selfFix.lon, selfFix.lat]);
+      return;
+    }
+    const element = document.createElement("div");
+    element.className = "pinpoint-self";
+    const dot = document.createElement("span");
+    dot.className = "pinpoint-self__dot";
+    const label = document.createElement("span");
+    label.className = "pinpoint-self__label";
+    label.textContent = "You";
+    element.append(dot, label);
+    selfMarker = new maplibregl.Marker({ element, anchor: "center" })
+      .setLngLat([selfFix.lon, selfFix.lat])
+      .addTo(map);
+  }
+
   const handle = {
+    setSelf,
+    clearSelf,
+    getSelf,
     setLocations,
     onClick,
     setTheme,
@@ -695,6 +747,8 @@ export function createMap({
     pendingRoute = null;
     popup?.remove();
     popup = null;
+    selfMarker?.remove();
+    selfMarker = null;
     map?.remove();
     map = null;
     loaded = false;

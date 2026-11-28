@@ -12,6 +12,7 @@ The per-item flagged list for this release is in
 
 ## [Unreleased]
 ### Added
+- [FEATURE] Native map: the desktop map window and the Android WebView show real friends, search places, show and follow your location, and guide a started route from it; the desktop Locate button follows you every five seconds.
 - [INFRA] Geo: `docker-compose.geo.yml` adds self-hosted Nominatim and OSRM (car, foot and bicycle) and points the map service at them; `docs/SELF_HOSTED_GEO.md` is the runbook.
 - [FEATURE] Map: the default basemap is the Moldova copy kept on your own server (`PINPOINT_PACK_DIR`), read from disk, so no tile request reaches the release host. `scripts/fetch-moldova-pack.ps1` downloads the pack and checks it against the manifest.
 - [INFRA] Release: a tag builds every platform. Android AAB (Play upload) beside the APK; iOS unsigned IPA on a macOS runner; Windows setup .exe (NSIS via cargo-packager), silently installed, run and removed in CI; macOS DMG, ad-hoc signed; Linux `.deb` and AppImage (appimagetool pinned by SHA-256). Signing still needs the credentials listed in `packaging/SIGNING.md`.

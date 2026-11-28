@@ -1319,6 +1319,7 @@ impl PinpointApp {
 
     pub async fn refresh_friend_locations(&self) -> anyhow::Result<()> {
         let locations = self.backend.get_friend_locations().await?;
+        crate::map_friends::publish(&locations);
         let mut data = self.data.lock().unwrap();
         data.locations = locations;
         Ok(())

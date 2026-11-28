@@ -33,6 +33,14 @@ pub(crate) struct PlaceSheetOutcome {
     /// Button ids for the external maps, in `place_external_urls` order.
     pub external_ids: [Option<egui::Id>; 4],
 }
+/// How often a followed position is refreshed.
+pub(crate) const FOLLOW_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// True when no fix was requested yet, or the last one is `FOLLOW_EVERY` old.
+pub(crate) fn follow_due(last: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    last.is_none_or(|at| now.saturating_duration_since(at) >= FOLLOW_EVERY)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PublishSheetAction {
     None,
@@ -71,6 +79,7 @@ impl PinpointAppUI {
             self.location_pending = false;
             self.spawn_action(PendingAction::Locate, ctx);
         }
+        self.tick_follow(ctx);
         let modal_open = self.crash_dialog.is_some()
             || self.update_dialog_open
             || self.share_sheet.is_some()
@@ -111,6 +120,32 @@ impl PinpointAppUI {
             );
         });
         self.draw_route_sheet(ui, ctx, false, ctx.screen_rect().top() + 64.0);
+    }
+
+    /// Locate, or stop following when it is already on.
+    pub(crate) fn request_locate(&mut self, ctx: &egui::Context) {
+        if self.follow_me {
+            self.follow_me = false;
+            self.app
+                .set_notice(Some("Stopped following your location.".to_string()));
+            return;
+        }
+        self.follow_me = true;
+        self.last_follow_fix = Some(std::time::Instant::now());
+        self.spawn_action(PendingAction::Locate, ctx);
+    }
+
+    /// While following, ask for a fresh fix whenever the last one is due.
+    fn tick_follow(&mut self, ctx: &egui::Context) {
+        if !self.follow_me {
+            return;
+        }
+        let now = std::time::Instant::now();
+        if follow_due(self.last_follow_fix, now) {
+            self.last_follow_fix = Some(now);
+            self.spawn_action(PendingAction::Locate, ctx);
+        }
+        ctx.request_repaint_after(FOLLOW_EVERY);
     }
 
     fn draw_map_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -257,7 +292,7 @@ impl PinpointAppUI {
         }
         drop(data);
         if locate {
-            self.spawn_action(PendingAction::Locate, ctx);
+            self.request_locate(ctx);
         }
         if refresh {
             self.spawn_action(PendingAction::RefreshAll, ctx);
@@ -1137,7 +1172,7 @@ impl PinpointAppUI {
             data.map_dark = !data.map_dark;
         }
         if locate {
-            self.spawn_action(PendingAction::Locate, ctx);
+            self.request_locate(ctx);
         }
         if menu {
             self.mobile_nav_open = !self.mobile_nav_open;
@@ -1903,9 +1938,9 @@ pub(crate) fn place_sheet_dispatch(
 mod tests {
     use super::egui;
     use super::{
-        controls_inset, map_key_action, map_shortcut_rows, map_shortcuts_enabled,
+        controls_inset, follow_due, map_key_action, map_shortcut_rows, map_shortcuts_enabled,
         search_shortcut_fires, sheet_escape_target, take_place_focus, EscapableSheet, MapKeyAction,
-        CATEGORY_CHIPS, MAP_SHORTCUTS,
+        CATEGORY_CHIPS, FOLLOW_EVERY, MAP_SHORTCUTS,
     };
 
     #[test]
@@ -1915,6 +1950,18 @@ mod tests {
             labels,
             ["Food", "Cafe", "Fuel", "Pharmacy", "Hospital", "Parking", "ATM", "Hotel", "Park"]
         );
+    }
+
+    #[test]
+    fn a_followed_fix_is_due_when_none_was_asked_for_or_it_is_old() {
+        let now = std::time::Instant::now();
+        assert!(follow_due(None, now));
+        assert!(!follow_due(Some(now), now));
+        assert!(!follow_due(
+            Some(now),
+            now + std::time::Duration::from_secs(4)
+        ));
+        assert!(follow_due(Some(now), now + FOLLOW_EVERY));
     }
 
     #[test]

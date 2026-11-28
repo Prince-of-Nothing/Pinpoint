@@ -34,6 +34,9 @@ in `web/app/test/navigation-ui.mjs`. The table names the check for each row.
 | A11 | The empty-state prompt does not cover the map. It can be dismissed with "Not now". | Live: `elementFromPoint` at the map centre is the canvas. |
 | A12 | No CSP violations on the map page. Map styles are inserted through CSSOM, not as an inline `<style>` text node. | Live: `securitypolicyviolation` listener stays empty. |
 | A13 | The look stays premium: existing tokens only, light and dark both work, phone width has no horizontal scroll. | Visual check at 1280 px and 390 px. |
+| A14 | The default basemap is the Moldova copy kept on the user's own server (`PINPOINT_PACK_DIR`), read from disk, not from the release host. Without a local copy the online map or the offline install is offered instead. | Live: `PINPOINT_EXPECT_PACK=1` in `web/app/test/live-maps.cjs`, plus the server test `cargo test --lib local_pack`. |
+| A15 | The native map page (desktop map window and Android WebView) shows real friends, searches, shows the own dot and follows it, and guides a started route from the device position. | `web/map/test/native-page.cjs` against `node web/map/serve.mjs 8090`, with the app's routes mocked. |
+| A16 | The native map follows the user: Locate toggles following and a fresh fix comes every five seconds. | Unit: `follow_due` in `src/ui/map.rs`. |
 
 ## Providers
 

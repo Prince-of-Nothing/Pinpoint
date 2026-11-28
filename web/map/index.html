@@ -28,6 +28,7 @@
       </label>
       <span id="online-error" class="online-error" role="status" hidden>Online map unavailable. Using the offline map.</span>
       <button id="theme" type="button" aria-pressed="false">Dark mode</button>
+      <button id="locate" type="button" aria-pressed="false" title="Locate me and follow">Locate me</button>
       <button id="reset" type="button">Reset view</button>
       <button id="markers" type="button" aria-pressed="true">Hide markers</button>
       <span class="readout">click <span id="click-readout">—</span></span>
@@ -37,6 +38,17 @@
   <main>
     <div class="map-frame">
       <div id="map" role="application" aria-label="Offline vector map"></div>
+
+      <aside class="search-panel" aria-label="Find a place">
+        <form id="search-form" class="search-form" role="search">
+          <label class="search-label" for="search-input">Find a place or address</label>
+          <input id="search-input" name="q" type="search" placeholder="Find a place or address" autocomplete="off" maxlength="120">
+          <button type="submit">Search</button>
+        </form>
+        <div id="search-results" class="search-results" hidden></div>
+      </aside>
+
+      <p id="nav-guidance" class="nav-guidance" role="status" hidden></p>
 
       <div id="status" class="map-status" data-state="loading" role="status">
         <span class="status-dot" aria-hidden="true"></span>

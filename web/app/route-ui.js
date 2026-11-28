@@ -206,6 +206,8 @@ function makeElement(tag, className, text) {
  *   resolve to `{distance_m, duration_s, points, maneuvers}`. It must never
  *   call an online service.
  * @param {(event: {route: object, request: object|null}) => void} [options.onRoute]
+ * @param {(event: {active: boolean, route: object|null}) => void} [options.onNavigate]
+ *   Called when guidance starts (`active: true`) or stops (`active: false`).
  *   Called after a route is displayed (including `setRoute`), so the host can
  *   draw the line and fit the map.
  * @param {(event: {reason: "stop"|"clear", route: object|null}) => void} [options.onCancel]
@@ -222,7 +224,7 @@ function makeElement(tag, className, text) {
  *   destroy: () => void,
  * }}
  */
-export function createRouteUI({ container, route, onRoute, onCancel } = {}) {
+export function createRouteUI({ container, route, onRoute, onCancel, onNavigate } = {}) {
   const host =
     typeof container === "string" ? document.querySelector(container) : container;
   if (!host || typeof host.appendChild !== "function") {
@@ -231,6 +233,7 @@ export function createRouteUI({ container, route, onRoute, onCancel } = {}) {
 
   const requestRoute = typeof route === "function" ? route : null;
   const onRouteHandler = typeof onRoute === "function" ? onRoute : null;
+  const onNavigateHandler = typeof onNavigate === "function" ? onNavigate : null;
   const onCancelHandler = typeof onCancel === "function" ? onCancel : null;
 
   const instanceId = `pinpoint-route-${(instanceCount += 1)}`;
@@ -640,6 +643,7 @@ export function createRouteUI({ container, route, onRoute, onCancel } = {}) {
     navButton.setAttribute("aria-pressed", "true");
     setState("navigating");
     renderBanner();
+    safeInvoke(onNavigateHandler, { active: true, route: currentRoute }, "onNavigate");
   }
 
   function stopNavigation({ notify = false } = {}) {
@@ -647,6 +651,7 @@ export function createRouteUI({ container, route, onRoute, onCancel } = {}) {
     const wasNavigating = navigating;
     resetNavigation();
     setState(currentRoute ? "ready" : "idle");
+    safeInvoke(onNavigateHandler, { active: false, route: currentRoute }, "onNavigate");
     if (notify && wasNavigating) {
       safeInvoke(
         onCancelHandler,

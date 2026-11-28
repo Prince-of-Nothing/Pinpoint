@@ -166,6 +166,8 @@ impl MapServer {
                     let guard = crate::map_guard::MapGuard::new(addr.port(), thread_token);
                     let app = Router::new()
                         .route("/map/route", get(crate::local_route::map_route))
+                        .route("/map/search", get(crate::map_search::search))
+                        .route("/map/friends", get(crate::map_friends::get))
                         .route("/map/catalog", get(crate::offline_install::catalog))
                         .route("/map/config", get(crate::offline_install::config))
                         .route("/map/offline/status", get(crate::offline_install::status))

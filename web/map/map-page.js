@@ -2,6 +2,7 @@
 // can drop 'unsafe-inline' from script-src.
     import { createMap } from "./map.js";
     import { createRouteUI } from "../app/route-ui.js";
+    import { guide } from "../app/guidance.js";
 
     // The native shell passes a random per-launch token in the URL fragment.
     // Read it once, then drop it from the address bar and history so it is not
@@ -46,29 +47,6 @@
     const DEFAULT_FROM = "47.0105, 28.8638"; // Chișinău
     const DEFAULT_TO = "47.76, 27.93"; // Bălți
 
-    const SAMPLE_LOCATIONS = [
-      {
-        user_id: 1,
-        user_name: "Ana",
-        latitude: 43.7384,
-        longitude: 7.4246,
-        precision_level: "exact",
-      },
-      {
-        user_id: 2,
-        user_name: "Mihai",
-        latitude: 43.7311,
-        longitude: 7.4197,
-        precision_level: "approximate",
-      },
-      {
-        user_id: 3,
-        user_name: "Elena",
-        latitude: 43.7451,
-        longitude: 7.4302,
-        precision_level: "city_only",
-      },
-    ];
 
     const statusEl = document.getElementById("status");
     const statusTextEl = document.getElementById("status-text");
@@ -490,7 +468,8 @@
           setStatus(source.ready, "ready");
           window.__pinpointMapReady = true;
           handle?.setTheme(theme);
-          handle?.setLocations(markersVisible ? SAMPLE_LOCATIONS : []);
+          applyFriends();
+          if (lastSelf) loadedHandle.setSelf(lastSelf);
           const route = routeUI?.getRoute?.();
           if (route) loadedHandle.drawRoute(route);
           loadedHandle.getMap()?.on("moveend", () => renderCoverage());
@@ -521,7 +500,7 @@
       });
       window.__pinpointPreview = {
         handle,
-        locations: SAMPLE_LOCATIONS,
+        locations: friendList,
         get source() {
           return activeSource;
         },
@@ -1042,6 +1021,299 @@
       }
     }
 
+    // ---- Friends, search, own location and guidance -------------------------
+    // Friends come from the app (GET /map/friends, polled). Place search goes
+    // through the app's geocoder (GET /map/search). Both stay on this origin;
+    // the page sends no account data.
+
+    const FRIENDS_POLL_MS = 20000;
+    let friendsTimer = null;
+    let friendList = [];
+
+    function applyFriends() {
+      handle?.setLocations(markersVisible ? friendList : []);
+    }
+
+    async function refreshFriends() {
+      try {
+        const response = await fetch("/map/friends", { cache: "no-store" });
+        if (!response.ok) return;
+        const list = await response.json();
+        friendList = Array.isArray(list) ? list : [];
+        applyFriends();
+      } catch {
+        // Keep the last list; the next poll tries again.
+      }
+    }
+
+    function startFriends() {
+      refreshFriends();
+      clearInterval(friendsTimer);
+      friendsTimer = setInterval(refreshFriends, FRIENDS_POLL_MS);
+    }
+
+    // Place search.
+    const searchForm = document.getElementById("search-form");
+    const searchInput = document.getElementById("search-input");
+    const searchResults = document.getElementById("search-results");
+    let searchSeq = 0;
+
+    function setSearchNote(text) {
+      searchResults.hidden = false;
+      const note = document.createElement("p");
+      note.className = "search-note";
+      note.textContent = text;
+      searchResults.replaceChildren(note);
+    }
+
+    function renderSearchResults(items) {
+      if (!items.length) {
+        setSearchNote("No places match that.");
+        return;
+      }
+      const list = document.createElement("ul");
+      list.className = "search-list";
+      for (const place of items) {
+        const item = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "search-result";
+        const name = document.createElement("strong");
+        name.textContent = place.short_name || place.display_name || "Place";
+        const address = document.createElement("span");
+        address.textContent = place.display_name || "";
+        button.append(name, address);
+        button.addEventListener("click", () => selectPlace(place));
+        item.append(button);
+        list.append(item);
+      }
+      searchResults.hidden = false;
+      searchResults.replaceChildren(list);
+    }
+
+    function selectPlace(place) {
+      const lat = Number(place.latitude);
+      const lon = Number(place.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+      searchResults.hidden = true;
+      const map = handle?.getMap();
+      map?.flyTo({
+        center: [lon, lat],
+        zoom: Math.max(map.getZoom(), 15),
+        duration: 600,
+      });
+      clickReadout.textContent = `${place.short_name || "Place"} · ${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+    }
+
+    async function runSearch(text) {
+      const query = text.trim();
+      const seq = ++searchSeq;
+      if (query.length < 3) {
+        setSearchNote("Type at least 3 characters.");
+        return;
+      }
+      setSearchNote("Searching…");
+      try {
+        const params = new URLSearchParams({ q: query });
+        const response = await fetch(`/map/search?${params.toString()}`, { cache: "no-store" });
+        const body = await response.json().catch(() => ({}));
+        if (seq !== searchSeq) return;
+        if (!response.ok) {
+          setSearchNote(body?.error?.message || "Search failed.");
+          return;
+        }
+        renderSearchResults(Array.isArray(body.results) ? body.results : []);
+      } catch {
+        if (seq === searchSeq) setSearchNote("Search needs the Pinpoint app running on this device.");
+      }
+    }
+
+    function wireSearch() {
+      searchForm?.addEventListener("submit", (event) => {
+        event.preventDefault();
+        runSearch(searchInput.value);
+      });
+    }
+
+    // Own location: one dot, and the camera follows while the device moves.
+    const locateButton = document.getElementById("locate");
+    const guidanceBanner = document.getElementById("nav-guidance");
+    let selfWatchId = null;
+    let cameraFollow = false;
+    let firstFix = true;
+    let lastSelf = null;
+
+    function setFollowState(on) {
+      cameraFollow = on;
+      if (!locateButton) return;
+      locateButton.setAttribute("aria-pressed", String(on));
+      locateButton.title = on ? "Stop following my location" : "Locate me and follow";
+    }
+
+    function startWatch() {
+      if (selfWatchId !== null) navigator.geolocation.clearWatch(selfWatchId);
+      selfWatchId = navigator.geolocation.watchPosition(onFix, onLocationError, {
+        enableHighAccuracy: true,
+        maximumAge: 5000,
+        timeout: 20000,
+      });
+    }
+
+    function stopWatch() {
+      if (selfWatchId !== null) navigator.geolocation.clearWatch(selfWatchId);
+      selfWatchId = null;
+    }
+
+    function locationProblem(error) {
+      if (window.isSecureContext === false) {
+        return "Location needs a secure connection. Open the map over https, or on this device.";
+      }
+      if (error?.code === 1) return "Location is blocked for this site. Allow it in the browser's settings.";
+      if (error?.code === 3) return "Location request timed out. Still trying.";
+      return "Location is unavailable right now.";
+    }
+
+    function onLocationError(error) {
+      setGuidanceNote(locationProblem(error));
+      // Only a refused permission ends the watch; other errors pass.
+      if (error?.code === 1) {
+        stopWatch();
+        setFollowState(false);
+      }
+    }
+
+    function onFix(position) {
+      const fix = {
+        lat: position.coords.latitude,
+        lon: position.coords.longitude,
+        accuracy: position.coords.accuracy,
+      };
+      lastSelf = fix;
+      handle?.setSelf(fix);
+      const map = handle?.getMap();
+      if (firstFix) {
+        firstFix = false;
+        map?.flyTo({ center: [fix.lon, fix.lat], zoom: Math.max(map.getZoom(), 15), duration: 600 });
+        fillFromField(fix);
+      } else if (cameraFollow) {
+        map?.easeTo({ center: [fix.lon, fix.lat], duration: 400 });
+      }
+      advanceGuidance(fix);
+    }
+
+    // Until a route is chosen, "From" is the device position.
+    function fillFromField(fix) {
+      const fromInput = routeUI?.element.querySelector('input[name="from"]');
+      if (fromInput && fromInput.value === DEFAULT_FROM) {
+        fromInput.value = `${fix.lat.toFixed(5)}, ${fix.lon.toFixed(5)}`;
+      }
+    }
+
+    function wireLocate() {
+      locateButton?.addEventListener("click", () => {
+        if (cameraFollow) {
+          stopWatch();
+          setFollowState(false);
+          return;
+        }
+        if (!("geolocation" in navigator) || window.isSecureContext === false) {
+          setGuidanceNote(locationProblem({}));
+          return;
+        }
+        firstFix = true;
+        setFollowState(true);
+        startWatch();
+      });
+      // A pan over the map stops camera follow; the dot stays live.
+      const mapEl = document.getElementById("map");
+      let pressedAt = null;
+      mapEl?.addEventListener("pointerdown", (event) => {
+        pressedAt = { x: event.clientX, y: event.clientY };
+      });
+      mapEl?.addEventListener("pointermove", (event) => {
+        if (!pressedAt) return;
+        if (Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y) > 8) {
+          pressedAt = null;
+          if (cameraFollow) setFollowState(false);
+        }
+      });
+      window.addEventListener("pointerup", () => {
+        pressedAt = null;
+      });
+    }
+
+    // Guidance: while the route UI navigates, each fix updates the banner.
+    let navigating = false;
+    let guidanceState = null;
+
+    function setGuidanceNote(text) {
+      if (!guidanceBanner) return;
+      guidanceBanner.hidden = false;
+      guidanceBanner.textContent = text;
+    }
+
+    function handleNavigate({ active }) {
+      navigating = Boolean(active);
+      guidanceState = null;
+      if (!navigating) {
+        if (guidanceBanner) guidanceBanner.hidden = true;
+        return;
+      }
+      if (selfWatchId === null) {
+        firstFix = true;
+        setFollowState(true);
+        startWatch();
+      }
+      setGuidanceNote("Finding your position…");
+      // A fix already known is enough to start from; the watch sends the next.
+      if (lastSelf) advanceGuidance(lastSelf);
+    }
+
+    // The route UI names manoeuvres `instruction`; guidance reads `text`.
+    function guidanceRoute(route) {
+      return {
+        points: route.points,
+        steps: (route.maneuvers || []).map((m) => ({ text: m.instruction, distance_m: m.distance_m })),
+      };
+    }
+
+    function advanceGuidance(fix) {
+      if (!navigating) return;
+      const route = routeUI?.getRoute?.();
+      const request = routeUI?.getRequest?.();
+      if (!route || !request?.from || !request?.to) return;
+      const state = guide({
+        route: guidanceRoute(route),
+        fix,
+        destination: request.to,
+        origin: request.from,
+        previous: guidanceState || {},
+      });
+      guidanceState = state;
+      if (state.arrived) {
+        routeUI.stop();
+        setGuidanceNote("You have arrived.");
+        return;
+      }
+      if (state.offRoute) {
+        guidanceState = { ...state, offCount: 0 };
+        setGuidanceNote("Off route. Recalculating from your position…");
+        const from = { lat: fix.lat, lon: fix.lon };
+        const next = { from, to: request.to, profile: request.profile };
+        requestLocalRoute(next)
+          .then((fresh) => routeUI.setRoute(fresh, next))
+          .catch((error) => setGuidanceNote(error.message));
+        return;
+      }
+      const meters = state.distanceToNextM;
+      const distance = meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${Math.round(meters)} m`;
+      setGuidanceNote(
+        state.nextText.startsWith("Arrive")
+          ? `Destination in ${distance}`
+          : `In ${distance}: ${state.nextText}`,
+      );
+    }
+
     function setupRouteUI() {
       routeUI = createRouteUI({
         container: "#route-panel",
@@ -1052,6 +1324,7 @@
         onCancel: ({ reason }) => {
           if (reason === "clear") handle?.clearRoute();
         },
+        onNavigate: handleNavigate,
       });
 
       const fromInput = routeUI.element.querySelector('input[name="from"]');
@@ -1087,6 +1360,9 @@
 
       installMap(pickInitialSource(config));
       setupRouteUI();
+      wireSearch();
+      wireLocate();
+      startFriends();
 
       const status = await refreshStatus();
       if (status && runningState(status)) schedulePoll(POLL_MS);
@@ -1139,7 +1415,7 @@
 
     markersButton.addEventListener("click", () => {
       markersVisible = !markersVisible;
-      handle?.setLocations(markersVisible ? SAMPLE_LOCATIONS : []);
+      applyFriends();
       markersButton.textContent = markersVisible ? "Hide markers" : "Show markers";
       markersButton.setAttribute("aria-pressed", String(markersVisible));
     });

@@ -1,4 +1,7 @@
 # nginx gateway — HTTPS profile (self-signed, dev/testing only).
+# Rendered from this template by the nginx image. The redirect keeps the public
+# HTTPS port from PINPOINT_HTTPS_PORT (443 when unset), so a port mapped to
+# something other than 443 works for clients that start on plain HTTP.
 # Same central directory as docker/nginx-gateway.conf: gateway picks ANY
 # healthy replica (per-request Docker DNS + proxy_next_upstream retries).
 # The scheme the visitor used: the proxy's X-Forwarded-Proto when it is set,
@@ -17,7 +20,7 @@ limit_req_status 429;
 server {
     listen 80;
     server_name _;
-    return 301 https://$host$request_uri;
+    return 301 https://$host:${PINPOINT_HTTPS_PORT}$request_uri;
 }
 
 server {

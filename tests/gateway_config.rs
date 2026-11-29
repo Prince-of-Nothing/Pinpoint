@@ -7,7 +7,7 @@
 //! free of them and inherit the complete set from the server block.
 
 const HTTP: &str = include_str!("../docker/nginx-gateway.conf");
-const HTTPS: &str = include_str!("../docker/nginx-gateway-https.conf");
+const HTTPS: &str = include_str!("../docker/nginx-gateway-https.conf.template");
 
 const HEADERS: [&str; 4] = [
     "proxy_set_header Host $host;",
@@ -59,4 +59,14 @@ fn every_location_sends_hsts() {
             );
         }
     }
+}
+
+#[test]
+fn plain_http_redirect_keeps_the_public_https_port() {
+    // Rendered from the template by the nginx image, so the port comes from
+    // PINPOINT_HTTPS_PORT. A redirect built from $host alone drops the port.
+    assert!(
+        HTTPS.contains("return 301 https://$host:${PINPOINT_HTTPS_PORT}$request_uri;"),
+        "the HTTP-to-HTTPS redirect must carry the public HTTPS port"
+    );
 }

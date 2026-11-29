@@ -112,7 +112,7 @@ impl AppState {
             return;
         }
         for u in &store.users {
-            let _ = sqlx::query("INSERT INTO pinpoint_users (id, email, full_name, role, is_active, must_change_password, password_hash, totp_secret, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key, recovery_code_hash, identity_subject) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, full_name = EXCLUDED.full_name, role = EXCLUDED.role, is_active = EXCLUDED.is_active, must_change_password = EXCLUDED.must_change_password, password_hash = EXCLUDED.password_hash, totp_secret = EXCLUDED.totp_secret, mfa_enabled = EXCLUDED.mfa_enabled, mfa_last_step = EXCLUDED.mfa_last_step, failed_login_attempts = EXCLUDED.failed_login_attempts, locked_until = EXCLUDED.locked_until, auth_method = EXCLUDED.auth_method, public_key = EXCLUDED.public_key, recovery_code_hash = EXCLUDED.recovery_code_hash, identity_subject = EXCLUDED.identity_subject")
+            let _ = sqlx::query("INSERT INTO pinpoint_users (id, email, full_name, role, is_active, must_change_password, password_hash, totp_secret, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key, recovery_code_hash, identity_subject) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, full_name = EXCLUDED.full_name, role = EXCLUDED.role, is_active = EXCLUDED.is_active, must_change_password = EXCLUDED.must_change_password, password_hash = EXCLUDED.password_hash, totp_secret = EXCLUDED.totp_secret, mfa_enabled = EXCLUDED.mfa_enabled, mfa_last_step = EXCLUDED.mfa_last_step, failed_login_attempts = EXCLUDED.failed_login_attempts, locked_until = EXCLUDED.locked_until, auth_method = EXCLUDED.auth_method, public_key = EXCLUDED.public_key, identity_subject = EXCLUDED.identity_subject")
                 .bind(u.id).bind(&u.email).bind(&u.full_name).bind(&u.role).bind(u.is_active).bind(u.must_change_password).bind(&u.password_hash).bind(&u.totp_secret).bind(u.mfa_enabled).bind(u.mfa_last_step as i64).bind(u.failed_login_attempts as i32).bind(&u.locked_until).bind(&u.auth_method).bind(&u.public_key).bind(&u.recovery_code_hash).bind(&u.identity_subject)
                 .execute(&mut **tx).await;
         }
@@ -259,6 +259,64 @@ impl AppState {
         let id = store.next_user_id;
         store.next_user_id += 1;
         Ok(id)
+    }
+
+    /// Inserts an anonymous account and returns its id. The row must exist
+    /// before a session is created for it, so a session never points at an
+    /// account Postgres does not hold. Without a database the in-memory counter
+    /// allocates the id.
+    pub async fn sql_insert_anonymous_user(
+        &self,
+        full_name: &str,
+        public_key: Option<&str>,
+        recovery_code_hash: &str,
+    ) -> Result<i64, String> {
+        let Some(pool) = &self.pg else {
+            let mut store = self
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let id = store.next_user_id;
+            store.next_user_id += 1;
+            return Ok(id);
+        };
+        let row: Option<(i64,)> = sqlx::query_as(
+            "WITH next AS (SELECT NEXTVAL('pinpoint_user_id_seq') AS id) \
+             INSERT INTO pinpoint_users (id, email, full_name, role, is_active, must_change_password, password_hash, auth_method, public_key, recovery_code_hash, identity_subject) \
+             SELECT id, 'anon-' || id || '@device.pinpoint.invalid', $1, 'resident', true, false, NULL, 'anonymous', $2, $3, NULL FROM next RETURNING id",
+        )
+        .bind(full_name)
+        .bind(public_key)
+        .bind(recovery_code_hash)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| format!("anonymous user insert failed: {e}"))?;
+        row.map(|(id,)| id)
+            .ok_or_else(|| "anonymous user insert failed".to_string())
+    }
+
+    /// Replaces an anonymous account's recovery code only while the old one is
+    /// still current. `Ok(false)` means the old code was already used. Without a
+    /// database this succeeds, because the in-memory store is the record.
+    pub async fn sql_rotate_recovery_code(
+        &self,
+        id: i64,
+        old_hash: &str,
+        new_hash: &str,
+    ) -> Result<bool, String> {
+        let Some(pool) = &self.pg else {
+            return Ok(true);
+        };
+        sqlx::query(
+            "UPDATE pinpoint_users SET recovery_code_hash = $3 WHERE id = $1 AND recovery_code_hash = $2",
+        )
+        .bind(id)
+        .bind(old_hash)
+        .bind(new_hash)
+        .execute(pool)
+        .await
+        .map(|r| r.rows_affected() == 1)
+        .map_err(|e| format!("recovery code update failed: {e}"))
     }
 
     /// Stores a username the user chose. `Taken` when another account holds it

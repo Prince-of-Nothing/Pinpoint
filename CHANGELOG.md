@@ -45,6 +45,7 @@ The per-item flagged list for this release is in
 - [FIX] Server: the per-request `CONVERGE` lines moved from stderr to debug level. Set `RUST_LOG=pinpoint=debug` to see them.
 
 ### Fixed
+- [FIX] Accounts: an anonymous account is written to Postgres before its session exists, so a session never points at an account the database does not hold. A recovery code now works once, even across replicas.
 - [FIX] Map: the "Choose a map" prompt is a compact strip, so it no longer covers the map, the location dot or friends' pins; it can be dismissed with "Not now".
 - [FIX] Directions start from your own location when it is known, not the map centre, so a route no longer comes out 0 m long; a route to where you already are says so.
 - [FIX] Map: a drag that ends over the map no longer opens the place under the pointer.

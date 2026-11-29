@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::state::AppState;
-use super::{error_envelope, CurrentUser, IntoResponse};
+use super::{error_envelope, error_with_status, CurrentUser, IntoResponse};
 
 /// One valid Argon2id hash used only to equalize login timing for unknown or
 /// inactive accounts. It is never compared for access, so it hashes a random
@@ -912,36 +912,49 @@ pub async fn anonymous(
     let recovery_code = generate_recovery_code();
     let recovery_hash = recovery_code_hash(&recovery_code);
 
-    let (id, user) = {
+    // The row is written before the session exists, so a session never points
+    // at an account that Postgres does not hold.
+    let id = match state
+        .sql_insert_anonymous_user(&device_name, public_key.as_deref(), &recovery_hash)
+        .await
+    {
+        Ok(id) => id,
+        Err(_) => {
+            return error_with_status(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "STORE_UNAVAILABLE",
+                "The account could not be created. Try again.",
+            );
+        }
+    };
+    let user = crate::models::User {
+        id,
+        username: String::new(),
+        // Unroutable by design: an anonymous account has no email inbox.
+        email: format!("anon-{id}@device.pinpoint.invalid"),
+        full_name: device_name,
+        role: "resident".into(),
+        is_active: true,
+        must_change_password: false,
+        password_hash: None,
+        totp_secret: None,
+        mfa_enabled: false,
+        mfa_last_step: 0,
+        failed_login_attempts: 0,
+        locked_until: None,
+        auth_method: "anonymous".into(),
+        public_key,
+        recovery_code_hash: Some(recovery_hash),
+        identity_subject: None,
+    };
+    {
         let mut store = state
             .store
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let id = store.next_user_id;
-        store.next_user_id += 1;
-        let user = crate::models::User {
-            id,
-            username: String::new(),
-            // Unroutable by design: an anonymous account has no email inbox.
-            email: format!("anon-{id}@device.pinpoint.invalid"),
-            full_name: device_name,
-            role: "resident".into(),
-            is_active: true,
-            must_change_password: false,
-            password_hash: None,
-            totp_secret: None,
-            mfa_enabled: false,
-            mfa_last_step: 0,
-            failed_login_attempts: 0,
-            locked_until: None,
-            auth_method: "anonymous".into(),
-            public_key,
-            recovery_code_hash: Some(recovery_hash),
-            identity_subject: None,
-        };
+        store.next_user_id = store.next_user_id.max(id + 1);
         store.users.push(user.clone());
-        (id, user)
-    };
+    }
 
     let (session_id, csrf) = state.create_session(id, "anonymous", false).await;
     anonymous_response(
@@ -978,11 +991,11 @@ pub async fn anonymous_recover(
     let new_hash = recovery_code_hash(&new_code);
 
     let user = {
-        let mut store = state
+        let store = state
             .store
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(index) = store.users.iter().position(|u| {
+        let Some(found) = store.users.iter().find(|u| {
             u.auth_method == "anonymous" && u.recovery_code_hash.as_deref() == Some(hash.as_str())
         }) else {
             return (
@@ -991,9 +1004,39 @@ pub async fn anonymous_recover(
             )
                 .into_response();
         };
-        store.users[index].recovery_code_hash = Some(new_hash);
-        store.users[index].clone()
+        found.clone()
     };
+    // One conditional UPDATE rotates the code only while the old one is still
+    // current, so a recovery code works once, even across replicas.
+    match state
+        .sql_rotate_recovery_code(user.id, &hash, &new_hash)
+        .await
+    {
+        Ok(true) => {}
+        Ok(false) => {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"error": {"code": "INVALID_RECOVERY_CODE", "message": "Invalid recovery code."}})),
+            )
+                .into_response();
+        }
+        Err(_) => {
+            return error_with_status(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "STORE_UNAVAILABLE",
+                "Recovery is unavailable right now. Try again.",
+            );
+        }
+    }
+    {
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(stored) = store.users.iter_mut().find(|u| u.id == user.id) {
+            stored.recovery_code_hash = Some(new_hash);
+        }
+    }
 
     let (session_id, csrf) = state.create_session(user.id, "anonymous", false).await;
     anonymous_response(

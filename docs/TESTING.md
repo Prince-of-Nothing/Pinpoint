@@ -83,8 +83,10 @@ powershell -ExecutionPolicy Bypass -File scripts/smoke.ps1
 friendship rejection flow, location accuracy, share labels, notes, check-ins
 and the search bound; its exit code is the number of failed checks.
 
-`scripts/e2e.ps1` drives the Docker compose stack and predates the session-cookie
-auth, so most of its checks are unauthenticated today; see the note in its header.
+`scripts/e2e.ps1` drives a running stack through the gateway (default `http://127.0.0.1:8000`).
+It creates its own `@example.invalid` accounts, signs in with the session cookie and the CSRF
+header, checks two-factor with SHA-1 TOTP, removes its accounts when Docker can reach the
+database, and exits with the number of failed checks.
 
 Android emulator/device smoke:
 

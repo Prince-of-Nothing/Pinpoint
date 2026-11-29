@@ -234,6 +234,8 @@ mod tests {
     fn diagnostics_reports_have_a_client_limit() {
         assert!(auth_limit("/api/v1/diagnostics/report").is_some());
         assert!(auth_limit("/api/v1/users/lookup").is_some());
+        // Email change is authenticated, so it is limited per account (WRITE_LIMIT).
+        assert!(auth_limit("/api/v1/auth/email/change").is_none());
         assert!(auth_limit("/api/v1/locations/me").is_none());
     }
 

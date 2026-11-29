@@ -13,7 +13,7 @@ use super::state::AppState;
 use super::usernames::{
     effective, find_user_by_username, public_json, username_for, validate_chosen, SaveError,
 };
-use super::{error_envelope, CurrentUser, IntoResponse};
+use super::{error_envelope, error_with_status, CurrentUser, IntoResponse};
 
 /// Friend-visible profile: the real name is revealed only after the
 /// friendship is accepted. Email, `role` and auth internals stay private.
@@ -262,15 +262,6 @@ pub async fn lookup_user(
         obj.insert("friendship_status".into(), json!(friendship_status));
     }
     (StatusCode::OK, Json(card)).into_response()
-}
-
-/// Error response with an explicit status; the envelope helper is always 400.
-fn error_with_status(status: StatusCode, code: &str, message: &str) -> axum::response::Response {
-    (
-        status,
-        Json(json!({"error": {"code": code, "message": message}})),
-    )
-        .into_response()
 }
 
 /// `PATCH /users/{id}` — real partial update (profile + admin).

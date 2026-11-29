@@ -139,7 +139,7 @@ fn session_response(
     resp
 }
 
-fn unauthenticated() -> axum::response::Response {
+pub(super) fn unauthenticated() -> axum::response::Response {
     (
         StatusCode::UNAUTHORIZED,
         Json(json!({"error": {"code": "UNAUTHENTICATED", "message": "Sign in required."}})),
@@ -482,7 +482,10 @@ pub async fn me(
 /// `POST /auth/mfa/enroll` — generate a TOTP secret for the session user.
 /// The TOTP state of a user: `(secret, enabled, last_step)`. Postgres is the
 /// source when it is configured, so every replica sees the same enrolment.
-async fn mfa_state(state: &AppState, user_id: i64) -> Option<(Option<String>, bool, u64)> {
+pub(super) async fn mfa_state(
+    state: &AppState,
+    user_id: i64,
+) -> Option<(Option<String>, bool, u64)> {
     if let Some(stored) = state.sql_load_mfa(user_id).await {
         return Some(stored);
     }

@@ -7,6 +7,7 @@
 --
 -- auth service (pinpoint-auth): credentials + MFA fields.
 GRANT ALL ON pinpoint_users, pinpoint_state TO pinpoint_auth;
+GRANT ALL ON pinpoint_email_changes TO pinpoint_auth;
 GRANT ALL ON pinpoint_counters TO pinpoint_auth;
 -- Sessions: auth creates, reads, touches and revokes them (session_auth).
 GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_sessions TO pinpoint_auth;

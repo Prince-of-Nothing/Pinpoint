@@ -76,7 +76,7 @@ pub fn validate_chosen(raw: &str) -> Result<String, &'static str> {
     Ok(name)
 }
 
-/// Why a chosen username could not be stored.
+/// Why a chosen username or email could not be stored.
 #[derive(Debug, PartialEq, Eq)]
 pub enum SaveError {
     /// Another account already holds the name.

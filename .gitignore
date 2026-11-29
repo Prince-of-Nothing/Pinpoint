@@ -78,3 +78,6 @@ audit_out.txt
 
 # Local /goal claim locks (prompts themselves are tracked until consumed)
 goal/claimed/
+
+# Optional SMTP password for compose (never commit)
+mail.env

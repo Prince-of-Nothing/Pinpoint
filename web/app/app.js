@@ -47,6 +47,8 @@ const state = {
 
 let accountNameDirty = false;
 let accountUsernameDirty = false;
+// The address a code was sent to, while that code is waiting to be entered.
+let pendingEmailChange = null;
 let authBusy = false;
 let notePhotoData = null;
 let pendingNotePoint = null;
@@ -268,6 +270,9 @@ function renderAccount() {
   const anonymous = user?.auth_method === "anonymous";
   show($("password-form"), !anonymous);
   show($("password-anonymous-note"), anonymous);
+  show($("email-change-form"), !anonymous && !pendingEmailChange);
+  show($("email-confirm-form"), !anonymous && !!pendingEmailChange);
+  show($("email-totp-label"), !!user?.mfa_enabled);
   show($("mfa-section"), !anonymous);
   if (!anonymous) loadMfaStatus();
   const deleteLabel = $("delete-password-label");
@@ -406,6 +411,62 @@ async function saveUsername() {
   } catch (err) {
     setStatus(err.message, true);
   }
+}
+
+// Email change: a code goes to the new address first, and the account's email
+// changes only after that code is entered. The server gives the same answer
+// whether or not the address already has an account.
+async function requestEmailChange() {
+  if (!state.user) return;
+  const newEmail = $("email-new").value.trim().toLowerCase();
+  const password = $("email-password").value;
+  const totp = $("email-totp").value.trim();
+  if (!newEmail) {
+    setStatus("Enter the new email address.", true);
+    return;
+  }
+  if (!password) {
+    setStatus("Enter your current password.", true);
+    return;
+  }
+  const body = { new_email: newEmail, current_password: password };
+  if (state.user.mfa_enabled) body.totp_code = totp;
+  try {
+    await api("/api/v1/auth/email/change", { method: "POST", body });
+    pendingEmailChange = newEmail;
+    $("email-confirm-note").textContent = "We sent a six-digit code to the address you entered. It expires in 15 minutes.";
+    $("email-password").value = "";
+    $("email-totp").value = "";
+    renderAccount();
+    setStatus("Code sent. Check the new inbox.");
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+async function confirmEmailChange() {
+  if (!state.user || !pendingEmailChange) return;
+  const code = $("email-code").value.trim();
+  if (!/^\d{6}$/.test(code)) {
+    setStatus("Enter the six-digit code.", true);
+    return;
+  }
+  try {
+    const updated = await api("/api/v1/auth/email/confirm", { method: "POST", body: { code } });
+    state.user = { ...state.user, ...updated };
+    pendingEmailChange = null;
+    $("email-code").value = "";
+    renderIdentity();
+    setStatus("Email changed.");
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+function cancelEmailChange() {
+  pendingEmailChange = null;
+  $("email-code").value = "";
+  renderAccount();
 }
 
 async function changePassword() {
@@ -2489,6 +2550,15 @@ function endDrawerDrag() {
 drawerHead.addEventListener("pointerup", endDrawerDrag);
 drawerHead.addEventListener("pointercancel", endDrawerDrag);
 
+$("email-change-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  requestEmailChange();
+});
+$("email-confirm-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  confirmEmailChange();
+});
+$("email-cancel").addEventListener("click", cancelEmailChange);
 $("account-username-form").addEventListener("submit", (e) => {
   e.preventDefault();
   saveUsername();

@@ -138,6 +138,10 @@ sqlx = { version = "0.8", default-features = false, features = [
   "tls-rustls-ring",
 ] }
 
+# Outbound mail for email-change codes. rustls with ring, the provider the
+# build already uses for reqwest and sqlx; no OpenSSL.
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }
+
 # Desktop keeps accesskit + Linux windowing; Android uses the native activity
 # backend (accesskit is only compatible with game-activity on Android). iOS has
 # no glutin/EGL backend, so it renders with wgpu (Metal) instead of glow.

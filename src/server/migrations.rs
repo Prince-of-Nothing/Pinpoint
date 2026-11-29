@@ -156,6 +156,14 @@ pub const MIGRATIONS: &[(u32, &str, &[&str])] = &[
             "CREATE UNIQUE INDEX IF NOT EXISTS pinpoint_users_identity_subject_key ON pinpoint_users (identity_subject) WHERE identity_subject IS NOT NULL",
         ],
     ),
+    (
+        19,
+        "usernames",
+        &[
+            "ALTER TABLE pinpoint_users ADD COLUMN IF NOT EXISTS username TEXT NOT NULL DEFAULT ''",
+            "CREATE UNIQUE INDEX IF NOT EXISTS pinpoint_users_username_key ON pinpoint_users (username) WHERE username <> ''",
+        ],
+    ),
 ];
 
 /// Apply all pending migrations (idempotent, recorded in version table).

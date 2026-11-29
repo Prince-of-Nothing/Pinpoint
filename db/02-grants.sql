@@ -29,7 +29,7 @@ GRANT SELECT ON pinpoint_friendships, pinpoint_shares,
 -- Credential columns (password_hash, totp_secret, recovery_code_hash, identity_subject)
 -- stay with the auth and users roles. Revoke the old table-level grant first.
 REVOKE SELECT ON pinpoint_users FROM pinpoint_diag, pinpoint_locations, pinpoint_messages;
-GRANT SELECT (id, email, full_name, role, is_active, must_change_password, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key) ON pinpoint_users TO pinpoint_diag;
+GRANT SELECT (id, email, full_name, role, is_active, must_change_password, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key, username) ON pinpoint_users TO pinpoint_diag;
 GRANT SELECT, UPDATE ON pinpoint_sessions TO pinpoint_diag;
 GRANT INSERT ON pinpoint_diagnostic_reports TO pinpoint_diag;
 GRANT UPDATE (next_report_id) ON pinpoint_counters TO pinpoint_diag;
@@ -39,7 +39,7 @@ GRANT USAGE, SELECT ON SEQUENCE pinpoint_report_id_seq TO pinpoint_diag;
 -- read-only users+friendships for current_user/consent checks.
 GRANT ALL ON pinpoint_shares, pinpoint_locations, pinpoint_checkins, pinpoint_emergencies TO pinpoint_locations;
 GRANT SELECT ON pinpoint_friendships TO pinpoint_locations;
-GRANT SELECT (id, email, full_name, role, is_active, must_change_password, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key) ON pinpoint_users TO pinpoint_locations;
+GRANT SELECT (id, email, full_name, role, is_active, must_change_password, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key, username) ON pinpoint_users TO pinpoint_locations;
 GRANT UPDATE (next_share_id, next_checkin_id, next_emergency_id) ON pinpoint_counters TO pinpoint_locations;
 -- Sessions: every authenticated request reads the row and refreshes last_activity.
 GRANT SELECT, UPDATE ON pinpoint_sessions TO pinpoint_locations;
@@ -53,7 +53,7 @@ GRANT DELETE ON pinpoint_place_notes TO pinpoint_users;
 -- sessions for authentication.
 GRANT ALL ON pinpoint_message_keys, pinpoint_messages TO pinpoint_messages;
 GRANT SELECT ON pinpoint_friendships TO pinpoint_messages;
-GRANT SELECT (id, email, full_name, role, is_active, must_change_password, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key) ON pinpoint_users TO pinpoint_messages;
+GRANT SELECT (id, email, full_name, role, is_active, must_change_password, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key, username) ON pinpoint_users TO pinpoint_messages;
 GRANT SELECT, UPDATE ON pinpoint_sessions TO pinpoint_messages;
 GRANT USAGE, SELECT ON SEQUENCE pinpoint_messages_id_seq TO pinpoint_messages;
 --

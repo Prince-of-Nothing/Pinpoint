@@ -42,6 +42,17 @@ impl AppState {
         if rows.is_empty() {
             return false;
         }
+        // Chosen usernames live in their own column and load in a separate query,
+        // so a database without migration 19 (or without the column grant) still
+        // loads every account. Those accounts keep their generated names.
+        let chosen: std::collections::HashMap<i64, String> = sqlx::query_as::<_, (i64, String)>(
+            "SELECT id, username FROM pinpoint_users WHERE username <> ''",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
         let deleted = self
             .deleted_users
             .lock()
@@ -71,7 +82,7 @@ impl AppState {
             store.next_user_id = store.next_user_id.max(id + 1);
             store.users.push(User {
                 id,
-                username: String::new(),
+                username: chosen.get(&id).cloned().unwrap_or_default(),
                 email,
                 full_name,
                 role,
@@ -248,6 +259,33 @@ impl AppState {
         let id = store.next_user_id;
         store.next_user_id += 1;
         Ok(id)
+    }
+
+    /// Stores a username the user chose. `Taken` when another account holds it
+    /// (the unique index also decides races between replicas). `Unavailable`
+    /// when a configured database cannot write it. Without a database the
+    /// in-memory store is the record, so this succeeds.
+    pub async fn sql_set_username(
+        &self,
+        id: i64,
+        username: &str,
+    ) -> Result<(), crate::server::usernames::SaveError> {
+        use crate::server::usernames::SaveError;
+        let Some(pool) = &self.pg else {
+            return Ok(());
+        };
+        match sqlx::query("UPDATE pinpoint_users SET username=$2 WHERE id=$1")
+            .bind(id)
+            .bind(username)
+            .execute(pool)
+            .await
+        {
+            Ok(_) => Ok(()),
+            Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("23505") => {
+                Err(SaveError::Taken)
+            }
+            Err(_) => Err(SaveError::Unavailable),
+        }
     }
 
     /// Direct user update; no-op when DB unreachable/in-memory mode.

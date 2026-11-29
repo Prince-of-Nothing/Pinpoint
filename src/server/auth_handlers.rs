@@ -25,7 +25,7 @@ fn dummy_password_hash() -> &'static str {
 fn user_json(u: &crate::models::User) -> Value {
     json!({
         "id": u.id,
-        "username": super::usernames::username_for(u.id),
+        "username": super::usernames::effective(u),
         "email": u.email,
         "full_name": u.full_name,
         "role": u.role,

@@ -46,6 +46,7 @@ const state = {
 };
 
 let accountNameDirty = false;
+let accountUsernameDirty = false;
 let authBusy = false;
 let notePhotoData = null;
 let pendingNotePoint = null;
@@ -260,6 +261,10 @@ function renderAccount() {
   if (!accountNameDirty && document.activeElement !== nameInput) {
     nameInput.value = user?.full_name || "";
   }
+  const usernameInput = $("account-username-input");
+  if (!accountUsernameDirty && document.activeElement !== usernameInput) {
+    usernameInput.value = user?.username || "";
+  }
   const anonymous = user?.auth_method === "anonymous";
   show($("password-form"), !anonymous);
   show($("password-anonymous-note"), anonymous);
@@ -367,6 +372,37 @@ async function saveDisplayName() {
     accountNameDirty = false;
     renderIdentity();
     setStatus("Display name saved.");
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+// Mirrors the server rule in src/server/usernames.rs (validate_chosen).
+const USERNAME_SHAPE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+async function saveUsername() {
+  if (!state.user) return;
+  const name = $("account-username-input").value.trim().toLowerCase();
+  if (name.length < 3 || name.length > 24) {
+    setStatus("Usernames are 3 to 24 characters.", true);
+    return;
+  }
+  if (!USERNAME_SHAPE.test(name)) {
+    setStatus("Use letters, numbers and single hyphens, without starting or ending with a hyphen.", true);
+    return;
+  }
+  if (/^\d+$/.test(name.split("-").pop())) {
+    setStatus("Names ending in a number are reserved. Choose another name.", true);
+    return;
+  }
+  try {
+    const updated = await api(`/api/v1/users/${state.user.id}`, {
+      method: "PATCH",
+      body: { username: name },
+    });
+    state.user = { ...state.user, ...updated };
+    accountUsernameDirty = false;
+    renderIdentity();
+    setStatus("Username saved.");
   } catch (err) {
     setStatus(err.message, true);
   }
@@ -2453,6 +2489,13 @@ function endDrawerDrag() {
 drawerHead.addEventListener("pointerup", endDrawerDrag);
 drawerHead.addEventListener("pointercancel", endDrawerDrag);
 
+$("account-username-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  saveUsername();
+});
+$("account-username-input").addEventListener("input", () => {
+  accountUsernameDirty = true;
+});
 $("account-name-form").addEventListener("submit", (e) => {
   e.preventDefault();
   saveDisplayName();

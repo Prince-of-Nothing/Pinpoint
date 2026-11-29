@@ -216,29 +216,29 @@ impl AppState {
             .store
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let friendship = store.friendships.iter().find(|f| {
+        let accepted = store.friendships.iter().any(|f| {
             f.status == "accepted"
                 && ((f.requester_id == me && f.receiver_id == friend)
                     || (f.requester_id == friend && f.receiver_id == me))
-        })?;
+        });
+        if !accepted {
+            return None;
+        }
         let user = store.find_user_by_id(friend);
-        let name = if friendship.requester_id == friend {
-            friendship.requester_name.clone()
-        } else {
-            friendship.receiver_name.clone()
-        };
         let display = user
             .map(|u| u.full_name.trim().to_string())
             .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| crate::server::usernames::username_for(friend));
+            .unwrap_or_else(|| crate::server::usernames::for_id(&store.users, friend));
         let key = store
             .message_keys
             .get(&friend)
             .and_then(|raw| serde_json::from_str::<MessagePublicBundle>(raw).ok());
         Some(MessagePeer {
             user_id: friend,
-            full_name: if display.is_empty() { name } else { display },
-            username: crate::server::usernames::username_for(friend),
+            full_name: display,
+            username: user
+                .map(crate::server::usernames::effective)
+                .unwrap_or_else(|| crate::server::usernames::for_id(&store.users, friend)),
             key,
         })
     }
@@ -270,16 +270,11 @@ impl AppState {
             } else {
                 continue;
             };
-            let name = if friendship.requester_id == friend_id {
-                friendship.requester_name.clone()
-            } else {
-                friendship.receiver_name.clone()
-            };
             let full_name = store
                 .find_user_by_id(friend_id)
                 .map(User::display_name)
                 .filter(|name| !name.is_empty())
-                .unwrap_or(name);
+                .unwrap_or_else(|| crate::server::usernames::for_id(&store.users, friend_id));
             let unread = store
                 .messages
                 .iter()
@@ -297,7 +292,7 @@ impl AppState {
             out.push(MessageConversation {
                 user_id: friend_id,
                 full_name,
-                username: crate::server::usernames::username_for(friend_id),
+                username: crate::server::usernames::for_id(&store.users, friend_id),
                 unread,
                 last_message_at,
             });

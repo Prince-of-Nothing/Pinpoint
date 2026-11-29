@@ -56,7 +56,7 @@ pub(crate) fn require_admin(
 fn admin_user_json(u: &crate::models::User) -> Value {
     json!({
         "id": u.id,
-        "username": super::usernames::username_for(u.id),
+        "username": super::usernames::effective(u),
         "email": u.email,
         "full_name": u.full_name,
         "role": u.role,
@@ -82,7 +82,7 @@ pub(crate) async fn record_admin_action(
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         store
             .find_user_by_id(actor_id)
-            .map(|u| super::usernames::username_for(u.id))
+            .map(super::usernames::effective)
             .unwrap_or_else(|| format!("user-{actor_id}"))
     };
     state
@@ -319,7 +319,7 @@ pub async fn reset_password(
             user.mfa_enabled = false;
             user.mfa_last_step = 0;
         }
-        super::usernames::username_for(user.id)
+        super::usernames::effective(user)
     };
     if !state.sql_reset_user_auth(id, &hash, reset_mfa).await {
         return error_envelope(
@@ -374,7 +374,7 @@ pub async fn delete_user(
             return error_envelope("USER_NOT_FOUND", "User not found.");
         };
         // Handles only in the audit trail — no email or legal name.
-        let handle = super::usernames::username_for(user.id);
+        let handle = super::usernames::effective(user);
         store.users.retain(|u| u.id != id);
         store
             .friendships

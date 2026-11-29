@@ -552,6 +552,13 @@
               <span id="account-username" class="muted"></span>
               <button type="button" id="account-copy-username" class="secondary">Copy username</button>
             </div>
+            <form id="account-username-form">
+              <label>Username
+                <input id="account-username-input" type="text" maxlength="24" autocomplete="username" autocapitalize="none" spellcheck="false" />
+              </label>
+              <p class="muted" id="account-username-hint">3 to 24 characters: letters, numbers and single hyphens. Names ending in a number are reserved.</p>
+              <button type="submit">Save username</button>
+            </form>
             <form id="account-name-form">
               <label>Display name
                 <input id="account-name" type="text" maxlength="100" autocomplete="name" />

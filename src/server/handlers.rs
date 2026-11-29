@@ -47,7 +47,7 @@ pub(crate) fn not_found(code: &str, message: &str) -> axum::response::Response {
 pub(crate) fn user_json(u: &crate::models::User) -> Value {
     json!({
         "id": u.id,
-        "username": super::usernames::username_for(u.id),
+        "username": super::usernames::effective(u),
         "email": u.email,
         "full_name": u.full_name,
         "role": u.role,

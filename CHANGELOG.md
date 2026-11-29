@@ -29,6 +29,7 @@ The per-item flagged list for this release is in
 - [FEATURE] Photo notes: each account can store 200 photos and 500 MB by default (`PHOTO_NOTE_MAX_COUNT`, `PHOTO_NOTE_MAX_MB`). A note that would pass either limit is refused with 507 `PHOTO_QUOTA_EXCEEDED`.
 
 ### Security
+- [SECURITY] Locations: a photo note must be a real JPEG or PNG. The payload is decoded and checked against the file signature, so arbitrary bytes are refused.
 - [SECURITY] Sessions: the session cookie is `Secure` for every host except loopback. Plain HTTP to a hosted name cannot keep a session, so a hosted server must use HTTPS (the `public` profile). Local development on `localhost` or `127.0.0.1` is unchanged.
 - [SECURITY] Compose: Postgres is no longer published on a host port by default. `docker-compose.dev-db.yml` opts native development back in, on loopback only.
 - [SECURITY] Gateway: every location sends `Strict-Transport-Security`. nginx drops server-level `add_header` lines in a location that sets its own, so the HTTPS config never sent HSTS on proxied responses.

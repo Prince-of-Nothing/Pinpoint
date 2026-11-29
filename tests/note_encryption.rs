@@ -58,7 +58,7 @@ async fn create_note(app: &Router, cookie: &str, csrf: &str) -> Value {
         "longitude": 28.86,
         "label": "Secret cafe",
         "message": "private message body",
-        "photo": "data:image/png;base64,AAAA"
+        "photo": "data:image/png;base64,iVBORw0KGgo="
     });
     let resp = app
         .clone()
@@ -122,7 +122,7 @@ async fn notes_are_stored_encrypted_and_returned_in_plaintext() {
     let listed = list_notes(&app, &cookie).await;
     assert_eq!(listed[0]["label"], "Secret cafe");
     assert_eq!(listed[0]["message"], "private message body");
-    assert_eq!(listed[0]["photo"], "data:image/png;base64,AAAA");
+    assert_eq!(listed[0]["photo"], "data:image/png;base64,iVBORw0KGgo=");
 }
 
 #[tokio::test]

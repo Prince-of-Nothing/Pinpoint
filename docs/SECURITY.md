@@ -35,7 +35,7 @@ project without a paid bug-bounty; credit in the thesis acknowledgments is offer
   return 403 until the password is rotated.
 - Locked users cannot authenticate; lock/unlock is admin-only.
 - MFA (TOTP, replay-safe) sets `mfa_pending` on the session until verified.
-  TOTP = RFC 6238 HMAC-SHA256, 30 s step, ±1 drift, one-time `otpauth_uri`,
+  TOTP = RFC 6238 HMAC-SHA1 (ADR-0027), 6 digits, 30 s step, ±1 drift, one-time `otpauth_uri`,
   consumed-step replay protection (`docs/security/auth-mechanisms.md` §2).
 - OAuth2/OIDC + PKCE primitives are implemented and tested
   (`src/security/oauth.rs`); login wiring, passkeys and magic links are

@@ -165,6 +165,13 @@ The script keeps images, containers and volumes. Windows does not shrink
 `docker_data.vhdx` automatically, so pruning alone does not return the space
 to the host until the disk is compacted.
 
+To stop build output filling the disk in the first place, run
+`./scripts/clean-build.ps1`. It trims `target/` over 8 GB and removes idle
+stray Pinpoint targets in the temp folder; add `-Docker` to prune the BuildKit
+cache and dangling images too, and `-WhatIf` to preview. It never touches
+volumes, databases or backups. `git config pinpoint.autoclean true` runs it
+after every commit (`all` includes Docker).
+
 ### Release artifact
 
 Unzip `pinpoint-desktop-windows.zip` and run `pinpoint-desktop.exe`. For the

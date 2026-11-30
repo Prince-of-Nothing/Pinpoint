@@ -126,7 +126,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 tokio-util = { version = "0.7", features = ["io"] }
 webbrowser = "1.2"
 image = { version = "0.25", default-features = false, features = ["png"] }
-which = "6.0"
+which = "8.0"
 
 # API server (pure Rust, replaces archived Go backend). Native-only: the
 # wasm web stubs must not compile axum/sqlx/tokio/mio.

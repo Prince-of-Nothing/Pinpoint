@@ -12,6 +12,9 @@ The per-item flagged list for this release is in
 
 ## [Unreleased]
 ### Added
+- [INFRA] Build: `scripts/clean-build.ps1` keeps build output from filling the disk. It trims a `target/` over 8 GB (incremental caches first, then the largest build folder), removes idle stray Pinpoint cargo targets left in the temp folder, and with `-Docker` prunes the BuildKit cache and dangling images, never volumes. An opt-in `post-commit` hook (`git config pinpoint.autoclean true`, or `all` to include Docker) runs it after each commit; AGENTS.md and CONTRIBUTING.md tell contributors and agents to build inside the checkout's `target/`.
+- [SECURITY] Accounts: changing the email needs the current password, the authenticator code when two-factor is on, and a code sent to the new address; nothing changes until that code is entered. Mail is set with `PINPOINT_SMTP_*` (see `docker-compose.yml`); without it, email change stays off.
+- [FEATURE] Accounts: every account has a generated username at sign-up, and the account panel lets you choose a unique one later (3 to 24 letters, numbers and single hyphens; names ending in a number stay reserved for generated names).
 - [FEATURE] Compose: `docker-compose.packs.yml` fetches the Moldova pack once and serves it from the map service at `/map/packs/`, through the gateway's existing `/map/` route, so the browser basemap works in the Docker stack too.
 - [DOCS] Packaging: `packaging/SIGNING.md` now lists the free distribution path (unsigned Windows and iOS builds, ad-hoc macOS, checksums) before the paid options. `packaging/icons/pinpoint-1024.png` and `pinpoint-master.svg` are a placeholder 1024 px icon rebuilt from the 192 px launcher artwork.
 - [FEATURE] Native map: the desktop map window and the Android WebView show real friends, search places, show and follow your location, and guide a started route from it; the desktop Locate button follows you every five seconds.
@@ -26,6 +29,7 @@ The per-item flagged list for this release is in
 - [FEATURE] Photo notes: each account can store 200 photos and 500 MB by default (`PHOTO_NOTE_MAX_COUNT`, `PHOTO_NOTE_MAX_MB`). A note that would pass either limit is refused with 507 `PHOTO_QUOTA_EXCEEDED`.
 
 ### Security
+- [SECURITY] Locations: a photo note must be a real JPEG or PNG. The payload is decoded and checked against the file signature, so arbitrary bytes are refused.
 - [SECURITY] Sessions: the session cookie is `Secure` for every host except loopback. Plain HTTP to a hosted name cannot keep a session, so a hosted server must use HTTPS (the `public` profile). Local development on `localhost` or `127.0.0.1` is unchanged.
 - [SECURITY] Compose: Postgres is no longer published on a host port by default. `docker-compose.dev-db.yml` opts native development back in, on loopback only.
 - [SECURITY] Gateway: every location sends `Strict-Transport-Security`. nginx drops server-level `add_header` lines in a location that sets its own, so the HTTPS config never sent HSTS on proxied responses.
@@ -42,6 +46,9 @@ The per-item flagged list for this release is in
 - [FIX] Server: the per-request `CONVERGE` lines moved from stderr to debug level. Set `RUST_LOG=pinpoint=debug` to see them.
 
 ### Fixed
+- [FIX] Scripts: `scripts/e2e.ps1` uses the session cookie and CSRF header like the web client, SHA-1 TOTP like the server, and its own fictional accounts, which it removes afterwards.
+- [FIX] HTTPS profile: the plain-HTTP redirect keeps the public HTTPS port (`PINPOINT_HTTPS_PORT`, default 443), so a gateway mapped to another port redirects to a port that answers.
+- [FIX] Accounts: an anonymous account is written to Postgres before its session exists, so a session never points at an account the database does not hold. A recovery code now works once, even across replicas.
 - [FIX] Map: the "Choose a map" prompt is a compact strip, so it no longer covers the map, the location dot or friends' pins; it can be dismissed with "Not now".
 - [FIX] Directions start from your own location when it is known, not the map centre, so a route no longer comes out 0 m long; a route to where you already are says so.
 - [FIX] Map: a drag that ends over the map no longer opens the place under the pointer.

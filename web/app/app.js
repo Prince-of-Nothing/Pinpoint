@@ -46,6 +46,9 @@ const state = {
 };
 
 let accountNameDirty = false;
+let accountUsernameDirty = false;
+// The address a code was sent to, while that code is waiting to be entered.
+let pendingEmailChange = null;
 let authBusy = false;
 let notePhotoData = null;
 let pendingNotePoint = null;
@@ -93,8 +96,9 @@ async function api(path, { method = "GET", body } = {}) {
     const err = await res.json().catch(() => ({}));
     const msg = err?.error?.message || `HTTP ${res.status}`;
     // An expired or revoked session must not leave a signed-in shell full of
-    // failed actions; return to the login form on the first 401.
-    if (res.status === 401) resetToLogin();
+    // failed actions; return to the login form on the first 401. A wrong or
+    // already-used authenticator code is also a 401, but the session is fine.
+    if (res.status === 401 && err?.error?.code !== "INVALID_MFA_CODE") resetToLogin();
     throw new Error(msg);
   }
   if (res.status === 204) return null;
@@ -259,11 +263,95 @@ function renderAccount() {
   if (!accountNameDirty && document.activeElement !== nameInput) {
     nameInput.value = user?.full_name || "";
   }
+  const usernameInput = $("account-username-input");
+  if (!accountUsernameDirty && document.activeElement !== usernameInput) {
+    usernameInput.value = user?.username || "";
+  }
   const anonymous = user?.auth_method === "anonymous";
   show($("password-form"), !anonymous);
   show($("password-anonymous-note"), anonymous);
+  show($("email-change-form"), !anonymous && !pendingEmailChange);
+  show($("email-confirm-form"), !anonymous && !!pendingEmailChange);
+  show($("email-totp-label"), !!user?.mfa_enabled);
+  show($("mfa-section"), !anonymous);
+  if (!anonymous) loadMfaStatus();
   const deleteLabel = $("delete-password-label");
   if (deleteLabel) show(deleteLabel, !anonymous);
+}
+
+// Two-factor sign-in (TOTP). The server stores the secret; the page only shows
+// the key once, at set-up, and never keeps it.
+let mfaLoadedFor = null;
+function renderMfa(enabled) {
+  $("mfa-status").textContent = enabled
+    ? "Two-factor sign-in is on. Sign-in asks for a code from your authenticator app."
+    : "Two-factor sign-in is off.";
+  show($("mfa-enable"), !enabled);
+  show($("mfa-disable-form"), enabled);
+  show($("mfa-setup"), false);
+  $("mfa-secret").textContent = "";
+}
+
+async function loadMfaStatus() {
+  if (!state.user || mfaLoadedFor === state.user.id) return;
+  mfaLoadedFor = state.user.id;
+  try {
+    const body = await api("/api/v1/auth/mfa/status");
+    renderMfa(Boolean(body?.mfa_enabled));
+  } catch (err) {
+    mfaLoadedFor = null;
+    $("mfa-status").textContent = "Two-factor status is unavailable.";
+    setStatus(err.message, true);
+  }
+}
+
+async function startMfaSetup() {
+  try {
+    const body = await api("/api/v1/auth/mfa/enroll", { method: "POST" });
+    $("mfa-secret").textContent = body.secret;
+    show($("mfa-enable"), false);
+    show($("mfa-setup"), true);
+    $("mfa-code").value = "";
+    $("mfa-code").focus();
+    setStatus("Add the key to your authenticator app, then enter its code.");
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+async function verifyMfaSetup(event) {
+  event.preventDefault();
+  const code = $("mfa-code").value.trim();
+  if (!/^\d{6}$/.test(code)) {
+    setStatus("Enter the 6-digit code from your authenticator app.", true);
+    return;
+  }
+  try {
+    const body = await api("/api/v1/auth/mfa/verify", { method: "POST", body: { code } });
+    renderMfa(Boolean(body?.mfa_enabled));
+    setStatus("Two-factor sign-in is on.");
+  } catch (err) {
+    $("mfa-code").value = "";
+    setStatus(err.message, true);
+  }
+}
+
+async function disableMfa(event) {
+  event.preventDefault();
+  const code = $("mfa-disable-code").value.trim();
+  if (!/^\d{6}$/.test(code)) {
+    setStatus("Enter the 6-digit code from your authenticator app.", true);
+    return;
+  }
+  try {
+    const body = await api("/api/v1/auth/mfa/disable", { method: "POST", body: { code } });
+    $("mfa-disable-code").value = "";
+    renderMfa(Boolean(body?.mfa_enabled));
+    setStatus("Two-factor sign-in is off.");
+  } catch (err) {
+    $("mfa-disable-code").value = "";
+    setStatus(err.message, true);
+  }
 }
 
 function clearPasswordFields() {
@@ -292,6 +380,93 @@ async function saveDisplayName() {
   } catch (err) {
     setStatus(err.message, true);
   }
+}
+
+// Mirrors the server rule in src/server/usernames.rs (validate_chosen).
+const USERNAME_SHAPE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+async function saveUsername() {
+  if (!state.user) return;
+  const name = $("account-username-input").value.trim().toLowerCase();
+  if (name.length < 3 || name.length > 24) {
+    setStatus("Usernames are 3 to 24 characters.", true);
+    return;
+  }
+  if (!USERNAME_SHAPE.test(name)) {
+    setStatus("Use letters, numbers and single hyphens, without starting or ending with a hyphen.", true);
+    return;
+  }
+  if (/^\d+$/.test(name.split("-").pop())) {
+    setStatus("Names ending in a number are reserved. Choose another name.", true);
+    return;
+  }
+  try {
+    const updated = await api(`/api/v1/users/${state.user.id}`, {
+      method: "PATCH",
+      body: { username: name },
+    });
+    state.user = { ...state.user, ...updated };
+    accountUsernameDirty = false;
+    renderIdentity();
+    setStatus("Username saved.");
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+// Email change: a code goes to the new address first, and the account's email
+// changes only after that code is entered. The server gives the same answer
+// whether or not the address already has an account.
+async function requestEmailChange() {
+  if (!state.user) return;
+  const newEmail = $("email-new").value.trim().toLowerCase();
+  const password = $("email-password").value;
+  const totp = $("email-totp").value.trim();
+  if (!newEmail) {
+    setStatus("Enter the new email address.", true);
+    return;
+  }
+  if (!password) {
+    setStatus("Enter your current password.", true);
+    return;
+  }
+  const body = { new_email: newEmail, current_password: password };
+  if (state.user.mfa_enabled) body.totp_code = totp;
+  try {
+    await api("/api/v1/auth/email/change", { method: "POST", body });
+    pendingEmailChange = newEmail;
+    $("email-confirm-note").textContent = "We sent a six-digit code to the address you entered. It expires in 15 minutes.";
+    $("email-password").value = "";
+    $("email-totp").value = "";
+    renderAccount();
+    setStatus("Code sent. Check the new inbox.");
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+async function confirmEmailChange() {
+  if (!state.user || !pendingEmailChange) return;
+  const code = $("email-code").value.trim();
+  if (!/^\d{6}$/.test(code)) {
+    setStatus("Enter the six-digit code.", true);
+    return;
+  }
+  try {
+    const updated = await api("/api/v1/auth/email/confirm", { method: "POST", body: { code } });
+    state.user = { ...state.user, ...updated };
+    pendingEmailChange = null;
+    $("email-code").value = "";
+    renderIdentity();
+    setStatus("Email changed.");
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+function cancelEmailChange() {
+  pendingEmailChange = null;
+  $("email-code").value = "";
+  renderAccount();
 }
 
 async function changePassword() {
@@ -2375,6 +2550,22 @@ function endDrawerDrag() {
 drawerHead.addEventListener("pointerup", endDrawerDrag);
 drawerHead.addEventListener("pointercancel", endDrawerDrag);
 
+$("email-change-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  requestEmailChange();
+});
+$("email-confirm-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  confirmEmailChange();
+});
+$("email-cancel").addEventListener("click", cancelEmailChange);
+$("account-username-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  saveUsername();
+});
+$("account-username-input").addEventListener("input", () => {
+  accountUsernameDirty = true;
+});
 $("account-name-form").addEventListener("submit", (e) => {
   e.preventDefault();
   saveDisplayName();
@@ -2396,6 +2587,18 @@ $("password-form").addEventListener("submit", (e) => {
   e.preventDefault();
   changePassword();
 });
+$("mfa-enroll").addEventListener("click", startMfaSetup);
+$("mfa-cancel").addEventListener("click", () => renderMfa(false));
+$("mfa-copy-secret").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("mfa-secret").textContent);
+    setStatus("Key copied.");
+  } catch (_) {
+    setStatus("Copy the key by hand.");
+  }
+});
+$("mfa-verify-form").addEventListener("submit", verifyMfaSetup);
+$("mfa-disable-form").addEventListener("submit", disableMfa);
 $("delete-account").addEventListener("click", deleteAccount);
 $("crash-send").addEventListener("click", sendCrash);
 $("crash-dismiss").addEventListener("click", () => {

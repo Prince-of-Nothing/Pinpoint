@@ -10,6 +10,7 @@
 #![allow(clippy::type_complexity, clippy::field_reassign_with_default)]
 
 mod diagnostics;
+mod email_changes;
 mod friendships;
 mod locations;
 pub(crate) mod messages;

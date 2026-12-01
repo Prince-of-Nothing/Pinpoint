@@ -54,6 +54,16 @@ multiplatform section); they share `src/` via `cfg(target_os)`.
 - Android Java lives only in `android/app/src/main/java` for platform APIs with
   no Rust binding (ADR-0017). No Kotlin or AndroidX app rewrite. The APK is
   assembled by `android/gradlew`, not by cargo-apk's generated APK.
+- Build output stays inside the checkout. Build in `target/`; when a second
+  target dir is unavoidable (parallel agents, cross targets) use
+  `--target-dir target/<name>`, which `/target/` already ignores. Never point
+  `CARGO_TARGET_DIR` at `%TEMP%` and never build in scratch clones: a full
+  target is 3-20 GB and nothing sweeps those. `scripts/clean-build.ps1` prunes
+  regenerable output only (a target over `-MaxTargetGB`, idle stray Pinpoint
+  targets in the temp folder, and with `-Docker` the BuildKit cache and
+  dangling images); `-WhatIf` shows the plan. The `post-commit` hook runs it
+  after each commit once the owner opts in with
+  `git config pinpoint.autoclean true` (`all` adds Docker).
 
 ## Branching and pull requests (Beta workflow)
 

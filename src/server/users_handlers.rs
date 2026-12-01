@@ -10,15 +10,17 @@ use super::admin_handlers::{record_admin_action, require_admin};
 use super::auth_handlers::append_clear_cookies;
 use super::handlers::{not_found, require_current_user, user_json};
 use super::state::AppState;
-use super::usernames::{find_user_by_username, public_json, username_for};
-use super::{error_envelope, CurrentUser, IntoResponse};
+use super::usernames::{
+    effective, find_user_by_username, public_json, username_for, validate_chosen, SaveError,
+};
+use super::{error_envelope, error_with_status, CurrentUser, IntoResponse};
 
 /// Friend-visible profile: the real name is revealed only after the
 /// friendship is accepted. Email, `role` and auth internals stay private.
 fn friend_json(u: &crate::models::User) -> Value {
     json!({
         "id": u.id,
-        "username": username_for(u.id),
+        "username": effective(u),
         "display_name": u.full_name,
         "full_name": u.full_name,
         "auth_method": u.auth_method,
@@ -43,7 +45,7 @@ pub async fn list_users(
         .map(|u| {
             json!({
                 "id": u.id,
-                "username": username_for(u.id),
+                "username": effective(u),
                 "email": u.email,
                 "full_name": u.full_name,
                 "role": u.role,
@@ -297,6 +299,13 @@ pub async fn update_user(
     let is_active = body.get("is_active").and_then(Value::as_bool);
     let must_change = body.get("must_change_password").and_then(Value::as_bool);
 
+    let username = match body.get("username").and_then(Value::as_str) {
+        Some(raw) => match validate_chosen(raw) {
+            Ok(name) => Some(name),
+            Err(message) => return error_envelope("VALIDATION_FAILED", message),
+        },
+        None => None,
+    };
     let privileged =
         id != cu.user_id || role.is_some() || is_active.is_some() || must_change.is_some();
     if privileged {
@@ -308,6 +317,45 @@ pub async fn update_user(
                 "VALIDATION_FAILED",
                 "Use profile settings to change your own role or active state.",
             );
+        }
+    }
+    if let Some(name) = username.as_deref() {
+        let taken = {
+            let store = state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if store.find_user_by_id(id).is_none() {
+                return error_envelope("USER_NOT_FOUND", "User not found.");
+            }
+            store
+                .users
+                .iter()
+                .any(|u| u.id != id && u.username.eq_ignore_ascii_case(name))
+        };
+        if taken {
+            return error_with_status(
+                StatusCode::CONFLICT,
+                "USERNAME_TAKEN",
+                "That username is already taken.",
+            );
+        }
+        match state.sql_set_username(id, name).await {
+            Ok(()) => {}
+            Err(SaveError::Taken) => {
+                return error_with_status(
+                    StatusCode::CONFLICT,
+                    "USERNAME_TAKEN",
+                    "That username is already taken.",
+                );
+            }
+            Err(SaveError::Unavailable) => {
+                return error_with_status(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "STORE_UNAVAILABLE",
+                    "The username could not be saved. Try again.",
+                );
+            }
         }
     }
     let (old_role, old_active) = {
@@ -322,6 +370,9 @@ pub async fn update_user(
         let old = (user.role.clone(), user.is_active);
         if let Some(name) = full_name.as_ref() {
             user.full_name = name.clone();
+        }
+        if let Some(name) = username.as_ref() {
+            user.username = name.clone();
         }
         if let Some(r) = role.as_ref() {
             user.role = r.clone();
@@ -397,7 +448,7 @@ async fn purge_user(state: &AppState, id: i64) -> Option<String> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let pos = store.users.iter().position(|u| u.id == id)?;
-        let handle = username_for(store.users[pos].id);
+        let handle = effective(&store.users[pos]);
         store.users.remove(pos);
         store
             .friendships
@@ -519,7 +570,7 @@ pub async fn search_users(
         .iter()
         .filter(|u| {
             needle.is_empty()
-                || username_for(u.id).contains(&needle)
+                || effective(u).contains(&needle)
                 || u.email.to_lowercase().contains(&needle)
                 || u.full_name.to_lowercase().contains(&needle)
         })
@@ -592,8 +643,8 @@ pub async fn create_friendship(
             id,
             requester_id: requester.id,
             receiver_id: receiver.id,
-            requester_name: username_for(requester.id),
-            receiver_name: username_for(receiver.id),
+            requester_name: effective(&requester),
+            receiver_name: effective(&receiver),
             status: "pending".into(),
             created_at: Some(chrono::Utc::now().to_rfc3339()),
             responded_at: None,
@@ -638,8 +689,8 @@ pub async fn list_friendships(
                 "id": f.id,
                 "requester_id": f.requester_id,
                 "receiver_id": f.receiver_id,
-                "requester_name": f.requester_name,
-                "receiver_name": f.receiver_name,
+                "requester_name": super::usernames::for_id(&store.users, f.requester_id),
+                "receiver_name": super::usernames::for_id(&store.users, f.receiver_id),
                 "status": f.status,
             })
         })
@@ -684,12 +735,23 @@ pub async fn respond_friendship(
         friendship.clone()
     };
     state.sql_upsert_friendship(&updated).await;
+    // Names come from the store, so a renamed account shows its current handle.
+    let (requester_name, receiver_name) = {
+        let store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (
+            super::usernames::for_id(&store.users, updated.requester_id),
+            super::usernames::for_id(&store.users, updated.receiver_id),
+        )
+    };
     let resp = json!({
         "id": updated.id,
         "requester_id": updated.requester_id,
         "receiver_id": updated.receiver_id,
-        "requester_name": updated.requester_name,
-        "receiver_name": updated.receiver_name,
+        "requester_name": requester_name,
+        "receiver_name": receiver_name,
         "status": updated.status,
     });
     (StatusCode::OK, Json(resp)).into_response()

@@ -98,7 +98,8 @@ generic-array = "0.14"
 hybrid-array = "0.4"
 hmac = "0.12"
 rand = "0.8"
-sha2 = "0.11"
+sha1 = "0.10"
+sha2 = "0.10"
 typenum = "1.15"
 zeroize = "1.7"
 
@@ -136,6 +137,10 @@ sqlx = { version = "0.8", default-features = false, features = [
   "postgres",
   "tls-rustls-ring",
 ] }
+
+# Outbound mail for email-change codes. rustls with ring, the provider the
+# build already uses for reqwest and sqlx; no OpenSSL.
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }
 
 # Desktop keeps accesskit + Linux windowing; Android uses the native activity
 # backend (accesskit is only compatible with game-activity on Android). iOS has

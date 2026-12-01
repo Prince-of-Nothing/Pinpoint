@@ -114,6 +114,18 @@ services:
       BIND_ADDR: 0.0.0.0:8001
       INTERNAL_PORT: "8001"
       DATABASE_URL: postgresql://pinpoint_auth:${AUTH_DB_PWD:?Set AUTH_DB_PWD in .env}@db:5432/pinpoint
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
+      # Mail for email-change codes. An empty host turns mail off, and email change refuses.
+      PINPOINT_SMTP_HOST: ${PINPOINT_SMTP_HOST:-}
+      PINPOINT_SMTP_PORT: ${PINPOINT_SMTP_PORT:-587}
+      PINPOINT_SMTP_TLS: ${PINPOINT_SMTP_TLS:-starttls}
+      PINPOINT_SMTP_FROM: ${PINPOINT_SMTP_FROM:-}
+      PINPOINT_SMTP_USERNAME: ${PINPOINT_SMTP_USERNAME:-}
+    # The SMTP password, if the server needs one, lives in ./mail.env (git-ignored),
+    # never in this file. The file is optional.
+    env_file:
+      - path: ./mail.env
+        required: false
     depends_on:
       db:
         condition: service_healthy
@@ -147,6 +159,7 @@ services:
       BIND_ADDR: 0.0.0.0:8002
       INTERNAL_PORT: "8002"
       DATABASE_URL: postgresql://pinpoint_users:${USERS_DB_PWD:?Set USERS_DB_PWD in .env}@db:5432/pinpoint
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
     depends_on:
       db:
         condition: service_healthy
@@ -180,6 +193,7 @@ services:
       BIND_ADDR: 0.0.0.0:8003
       INTERNAL_PORT: "8003"
       DATABASE_URL: postgresql://pinpoint_locations:${LOCATIONS_DB_PWD:?Set LOCATIONS_DB_PWD in .env}@db:5432/pinpoint
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
       PHOTO_NOTE_MAX_COUNT: ${PHOTO_NOTE_MAX_COUNT:-200}
       PHOTO_NOTE_MAX_MB: ${PHOTO_NOTE_MAX_MB:-500}
     depends_on:
@@ -216,6 +230,7 @@ services:
       BIND_ADDR: 0.0.0.0:8007
       INTERNAL_PORT: "8007"
       DATABASE_URL: postgresql://pinpoint_messages:${MESSAGES_DB_PWD:?Set MESSAGES_DB_PWD in .env}@db:5432/pinpoint
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
     depends_on:
       db:
         condition: service_healthy
@@ -280,6 +295,7 @@ services:
       BIND_ADDR: 0.0.0.0:8005
       INTERNAL_PORT: "8005"
       DATABASE_URL: postgresql://pinpoint_diag:${DIAG_DB_PWD:?Set DIAG_DB_PWD in .env}@db:5432/pinpoint
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
     depends_on:
       db:
         condition: service_healthy
@@ -309,6 +325,7 @@ services:
       BIND_ADDR: 0.0.0.0:8006
       INTERNAL_PORT: "8006"
       DATABASE_URL: postgresql://pinpoint_users:${USERS_DB_PWD:?Set USERS_DB_PWD in .env}@db:5432/pinpoint
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
     depends_on:
       db:
         condition: service_healthy

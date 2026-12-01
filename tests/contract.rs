@@ -11,6 +11,19 @@ mod common;
 
 use common::{MockResponse, MockServer};
 use pinpoint_desktop::api::ApiClient;
+use rand::distributions::Alphanumeric;
+use rand::Rng;
+
+/// A fresh password for each call. The mock server never checks it, so there is
+/// no reason to hard-code one, and a literal would be flagged as a credential.
+fn test_password() -> String {
+    let tail: String = rand::thread_rng()
+        .sample_iter(&Alphanumeric)
+        .take(24)
+        .map(char::from)
+        .collect();
+    format!("Tp1!{tail}")
+}
 
 fn login_ok() -> MockResponse {
     MockResponse::json(
@@ -51,7 +64,7 @@ fn error_envelope(status: u16, code: &str, message: &str) -> MockResponse {
 async fn login(server: &MockServer) -> ApiClient {
     let client = ApiClient::new(server.base_url.clone()).expect("client");
     let user = client
-        .login("alice@example.com", "correct horse")
+        .login("alice@example.com", &test_password())
         .await
         .expect("login should succeed");
     assert_eq!(user.id, 7);
@@ -136,7 +149,7 @@ async fn csrf_falls_back_to_response_header_when_body_omits_it() {
 
     let client = ApiClient::new(server.base_url.clone()).expect("client");
     client
-        .login("carol@example.com", "pw")
+        .login("carol@example.com", &test_password())
         .await
         .expect("login");
     client
@@ -159,7 +172,7 @@ async fn rejected_login_leaves_client_unauthenticated() {
     let client = ApiClient::new(server.base_url.clone()).expect("client");
 
     let err = client
-        .login("alice@example.com", "wrong")
+        .login("alice@example.com", &test_password())
         .await
         .expect_err("login must fail");
     let msg = err.to_string();
@@ -205,7 +218,7 @@ async fn login_without_session_cookie_fails_closed() {
     let client = ApiClient::new(server.base_url.clone()).expect("client");
 
     let err = client
-        .login("alice@example.com", "pw")
+        .login("alice@example.com", &test_password())
         .await
         .expect_err("must fail closed");
     assert!(

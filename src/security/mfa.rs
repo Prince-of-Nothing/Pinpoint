@@ -1,4 +1,5 @@
-//! MFA — TOTP (RFC 6238) with HMAC-SHA256.
+//! MFA — TOTP (RFC 6238) with HMAC-SHA1, the RFC default that authenticator
+//! apps use (see ADR-0027).
 //!
 //! Secrets are random 160-bit values, stored server-side only (never in
 //! repos). Time window is 30s, tolerance one step (drift). First-time
@@ -9,9 +10,9 @@
 use base64::Engine;
 use hmac::{Hmac, Mac};
 use rand::RngCore;
-use sha2::Sha256;
+use sha1::Sha1;
 
-type HmacSha256 = Hmac<Sha256>;
+type HmacSha1 = Hmac<Sha1>;
 
 pub const TOTP_STEP_SECS: u64 = 30;
 const SECRET_LEN: usize = 20;
@@ -51,7 +52,7 @@ pub fn verify_totp(secret_b64: &str, code: &str, at_unix: u64) -> Option<u64> {
 
 pub fn otpauth_uri(secret_b64: &str, account: &str, issuer: &str) -> String {
     format!(
-        "otpauth://totp/{}:{}?secret={}&issuer={}&algorithm=SHA256",
+        "otpauth://totp/{}:{}?secret={}&issuer={}&algorithm=SHA1&digits=6&period=30",
         urlenc(issuer),
         urlenc(account),
         secret_b64,
@@ -63,10 +64,11 @@ fn code_for_step(secret_b64: &str, step: u64) -> Option<u32> {
     let secret = base64::engine::general_purpose::STANDARD
         .decode(secret_b64)
         .ok()?;
-    let mut mac = <HmacSha256 as Mac>::new_from_slice(&secret).ok()?;
+    let mut mac = <HmacSha1 as Mac>::new_from_slice(&secret).ok()?;
     mac.update(&step.to_be_bytes());
     let bytes = mac.finalize().into_bytes();
-    let offset = (bytes[31] & 0x0f) as usize;
+    // Dynamic truncation (RFC 4226 section 5.3) over the 20-byte SHA-1 digest.
+    let offset = (bytes[bytes.len() - 1] & 0x0f) as usize;
     let code = u32::from_be_bytes([
         bytes[offset] & 0x7f,
         bytes[offset + 1],
@@ -95,21 +97,19 @@ mod tests {
 
     #[test]
     fn rfc4226_appendix_d_vectors() {
-        // RFC 4226 HOTP with SHA-1 truncated to 6 digits is the classic
-        // vector; Pinpoint uses HMAC-SHA256, so we assert our own SHA256
-        // vectors computed independently here (python hmac/hashlib):
-        // secret-b64 of "12345678901234567890123456789012" (32B ASCII).
+        // RFC 4226 Appendix D: HOTP with SHA-1 and the ASCII secret
+        // "12345678901234567890". TOTP with a 30 s step is HOTP over the
+        // step counter, so the same vectors hold at at = counter * 30.
         use base64::Engine;
-        let secret_b64 =
-            base64::engine::general_purpose::STANDARD.encode(b"12345678901234567890123456789012");
-        // HMAC-SHA256 dynamic truncation, mod 1e6 (independently computed
-        // via node crypto.createHmac('sha256')).
-        let expected = ["920136", "119246", "882438"];
-        for (step, want) in expected.iter().enumerate() {
-            // totp() uses at_unix/30; drive verify at step*30 directly.
-            let at = (step as u64) * 30;
+        let secret_b64 = base64::engine::general_purpose::STANDARD.encode(b"12345678901234567890");
+        let expected = [
+            "755224", "287082", "359152", "969429", "338314", "254676", "287922", "162583",
+            "399871", "520489",
+        ];
+        for (counter, want) in expected.iter().enumerate() {
+            let at = (counter as u64) * 30;
             let code = totp(&secret_b64, at).unwrap();
-            assert_eq!(&code, *want, "step {step}");
+            assert_eq!(&code, *want, "counter {counter}");
             assert!(verify_totp(&secret_b64, &code, at).is_some());
         }
     }

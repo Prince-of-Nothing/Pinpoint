@@ -482,10 +482,68 @@ const MAX_PHOTO_CHARS: usize = 900_000;
 type HistoryRow = (i64, i64, f64, f64, Option<f64>, String);
 type NoteRow = (i64, i64, f64, f64, String, String, Option<String>, String);
 
+/// A photo note is a data URL of a JPEG or PNG. The payload must be real
+/// base64 and begin with the file signature of the declared type, so arbitrary
+/// bytes cannot be stored as a photo.
 fn valid_note_photo(photo: &str) -> bool {
-    photo.len() <= MAX_PHOTO_CHARS
-        && (photo.starts_with("data:image/jpeg;base64,")
-            || photo.starts_with("data:image/png;base64,"))
+    use base64::Engine as _;
+    if photo.len() > MAX_PHOTO_CHARS {
+        return false;
+    }
+    let (signature, payload): (&[u8], &str) =
+        if let Some(rest) = photo.strip_prefix("data:image/jpeg;base64,") {
+            (&[0xFF, 0xD8, 0xFF], rest)
+        } else if let Some(rest) = photo.strip_prefix("data:image/png;base64,") {
+            (&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A], rest)
+        } else {
+            return false;
+        };
+    base64::engine::general_purpose::STANDARD
+        .decode(payload)
+        .is_ok_and(|bytes| bytes.starts_with(signature))
+}
+
+#[cfg(test)]
+mod photo_tests {
+    use super::valid_note_photo;
+
+    // A 1x1 PNG and the start of a JPEG, as data URLs.
+    const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const JPEG: &str = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+
+    #[test]
+    fn real_png_and_jpeg_are_accepted() {
+        assert!(valid_note_photo(PNG));
+        assert!(valid_note_photo(JPEG));
+    }
+
+    #[test]
+    fn arbitrary_bytes_labelled_as_an_image_are_refused() {
+        // "hello" is not a PNG, whatever the label says.
+        assert!(!valid_note_photo("data:image/png;base64,aGVsbG8="));
+        assert!(!valid_note_photo("data:image/jpeg;base64,aGVsbG8="));
+    }
+
+    #[test]
+    fn a_png_label_on_jpeg_bytes_is_refused() {
+        assert!(!valid_note_photo("data:image/png;base64,/9j/4AAQSkZJRg=="));
+    }
+
+    #[test]
+    fn broken_base64_and_other_types_are_refused() {
+        assert!(!valid_note_photo("data:image/png;base64,!!!not-base64!!!"));
+        assert!(!valid_note_photo("data:image/svg+xml;base64,PHN2Zz4="));
+        assert!(!valid_note_photo("data:text/html;base64,PGh0bWw+"));
+        assert!(!valid_note_photo(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
+        ));
+    }
+
+    #[test]
+    fn oversized_photos_are_refused() {
+        let big = format!("data:image/png;base64,{}", "A".repeat(900_000));
+        assert!(!valid_note_photo(&big));
+    }
 }
 
 /// Photo storage allowed per account. `PHOTO_NOTE_MAX_COUNT` and

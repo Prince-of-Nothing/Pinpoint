@@ -37,3 +37,55 @@ fn database_and_service_passwords_have_no_default() {
         );
     }
 }
+
+const ENV_EXAMPLE: &str = include_str!("../.env.example");
+const OVERLAYS: [(&str, &str); 6] = [
+    ("docker-compose.yml", include_str!("../docker-compose.yml")),
+    (
+        "docker-compose.dev-db.yml",
+        include_str!("../docker-compose.dev-db.yml"),
+    ),
+    (
+        "docker-compose.geo.yml",
+        include_str!("../docker-compose.geo.yml"),
+    ),
+    (
+        "docker-compose.ha.yml",
+        include_str!("../docker-compose.ha.yml"),
+    ),
+    (
+        "docker-compose.https.yml",
+        include_str!("../docker-compose.https.yml"),
+    ),
+    (
+        "docker-compose.packs.yml",
+        include_str!("../docker-compose.packs.yml"),
+    ),
+];
+
+#[test]
+fn every_required_variable_is_in_env_example() {
+    // `${NAME:?message}` makes compose refuse to start without NAME, so each one
+    // needs a line in .env.example that an operator can fill in.
+    for (file, text) in OVERLAYS {
+        let mut rest = text;
+        while let Some(start) = rest.find("${") {
+            rest = &rest[start + 2..];
+            let Some(end) = rest.find(":?") else { break };
+            let name = &rest[..end];
+            if !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+            {
+                let documented = ENV_EXAMPLE
+                    .lines()
+                    .any(|line| line.starts_with(&format!("{name}=")));
+                assert!(
+                    documented,
+                    "{file} requires {name}, which .env.example does not list"
+                );
+            }
+        }
+    }
+}

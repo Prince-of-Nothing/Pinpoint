@@ -85,10 +85,40 @@ pub fn session_idle_seconds() -> i64 {
     session_ttl().num_seconds()
 }
 
+/// Reads a timestamp that came back from PostgreSQL as text. Postgres writes
+/// `2026-11-28 19:10:19.914464+00`, which is not RFC 3339, so the second format
+/// handles it. A value that cannot be read counts as expired (fail closed):
+/// falling back to "now" would let a stored session never idle out.
 fn parse_ts(value: &str) -> DateTime<Utc> {
     DateTime::parse_from_rfc3339(value)
+        .or_else(|_| DateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f%#z"))
         .map(|dt| dt.with_timezone(&Utc))
-        .unwrap_or_else(|_| Utc::now())
+        .unwrap_or(DateTime::<Utc>::UNIX_EPOCH)
+}
+
+#[cfg(test)]
+mod timestamp_tests {
+    use super::parse_ts;
+
+    #[test]
+    fn postgres_text_timestamps_keep_their_original_time() {
+        let parsed = parse_ts("2020-01-02 03:04:05.000001+00");
+        assert_eq!(parsed.to_rfc3339(), "2020-01-02T03:04:05.000001+00:00");
+    }
+
+    #[test]
+    fn rfc3339_timestamps_still_parse() {
+        let parsed = parse_ts("2020-01-02T03:04:05Z");
+        assert_eq!(parsed.to_rfc3339(), "2020-01-02T03:04:05+00:00");
+    }
+
+    #[test]
+    fn unreadable_timestamps_count_as_expired() {
+        assert_eq!(
+            parse_ts("not a time"),
+            chrono::DateTime::<chrono::Utc>::UNIX_EPOCH
+        );
+    }
 }
 
 impl StoredSession {

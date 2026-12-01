@@ -113,7 +113,7 @@ $stamp = Get-Date -Format "yyyyMMddTHHmmss"
 $temp = Join-Path ([System.IO.Path]::GetTempPath()) "pinpoint-$stamp.dump"
 $encrypted = Join-Path $OutDir "pinpoint-$stamp.dump.enc"
 try {
-    $command = "compose -f `"$ComposeFile`" exec -T $Service pg_dump -U $DbUser -d $DbName --format=custom > `"$temp`""
+    $command = "docker compose -f `"$ComposeFile`" exec -T $Service pg_dump -U $DbUser -d $DbName --format=custom > `"$temp`""
     & cmd.exe /c $command
     if ($LASTEXITCODE -ne 0) {
         throw "pg_dump failed (exit $LASTEXITCODE); is the compose stack running?"

@@ -5,6 +5,7 @@
 //! - `POST /api/v1/auth/login` → `{csrf_token, user}` + `HttpOnly` session cookie
 //! - `POST /api/v1/auth/register`, `/auth/logout`, `/auth/session`
 //! - `POST /api/v1/auth/password/change`, `/auth/password/force-change`
+//! - `POST /api/v1/auth/email/change`, `/auth/email/confirm`
 //! - `GET /api/v1/auth/me`
 //! - `GET /api/v1/users/`, `GET /api/v1/users/{id}`, `PATCH /api/v1/users/{id}`, admin `POST /users/`
 //! - `POST /api/v1/friendships/`, `GET /api/v1/friendships/`, `POST /friendships/{id}/respond`
@@ -22,8 +23,10 @@
 mod admin_handlers;
 mod auth_handlers;
 mod diagnostic_handlers;
+mod email_handlers;
 mod handlers;
 mod locations_handlers;
+mod mail;
 mod messages_handlers;
 mod migrations;
 mod oauth_handlers;
@@ -119,14 +122,21 @@ pub async fn session_auth(
             // A deactivated or deleted account must not keep using an old
             // session. Admin deactivation also revokes sessions; this check
             // covers stale caches and other replicas.
-            let active = {
+            // A account created moments ago by another service is not in this
+            // replica's periodic snapshot yet, so ask Postgres when the cache misses.
+            let cached = {
                 let store = state
                     .store
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                store
-                    .find_user_by_id(session.user_id)
-                    .is_some_and(|u| u.is_active)
+                store.find_user_by_id(session.user_id).map(|u| u.is_active)
+            };
+            let active = match cached {
+                Some(active) => active,
+                None => state
+                    .sql_user_is_active(session.user_id)
+                    .await
+                    .unwrap_or(false),
             };
             if !active {
                 return next.run(req).await;
@@ -487,6 +497,14 @@ pub fn auth_router() -> Router<AppState> {
         .route("/api/v1/auth/mfa/verify", post(auth_handlers::mfa_verify))
         .route("/api/v1/auth/mfa/status", get(auth_handlers::mfa_status))
         .route("/api/v1/auth/mfa/disable", post(auth_handlers::mfa_disable))
+        .route(
+            "/api/v1/auth/email/change",
+            post(email_handlers::request_change),
+        )
+        .route(
+            "/api/v1/auth/email/confirm",
+            post(email_handlers::confirm_change),
+        )
 }
 
 /// E2E messaging routes. The server stores opaque envelopes only; all access
@@ -1439,6 +1457,19 @@ pub mod map_handlers {
 pub fn error_envelope(code: &str, message: &str) -> axum::response::Response {
     (
         axum::http::StatusCode::BAD_REQUEST,
+        Json(json!({"error": {"code": code, "message": message}})),
+    )
+        .into_response()
+}
+
+/// Error response with an explicit status. [`error_envelope`] is always 400.
+pub fn error_with_status(
+    status: axum::http::StatusCode,
+    code: &str,
+    message: &str,
+) -> axum::response::Response {
+    (
+        status,
         Json(json!({"error": {"code": code, "message": message}})),
     )
         .into_response()

@@ -244,6 +244,11 @@ fn load_or_create_master_key(path: &std::path::Path) -> Result<[u8; 32]> {
 mod tests {
     use super::*;
 
+    /// The OS credential store is shared by the whole process. The tests that
+    /// write to it run one at a time, because parallel writes can race: a
+    /// credential that was just set could then read back as missing on Windows.
+    static OS_STORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn file_keychain_round_trip() {
         let dir = std::env::temp_dir().join(format!("pinpoint-test-{}", std::process::id()));
@@ -299,6 +304,9 @@ mod tests {
 
     #[test]
     fn os_keychain_round_trip() {
+        let _serial = OS_STORE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         // Only runs on platforms with a native store (Windows/macOS/Linux).
         let kc = match OsKeychain::open() {
             Ok(kc) => kc,
@@ -327,6 +335,9 @@ mod tests {
 
     #[test]
     fn open_default_returns_a_usable_keychain() {
+        let _serial = OS_STORE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = std::env::temp_dir().join(format!("pinpoint-default-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let name = format!("default-{}", std::process::id());

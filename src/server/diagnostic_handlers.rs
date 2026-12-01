@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use super::admin_handlers::require_admin;
 use super::handlers::not_found;
 use super::state::AppState;
-use super::usernames::username_for;
+use super::usernames::effective;
 use super::{error_envelope, CurrentUser, IntoResponse};
 
 const CATEGORIES: &[&str] = &["crash", "map", "routing", "connectivity", "other"];
@@ -129,7 +129,7 @@ pub async fn submit_report(
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             match store.find_user_by_id(cu.user_id) {
-                Some(user) => (Some(user.id), Some(username_for(user.id))),
+                Some(user) => (Some(user.id), Some(effective(user))),
                 None => (None, None),
             }
         }

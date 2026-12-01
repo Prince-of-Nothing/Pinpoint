@@ -145,6 +145,24 @@ impl Default for AuthRateLimiter {
     }
 }
 
+/// Test-only switch: `PINPOINT_TEST_DISABLE_RATE_LIMITS=1` turns every throttle
+/// off, so the smoke suite can make more requests than a real client may. It
+/// works only in debug builds (`debug_assertions`): a release binary ignores the
+/// variable, so it cannot lift the limits on a deployed server.
+pub fn rate_limits_disabled() -> bool {
+    static DISABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *DISABLED.get_or_init(|| {
+        let requested = cfg!(debug_assertions)
+            && std::env::var("PINPOINT_TEST_DISABLE_RATE_LIMITS").as_deref() == Ok("1");
+        if requested {
+            tracing::warn!(
+                "rate limits are OFF (PINPOINT_TEST_DISABLE_RATE_LIMITS=1, debug build)"
+            );
+        }
+        requested
+    })
+}
+
 impl AuthRateLimiter {
     pub fn new() -> Self {
         let mut key = [0u8; 32];
@@ -159,6 +177,9 @@ impl AuthRateLimiter {
     /// the attempt is over `limit`, or `None` when it fits. The bucket is the
     /// request path, so login and register do not consume each other.
     pub fn allow(&self, bucket: &str, client: &str, limit: AuthLimit) -> Option<u64> {
+        if rate_limits_disabled() {
+            return None;
+        }
         let key = self.digest(bucket, client);
         let now = Instant::now();
         let mut windows = self
@@ -234,6 +255,8 @@ mod tests {
     fn diagnostics_reports_have_a_client_limit() {
         assert!(auth_limit("/api/v1/diagnostics/report").is_some());
         assert!(auth_limit("/api/v1/users/lookup").is_some());
+        // Email change is authenticated, so it is limited per account (WRITE_LIMIT).
+        assert!(auth_limit("/api/v1/auth/email/change").is_none());
         assert!(auth_limit("/api/v1/locations/me").is_none());
     }
 

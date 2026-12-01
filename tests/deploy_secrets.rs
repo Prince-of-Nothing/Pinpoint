@@ -158,7 +158,7 @@ fn gateway_registry_does_not_list_internal_upstreams() {
 
 const GATEWAY_CONFS: &[&str] = &[
     "docker/nginx-gateway.conf",
-    "docker/nginx-gateway-https.conf",
+    "docker/nginx-gateway-https.conf.template",
 ];
 
 #[test]

@@ -35,6 +35,14 @@ cargo audit
 cargo apk build --lib --target aarch64-linux-android   # Android changes
 ```
 
+Builds are big: a full `target/` is several GB. Keep build output in the
+checkout's `target/` (use `--target-dir target/<name>` for a second one, never a
+folder in `%TEMP%`), and let `scripts/clean-build.ps1` prune it. It trims a
+target over 8 GB and removes idle stray Pinpoint targets in the temp folder,
+and touches only regenerable output; `-WhatIf` previews it. To run it after
+every commit on your machine, opt in with `git config pinpoint.autoclean true`
+(`all` also prunes the Docker build cache). It is off by default.
+
 ## Branching and pull requests (Beta workflow)
 
 All work is committed directly to `Beta`. `main` is the release branch and is

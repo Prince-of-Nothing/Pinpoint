@@ -9,6 +9,9 @@
 #
 # Run:
 #   $env:BIND_ADDR = "0.0.0.0:8080"
+#   # Debug build only: lifts the per-client and per-account throttles, because
+#   # the suite registers more accounts than one client may in an hour.
+#   $env:PINPOINT_TEST_DISABLE_RATE_LIMITS = "1"
 #   Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
 #   .\target\debug\pinpoint-server.exe        # in-memory mode
 #   powershell -ExecutionPolicy Bypass -File scripts/smoke.ps1

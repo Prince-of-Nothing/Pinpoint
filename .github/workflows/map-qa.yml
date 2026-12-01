@@ -11,7 +11,7 @@ jobs:
   map-qa:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: OSM tile policy (never tile.openstreetmap.org tile URLs)
         run: |
           if grep -R --include='*.rs' -n 'tile\.openstreetmap\.org/' src/ tests/ 2>/dev/null | grep -v -i -E 'never|prohibit|must not|do not|policy|usage' | grep -q .; then

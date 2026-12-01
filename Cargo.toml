@@ -108,7 +108,7 @@ zeroize = "1.7"
 # Protocol; see ADR-0023 for the threat model and limits.
 x25519-dalek = { version = "2", features = ["static_secrets"] }
 ed25519-dalek = { version = "2", features = ["rand_core"] }
-hkdf = "0.12"
+hkdf = "0.13"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # On-device routing engine (`tools/native-router`): A* over a local OSM graph
@@ -127,7 +127,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 tokio-util = { version = "0.7", features = ["io"] }
 webbrowser = "1.2"
 image = { version = "0.25", default-features = false, features = ["png"] }
-which = "6.0"
+which = "8.0"
 
 # API server (pure Rust, replaces archived Go backend). Native-only: the
 # wasm web stubs must not compile axum/sqlx/tokio/mio.

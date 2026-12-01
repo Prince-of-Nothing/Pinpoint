@@ -4,7 +4,6 @@
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>Pinpoint Admin (weba)</title>
-  <link data-trunk rel="rust" data-bin="pinpoint-weba" data-target-name="pinpoint_weba"/>
   <style>
     :root { color-scheme: light dark; }
     body { font-family: system-ui, sans-serif; margin: 0; background: #0b1220; color: #e5e7eb; }
@@ -39,7 +38,7 @@
       <input id="password" type="password" autocomplete="current-password" placeholder="(server-validated)"/>
       <div class="row" style="margin-top:.75rem">
         <button class="primary" id="signin" type="button">Sign in</button>
-        <span class="muted" id="status">WASM module loading via Trunk…</span>
+        <span class="muted" id="status">Loading...</span>
       </div>
     </div>
     <div class="card">
@@ -54,7 +53,8 @@
     </div>
   </main>
   <script type="module">
-    // Trunk loads and starts the Rust/WASM module; it wires DOM handlers.
+    import { start } from './pinpoint-weba.js';
+    start();
   </script>
 </body>
 </html>

@@ -4,7 +4,6 @@
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>Pinpoint — Map First</title>
-  <link data-trunk rel="rust" data-bin="pinpoint-web" data-target-name="pinpoint_web"/>
   <style>
     body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 760px; padding: 0 1rem; background:#0b1020; color:#e5e7eb; }
     code, pre { background: #111827; border:1px solid #1f2937; padding: .1rem .3rem; border-radius: .25rem; }
@@ -25,7 +24,8 @@
   </div>
   <p class="muted">Desktop: <code>cargo run -- --backend http://localhost:8000</code> · Android: <code>cargo apk build</code> · iOS: <code>cargo xcodebuild</code></p>
   <script type="module">
-    // Rust/WASM start hook populates status/backend/app-info when Trunk loads the module.
+    import { start } from './pinpoint-web.js';
+    start();
   </script>
 </body>
 </html>

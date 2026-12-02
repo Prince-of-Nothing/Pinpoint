@@ -2,6 +2,8 @@
 
 **A privacy-first location-sharing platform for trusted friends.**
 
+[Docs](docs/README.md) · [Wiki](https://github.com/Prince-of-Nothing/Pinpoint/wiki) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Accessibility](ACCESSIBILITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
+
 Friendship does not grant access to anyone's location: each person explicitly
 chooses who can see them, at what precision, and for how long. Every share can
 be revoked, and recipients can see whether a location is fresh or stale.
@@ -66,6 +68,9 @@ production-hardened. See the functional-state matrix and per-item
 an iOS build, and physical AArch64
 device validation. See the [roadmap](https://github.com/Prince-of-Nothing/Pinpoint/wiki/Roadmap) and
 [`RELEASE_NOTES.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/RELEASE_NOTES.md).
+
+**Accessibility:** the native Android client cannot yet be used with TalkBack. The known
+gaps and the planned order of fixes are in [`ACCESSIBILITY.md`](ACCESSIBILITY.md).
 
 ---
 
@@ -214,6 +219,10 @@ MIT © 2026 Pinpoint. Map data © OpenStreetMap contributors, ODbL.
 
 ## Contributing
 
-Small PRs, conventional commits, docs in the same PR. Security changes need a
-regression test and a fail-closed test. Commits are authored by the repository
-owner only — no co-author trailers (see `CONTRIBUTING.md`).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and the pull request checklist,
+and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for expected behaviour. Keep pull requests
+small, and put docs in the same PR. Security changes need a regression test and a
+fail-closed test. Commit subjects carry a type flag such as `[FIX] area: ...` (see
+[COMMIT_RULES.md](COMMIT_RULES.md)). Commits are authored by the repository owner only,
+with no co-author trailers. Report vulnerabilities privately as described in
+[SECURITY.md](SECURITY.md).

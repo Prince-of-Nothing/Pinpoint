@@ -385,94 +385,27 @@ pub fn router(state: AppState) -> Router {
         .merge(offline_router())
         .route("/", get(web_handlers::index))
         .route("/privacy", get(web_handlers::privacy))
-        .route("/app.js", get(web_handlers::app_js))
-        .route("/message-crypto.js", get(web_handlers::message_crypto_js))
-        .route("/map.js", get(web_handlers::map_js))
-        .route("/nav.js", get(web_handlers::nav_js))
-        .route("/drawer-dismiss.js", get(web_handlers::drawer_dismiss_js))
-        .route("/search-shortcut.js", get(web_handlers::search_shortcut_js))
-        .route("/measure.js", get(web_handlers::measure_js))
-        .route("/server-address.js", get(web_handlers::server_address_js))
-        .route("/services.js", get(web_handlers::services_js))
-        .route("/guidance.js", get(web_handlers::guidance_js))
-        .route("/map-layers.js", get(web_handlers::map_layers_js))
-        .route("/sharing.js", get(web_handlers::sharing_js))
-        .route("/appearance.js", get(web_handlers::appearance_js))
-        .route("/admin.js", get(web_handlers::admin_js))
-        .route("/admin/overview.js", get(web_handlers::admin_overview_js))
-        .route("/admin/users.js", get(web_handlers::admin_users_js))
-        .route(
-            "/admin/diagnostics.js",
-            get(web_handlers::admin_diagnostics_js),
-        )
-        .route("/admin/audit.js", get(web_handlers::admin_audit_js))
         .route("/app.css", get(web_handlers::app_css))
         .route("/favicon.svg", get(web_handlers::favicon))
         .route("/favicon.ico", get(web_handlers::favicon))
         .route("/manifest.webmanifest", get(web_handlers::manifest))
-        .route("/vendor/maplibre-gl.js", get(web_handlers::maplibre_js))
-        .route(
-            "/vendor/maplibre-gl-worker.mjs",
-            get(web_handlers::maplibre_worker),
-        )
-        .route("/vendor/maplibre-gl.css", get(web_handlers::maplibre_css))
-        .route(
-            "/vendor/maplibre-gl.LICENSE.txt",
-            get(web_handlers::maplibre_license),
-        )
-        .route("/vendor/pmtiles.js", get(web_handlers::pmtiles_js))
-        .route(
-            "/vendor/pmtiles.LICENSE.txt",
-            get(web_handlers::pmtiles_license),
-        )
-        .route("/map-assets/map.js", get(web_handlers::map_foundation_js))
-        .route("/map-assets/style.json", get(web_handlers::map_style_json))
-        .route("/map-assets/README.md", get(web_handlers::map_readme))
-        .route(
-            "/map-assets/fixtures/README.md",
-            get(web_handlers::map_fixture_readme),
-        )
         .route(
             "/map-assets/fixtures/monaco.pmtiles",
             get(web_handlers::map_fixture),
         )
         // Offline search, pack manager and service worker.
-        .route("/offline-search.js", get(web_handlers::offline_search_js))
-        .route("/offline.js", get(web_handlers::offline_js))
-        .route("/offline-catalog.js", get(web_handlers::offline_catalog_js))
         .route("/sw.js", get(web_handlers::service_worker))
-        .route("/map-assets/search.js", get(web_handlers::search_js))
-        .route("/vendor/sqlite3.mjs", get(web_handlers::sqlite_module))
-        .route("/vendor/sqlite3.wasm", get(web_handlers::sqlite_wasm))
         // Pack-manager demo and its fixture, served under /app/ so the
         // service-worker precache and relative imports resolve.
         .route("/app/offline-demo.html", get(web_handlers::offline_demo))
-        .route("/app/offline-demo.js", get(web_handlers::offline_demo_js))
-        .route("/app/offline.css", get(web_handlers::offline_css))
-        .route("/app/offline.js", get(web_handlers::offline_js))
-        .route(
-            "/app/offline-catalog.js",
-            get(web_handlers::offline_catalog_js),
-        )
-        .route(
-            "/app/fixtures/offline-pack/manifest.json",
-            get(web_handlers::offline_manifest),
-        )
-        .route(
-            "/app/fixtures/offline-pack/manifest-broken.json",
-            get(web_handlers::offline_manifest_broken),
-        )
-        .route(
-            "/app/fixtures/offline-pack/LICENSE.txt",
-            get(web_handlers::offline_license),
-        )
         // Aliases used by the demo and the service-worker precache.
-        .route("/map/map.js", get(web_handlers::map_foundation_js))
-        .route("/map/style.json", get(web_handlers::map_style_json))
         .route(
             "/map/fixtures/monaco.pmtiles",
             get(web_handlers::map_fixture),
         )
+        .route("/vendor/sqlite3.wasm", get(web_handlers::sqlite_wasm))
+        .merge(web_handlers::module_routes())
+        .merge(web_handlers::cached_routes())
         .route("/health", get(handlers::health))
         .route("/api/v1/sync-status", get(handlers::sync_status))
         .with_state(state)

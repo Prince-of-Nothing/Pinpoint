@@ -12,6 +12,9 @@ The per-item flagged list for this release is in
 
 ## [Unreleased]
 
+### Fixed
+- [FIX] Auth: sign-in, registration and anonymous recovery are no longer blocked by a session cookie the browser still holds. A stale cookie returned `403 CSRF_FAILED` on those requests, so signing in on the hosted server failed and friend and location calls ran as the old session.
+
 ## [3.1.0] - 2026-12-02
 
 This release also carries everything in [3.0.1] below. That version was merged to `main` but never tagged or published on its own.

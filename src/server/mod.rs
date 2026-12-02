@@ -92,6 +92,21 @@ fn password_change_path(path: &str) -> bool {
     ) || path.starts_with("/api/v1/auth/sessions/")
 }
 
+/// Routes that start a session from credentials, a recovery code or a provider
+/// callback. They run before the browser has a session to prove, so
+/// `session_auth` does not check the CSRF token or the password flag of a
+/// session the browser still holds on them. The handlers still see that session
+/// (anonymous sign-in refuses an active one with 409).
+fn establishes_session(path: &str) -> bool {
+    matches!(
+        path,
+        "/api/v1/auth/login"
+            | "/api/v1/auth/register"
+            | "/api/v1/auth/anonymous"
+            | "/api/v1/auth/anonymous/recover"
+    ) || (path.starts_with("/api/v1/auth/oauth/") && path.ends_with("/callback"))
+}
+
 /// Validate the session cookie (and CSRF on unsafe methods) and inject
 /// [`CurrentUser`] into request extensions. Unauthenticated requests pass
 /// through without the extension; handlers that require auth fail closed.
@@ -152,11 +167,16 @@ pub async fn session_auth(
             if !active {
                 return next.run(req).await;
             }
+            // A sign-in, registration, recovery or provider callback starts a new
+            // session. The one the browser still holds is not checked on it: the
+            // client has no CSRF token before it has a session, and the old
+            // account's password flag must not block another account's sign-in.
+            let starts_session = establishes_session(req.uri().path());
             let unsafe_method = !matches!(
                 *req.method(),
                 axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
             );
-            if unsafe_method {
+            if unsafe_method && !starts_session {
                 let csrf = req
                     .headers()
                     .get("X-CSRF-Token")
@@ -170,7 +190,7 @@ pub async fn session_auth(
                         .into_response();
                 }
             }
-            if unsafe_method && req.uri().path().starts_with("/api/") {
+            if unsafe_method && !starts_session && req.uri().path().starts_with("/api/") {
                 if let Some(wait) = state.auth_rate.allow_write(session.user_id) {
                     return rate_limited(wait, "Too many writes. Try again later.");
                 }
@@ -178,7 +198,9 @@ pub async fn session_auth(
             // A temporary admin-issued password must be rotated before the
             // account can use anything else. Enforced here so every service
             // and every client gets the same rule.
-            let must_change = {
+            let must_change = if starts_session {
+                false
+            } else {
                 let store = state
                     .store
                     .lock()

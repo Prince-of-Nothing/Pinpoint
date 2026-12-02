@@ -1228,6 +1228,142 @@ mod registration_tests {
         );
     }
 
+    /// Registers an account without a CSRF header and returns its session cookie.
+    async fn register_without_csrf(app: &axum::Router, email: &str) -> String {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/register")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({"email": email, "password": "StrongPass!2026", "full_name": "Stale Cookie"})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CREATED);
+        response_cookie(&response)
+    }
+
+    /// Sign-in as the web client sends it: the browser still holds a session
+    /// cookie, and the request has no `X-CSRF-Token`, because the client only
+    /// has a token for a session it has already proven.
+    async fn sign_in_with_stale_cookie(
+        app: &axum::Router,
+        cookie: &str,
+        email: &str,
+    ) -> axum::response::Response {
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header("content-type", "application/json")
+                    .header("cookie", cookie)
+                    .body(Body::from(
+                        json!({"email": email, "password": "StrongPass!2026"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    /// A cookie left in the browser from an earlier visit used to turn every
+    /// sign-in into `403 CSRF_FAILED`, so the owner could not sign in on the
+    /// hosted server and every friend call ran as the old anonymous session.
+    #[tokio::test]
+    async fn a_stale_session_cookie_does_not_block_sign_in() {
+        let app = crate::server::router(AppState::new());
+        let email = "stale-cookie@example.com";
+        let cookie = register_without_csrf(&app, email).await;
+
+        let response = sign_in_with_stale_cookie(&app, &cookie, email).await;
+        let status = response.status();
+        let body = json_body(response).await;
+        assert_eq!(status, StatusCode::OK, "sign-in was blocked: {body}");
+        assert!(
+            body["csrf_token"].as_str().is_some_and(|t| !t.is_empty()),
+            "the new session must carry its own CSRF token"
+        );
+    }
+
+    /// The temporary-password gate applies to the requests of the session that
+    /// is flagged, not to the sign-in that replaces it.
+    #[tokio::test]
+    async fn a_stale_temporary_password_session_does_not_block_sign_in() {
+        let state = AppState::new();
+        let app = crate::server::router(state.clone());
+        let email = "temporary-password@example.com";
+        let cookie = register_without_csrf(&app, email).await;
+        {
+            let mut store = state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for user in store.users.iter_mut() {
+                user.must_change_password = true;
+            }
+        }
+
+        let response = sign_in_with_stale_cookie(&app, &cookie, email).await;
+        let status = response.status();
+        let body = json_body(response).await;
+        assert_eq!(status, StatusCode::OK, "sign-in was blocked: {body}");
+    }
+
+    /// Anonymous sign-in keeps its own rule: an active session means 409, so a
+    /// repeated tap never creates a second account. The stale-cookie exemption
+    /// must not turn that into a CSRF failure or a silent second account.
+    #[tokio::test]
+    async fn anonymous_sign_in_still_refuses_an_active_session() {
+        let app = crate::server::router(AppState::new());
+        let cookie = register_without_csrf(&app, "anonymous-rule@example.com").await;
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/anonymous")
+                    .header("content-type", "application/json")
+                    .header("cookie", cookie)
+                    .body(Body::from(
+                        json!({"device_name": "Web browser"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let body = json_body(response).await;
+        assert_eq!(body["error"]["code"], "ALREADY_SIGNED_IN");
+    }
+
+    /// The exemption is for the routes that start a session only. Any other
+    /// write with a live session still needs that session's CSRF token.
+    #[tokio::test]
+    async fn session_writes_still_require_the_csrf_token() {
+        let app = crate::server::router(AppState::new());
+        let cookie = register_without_csrf(&app, "csrf-still-enforced@example.com").await;
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/logout")
+                    .header("cookie", cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+
     async fn json_body(response: axum::response::Response) -> Value {
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await

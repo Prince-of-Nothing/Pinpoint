@@ -632,7 +632,7 @@ export function initNavigation({ mapApi, setStatus, getUserId, checkIn }) {
       route.stopIndex = 0;
       rememberRoute(route.routes[0]);
       renderAlternatives();
-      applyRoute(0, { fit });
+      applyRoute(0, { fit, startWhenReady });
     } catch (err) {
       if (err.name === "AbortError") return;
       $("route-summary").textContent = err.message;
@@ -640,7 +640,7 @@ export function initNavigation({ mapApi, setStatus, getUserId, checkIn }) {
     }
   }
 
-  function applyRoute(index, { fit = true } = {}) {
+  function applyRoute(index, { fit = true, startWhenReady = false } = {}) {
     const chosen = route.routes[index];
     if (!chosen) return;
     route.index = index;

@@ -32,7 +32,9 @@ that are not aligned to this Code of Conduct, and will communicate reasons for m
 decisions when appropriate.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the
-project maintainer(s) via the private contact channels listed in `SECURITY.md`. All complaints
+project maintainer(s) privately, through the repository's **Security** tab ("Report a
+vulnerability"). Put "Conduct report" in the title so it is triaged as a conduct matter.
+All complaints
 will be reviewed and investigated promptly and fairly, and confidentiality will be respected
 for reporters.
 

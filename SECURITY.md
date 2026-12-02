@@ -5,29 +5,41 @@ and enforced server-side only.
 
 ## Reporting a vulnerability
 
-Please email the maintainers (see `CONTRIBUTING.md`) with a description, steps
-to reproduce, and impact. Do **not** open a public issue for security bugs.
-We aim to acknowledge within 72 hours.
+**Do not open a public issue for a security bug.** Report it privately instead:
+
+1. Open the repository's **Security** tab and choose **Report a vulnerability**, or
+   go directly to <https://github.com/Prince-of-Nothing/Pinpoint/security/advisories/new>.
+2. Include a description, the steps to reproduce, and the impact.
+3. Reproduce only against your own local instance or the demo seed accounts. Never
+   access, change or test with another person's account or data.
+
+We aim to acknowledge a report within 72 hours, and to ship a fix or mitigation
+within 30 days for critical issues. Details stay private until a fix is released.
+This is an academic project without a paid bounty; credit is offered in the
+acknowledgments instead.
 
 ## Supported versions
 
-Only the latest commit on `main` is supported. Historical stacks removed from
-the working tree are not maintained.
+Only the latest release on `main` (currently 3.1.1) receives security fixes.
+`Beta` is the development branch and is not a supported release.
 
 ## Security controls
 
 - Transport: plain HTTP only for loopback (ADR-0006); production requires HTTPS.
-- Auth: Argon2id password hashes (legacy PBKDF2 hashes are re-hashed at the next sign-in), TOTP MFA with replay protection.
-- Consent: directional shares (to_friend/from_friend/mutual) with precision
-  and expiry; enforced server-side; friend coords never sent to OSM services.
-- DB: per-service least-privilege roles, FKs, typed migrations v1–v18.
+- Auth: Argon2id password hashes (legacy PBKDF2 hashes are re-hashed at the next
+  sign-in), TOTP MFA with replay protection.
+- Consent: directional shares (to_friend/from_friend/mutual) with precision and
+  expiry, enforced server-side. Friend coordinates are never sent to OSM services.
+- DB: per-service least-privilege roles, foreign keys, and typed migrations.
 - No trackers, no analytics, no advertising SDKs.
 
 ## Known limitations (design-only)
 
-- Location data is not end-to-end encrypted. Messages are. OS keychain integration is pending, so a file fallback is used.
+- Location data is not end-to-end encrypted. Messages are. OS keychain integration
+  is pending, so a file fallback is used.
 - ZAP active scan pending.
 - Tiles require a free `CARTO_API_KEY` for live 200s.
 
-See `docs/security/` for the full threat model (STRIDE/DREAD/PASTA) and the
+See [`docs/SECURITY.md`](docs/SECURITY.md) for the security model, and
+`docs/security/` for the full threat model (STRIDE/DREAD/PASTA) and the
 incident-response plan.

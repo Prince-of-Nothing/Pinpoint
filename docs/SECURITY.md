@@ -1,8 +1,8 @@
 # Security Policy
 
 ## ⚠️ Reporting a vulnerability
-**Do not open a public issue.** Email the maintainer privately (see contact in this repo's
-profile / thesis supervisor channel) with:
+**Do not open a public issue.** Report it privately as described in the root
+[SECURITY.md](../SECURITY.md), with:
 - description & impact,
 - reproduction steps or proof-of-concept (against the **demo seed accounts only**),
 - affected version/commit.

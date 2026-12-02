@@ -64,7 +64,12 @@ const base = process.env.PINPOINT_BASE_URL || "http://127.0.0.1:8080";
     "the wide drawer does not trap Tab",
   );
 
-  await page.mouse.click(120, 500);
+  // The wide panel is a left column, so the map point comes from the map's own bounds.
+  const mapPoint = await page.evaluate(() => {
+    const m = document.getElementById("map").getBoundingClientRect();
+    return { x: Math.round(m.x + m.width * 0.4), y: Math.round(m.y + m.height * 0.6) };
+  });
+  await page.mouse.click(mapPoint.x, mapPoint.y);
   assert.equal(await expanded(), "false", "a click on the map closes the drawer");
 
   // The map click can open a place sheet (hiding the topbar); open the
@@ -77,8 +82,7 @@ const base = process.env.PINPOINT_BASE_URL || "http://127.0.0.1:8080";
     return { position: cs.position, left: cs.left, right: cs.right, width: cs.width };
   });
   assert.equal(wide.position, "absolute", "wide drawer positioning");
-  assert.equal(wide.left, "900px", "wide drawer left edge");
-  assert.equal(wide.right, "0px", "wide drawer right edge");
+  assert.equal(wide.left, "0px", "wide drawer sits on the left edge");
   assert.equal(wide.width, "380px", "wide drawer width");
 
   // Just below the side-panel breakpoint the drawer overlays the full-width

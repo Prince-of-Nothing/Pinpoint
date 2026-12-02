@@ -136,7 +136,7 @@ the key secrets and caveats.
 
 ```bash
 docker compose up --build -d
-# gateway → http://127.0.0.1:8000/  · diagnostics /api/v1/diagnostics/ · admin API /api/v1/admin/ (local only)
+# gateway → http://127.0.0.1:8000/ (the web app)  · diagnostics /api/v1/diagnostics/ · admin API /api/v1/admin/ (local only)
 # first boot: wait until the services have created their tables, then apply
 # the least-privilege grants and the cross-domain foreign keys as superuser:
 docker exec -i pinpoint-db psql -U pinpoint -d pinpoint < db/02-grants.sql

@@ -46,6 +46,7 @@ The per-item flagged list for this release is in
 - [FIX] Server: the per-request `CONVERGE` lines moved from stderr to debug level. Set `RUST_LOG=pinpoint=debug` to see them.
 
 ### Fixed
+- [FIX] Compose: the Docker stack now serves the web app. A `web` service runs the embedded web client (no database, no secrets) and the gateway sends it every non-API path, so `http://127.0.0.1:8000/` opens the app instead of a JSON banner; unknown `/api/` paths answer 404 at the gateway. Applies to the HTTP and HTTPS gateway configs.
 - [FIX] Scripts: `scripts/e2e.ps1` uses the session cookie and CSRF header like the web client, SHA-1 TOTP like the server, and its own fictional accounts, which it removes afterwards.
 - [FIX] HTTPS profile: the plain-HTTP redirect keeps the public HTTPS port (`PINPOINT_HTTPS_PORT`, default 443), so a gateway mapped to another port redirects to a port that answers.
 - [FIX] Accounts: an anonymous account is written to Postgres before its session exists, so a session never points at an account the database does not hold. A recovery code now works once, even across replicas.

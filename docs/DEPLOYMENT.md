@@ -40,10 +40,12 @@ cargo run --bin pinpoint-server
 docker compose up --build -d
 docker compose ps
 curl -fsS http://127.0.0.1:8000/health
+# then open http://127.0.0.1:8000/ in a browser: the web app
 ```
 
-- `gateway` (nginx) is the only client entrypoint. It publishes only on loopback: `127.0.0.1:8000` HTTP and `127.0.0.1:8443` HTTPS. For a public host, start the `caddy` profile (`docker compose --profile public up -d`) with `PINPOINT_DOMAIN` set to your hostname; Caddy obtains the certificate and is the only container on ports 80 and 443. It routes `/api/v1/auth`, `/api/v1/users`, `/api/v1/locations`, `/api/v1/messages`, `/map` and `/` to healthy replicas.
-- Services: `auth` (:8001), `users` (:8002), `locations` (:8003), `map` (:8004), `messages` (:8007, via the gateway), `diag` (:8005), `admin` (:8006), `db` (Postgres 16) and `db-backup`.
+- `gateway` (nginx) is the only client entrypoint. It publishes only on loopback: `127.0.0.1:8000` HTTP and `127.0.0.1:8443` HTTPS. For a public host, start the `caddy` profile (`docker compose --profile public up -d`) with `PINPOINT_DOMAIN` set to your hostname; Caddy obtains the certificate and is the only container on ports 80 and 443. It routes `/api/v1/auth`, `/api/v1/users`, `/api/v1/locations`, `/api/v1/messages`, `/map` and `/` (the web app, below) to healthy replicas; any other `/api/` path answers 404 at the gateway.
+- Services: `auth` (:8001), `users` (:8002), `locations` (:8003), `map` (:8004), `messages` (:8007, via the gateway), `diag` (:8005), `admin` (:8006), `web` (:8008), `db` (Postgres 16) and `db-backup`.
+- `web` is the browser app. The web client is embedded in `pinpoint-server`, so `web` runs that binary for its static files only: it gets no `DATABASE_URL`, no keys and no secrets, and holds nothing. The gateway sends it every path that is not an API or map route (`/`, `/app.js`, `/vendor/...`, `/sw.js`, `/privacy`), for `GET` and `HEAD` only. The app calls the real services through the same gateway origin, so the session cookie and CSRF token work. After `docker compose up --build -d`, `http://127.0.0.1:8000/` opens the app; before this service existed it showed a JSON banner. The `client` profile is still only the native desktop GUI.
 - Hosted servers use HTTPS: start the `public` profile with `PINPOINT_DOMAIN` set. The session cookie is `Secure` for every host except `localhost`, `127.0.0.1` and `::1`, so a browser that reaches a hosted name over plain HTTP does not keep the session.
 - Each app service runs two replicas by default; the gateway retries another healthy replica.
 - Only `gateway` (loopback) and, with the `public` profile, `caddy` publish a port. `diag` and `admin` are reached through the gateway at `/api/v1/diagnostics/` and `/api/v1/admin/`, and `db` has no host port unless `docker-compose.dev-db.yml` is added.

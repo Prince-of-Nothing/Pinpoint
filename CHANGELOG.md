@@ -22,6 +22,7 @@ The per-item flagged list for this release is in
 - [FEATURE] SOS: a friend who has an active share from you sees your unresolved alert on their live strip, with its own label and ring. The alert follows the same consent as your location and clears when you resolve it. There are no push notifications yet.
 - [FEATURE] Place: "Edit in OpenStreetMap" opens the OpenStreetMap editor at the selected place, so a person can fix its name, address or opening hours there. The existing OSM button still opens the map view.
 - [FEATURE] Place: "Check in here" on the place sheet records a check-in at that place with one tap. Check-ins are explicit, private to the account, and never tracked in the background.
+- [FEATURE] Places: a saved place can be started from Today with Leave now. It routes from your location and starts guidance once the route is ready; without a located start, the route opens and nothing starts. Saved places sit under their category headings when all categories show.
 
 ### Changed
 - [FEATURE] Web: the empty map shows a welcome card. It says nothing is shared until you turn it on, and points to People and the map choice.

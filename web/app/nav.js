@@ -156,7 +156,20 @@ export function initNavigation({ mapApi, setStatus, getUserId, checkIn }) {
     savedList.innerHTML = visible.length ? "" : '<li class="muted">No saved places.</li>';
     recentList.innerHTML = recents.length ? "" : '<li class="muted">No recent places.</li>';
 
-    for (const place of visible) {
+    // Under "All", places sit under a heading per category, so a long list stays scannable.
+    const grouped = [...visible].sort((a, b) =>
+      (a.category || "place").localeCompare(b.category || "place"),
+    );
+    let lastGroup = null;
+    for (const place of grouped) {
+      const group = place.category || "place";
+      if (savedFilter === "all" && group !== lastGroup) {
+        const heading = document.createElement("li");
+        heading.className = "group-label";
+        heading.textContent = group;
+        savedList.appendChild(heading);
+        lastGroup = group;
+      }
       savedList.appendChild(storageRow(place, "savedPlaces"));
     }
     for (const place of recents) {
@@ -188,7 +201,17 @@ export function initNavigation({ mapApi, setStatus, getUserId, checkIn }) {
     const badge = document.createElement("span");
     badge.className = "badge";
     badge.textContent = place.category || "place";
-    li.append(show, badge, remove);
+    if (kind === "savedPlaces") {
+      const go = document.createElement("button");
+      go.type = "button";
+      go.className = "go-now";
+      go.textContent = "Leave now";
+      go.setAttribute("aria-label", `Leave now for ${show.textContent}`);
+      go.addEventListener("click", () => leaveNowFor(place));
+      li.append(show, badge, go, remove);
+    } else {
+      li.append(show, badge, remove);
+    }
     return li;
   }
 
@@ -466,6 +489,15 @@ export function initNavigation({ mapApi, setStatus, getUserId, checkIn }) {
     $("route-close")?.focus({ preventScroll: true });
   }
 
+  // Leave now: route from the person's own location and start guidance once the
+  // route is ready. Without a located start, the route opens and nothing starts.
+  function leaveNowFor(place) {
+    const located = Boolean(mapApi.getSelf?.()) && (!route.origin || route.origin.auto);
+    route.startWhenReady = located; // planRoute reads and clears this flag
+    openRouteFor(place);
+    if (!located) setStatus("Turn on your location first, so guidance starts where you are.", true);
+  }
+
   function openRouteFor(place) {
     stopFollowing();
     // A start the user picked by hand stays; an automatic one follows them.
@@ -548,6 +580,8 @@ export function initNavigation({ mapApi, setStatus, getUserId, checkIn }) {
   }
 
   async function planRoute({ fit = true } = {}) {
+    const startWhenReady = Boolean(route.startWhenReady);
+    route.startWhenReady = false;
     if (!route.origin || !route.destination) return;
     if (isSamePlace(route.origin, route.destination)) {
       // Nothing to route: a 0 m route with a turn at the start only confuses.
@@ -615,6 +649,7 @@ export function initNavigation({ mapApi, setStatus, getUserId, checkIn }) {
     if (fit) mapApi.fitRoute(chosen);
     $("route-summary").textContent = `${formatDistance(chosen.distance_m)} · ${formatDuration(chosen.duration_s)} · ${route.mode}`;
     renderRouteProgress(chosen);
+    if (startWhenReady && route.origin?.label === "My location") startFollowing();
     const steps = $("route-steps");
     steps.innerHTML = "";
     for (const step of chosen.steps || []) {

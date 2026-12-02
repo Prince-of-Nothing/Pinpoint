@@ -615,6 +615,45 @@ pub fn android_background_location_running() -> bool {
     false
 }
 
+// Capability names for the UI. The UI asks for what it needs and does not name an
+// operating system; which platform answers is decided in this file. A new platform
+// (iOS, for one) adds its branch to the functions below or to the ones they call.
+
+/// Whether the device exposes an enrolled biometric prompt.
+pub fn biometric_supported() -> bool {
+    android_biometric_supported()
+}
+
+/// Start the system biometric prompt; poll it with [`poll_biometric`].
+pub fn start_biometric() -> BiometricStatus {
+    android_start_biometric()
+}
+
+/// The state of the biometric prompt started by [`start_biometric`].
+pub fn poll_biometric() -> BiometricStatus {
+    android_poll_biometric()
+}
+
+/// Text another app shared into Pinpoint, taken once.
+pub fn take_shared_text() -> Option<String> {
+    android_take_shared_text()
+}
+
+/// Start the foreground location service that reports on the given interval.
+pub fn start_background_location(interval_secs: u64) -> Result<(), String> {
+    android_start_background_location(interval_secs)
+}
+
+/// Stop the foreground location service.
+pub fn stop_background_location() -> Result<(), String> {
+    android_stop_background_location()
+}
+
+/// Whether the foreground location service is running.
+pub fn background_location_running() -> bool {
+    android_background_location_running()
+}
+
 /// Whether this platform can host the shared MapLibre page in an app WebView.
 /// Today that is Android only; desktop and iOS keep the egui/native map.
 pub fn map_webview_supported() -> bool {
@@ -785,6 +824,34 @@ mod tests {
     #[test]
     fn platform_current_never_panics() {
         let _ = Platform::current();
+    }
+
+    /// The UI uses the capability names; they must answer exactly as the platform
+    /// implementation does, whichever platform this is.
+    #[test]
+    fn capability_functions_answer_like_the_platform_implementation() {
+        use super::{
+            android_background_location_running, android_biometric_supported,
+            android_poll_biometric, android_start_background_location,
+            android_stop_background_location, android_take_shared_text,
+            background_location_running, biometric_supported, poll_biometric,
+            start_background_location, stop_background_location, take_shared_text,
+        };
+        assert_eq!(biometric_supported(), android_biometric_supported());
+        assert_eq!(poll_biometric(), android_poll_biometric());
+        assert_eq!(take_shared_text(), android_take_shared_text());
+        assert_eq!(
+            background_location_running(),
+            android_background_location_running()
+        );
+        assert_eq!(
+            start_background_location(60),
+            android_start_background_location(60)
+        );
+        assert_eq!(
+            stop_background_location(),
+            android_stop_background_location()
+        );
     }
 
     #[test]

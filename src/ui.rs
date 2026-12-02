@@ -2043,15 +2043,15 @@ impl PinpointAppUI {
         }
         if !self.biometric_auto_prompted {
             self.biometric_auto_prompted = true;
-            if !crate::platform::android_biometric_supported() {
+            if !crate::platform::biometric_supported() {
                 self.prefs.biometric_unlock = false;
                 self.save_prefs();
                 self.pin_error = Some("Biometrics are unavailable here; use your PIN.".to_string());
                 return;
             }
-            let _ = crate::platform::android_start_biometric();
+            let _ = crate::platform::start_biometric();
         }
-        match crate::platform::android_poll_biometric() {
+        match crate::platform::poll_biometric() {
             crate::platform::BiometricStatus::Success => {
                 self.locked = false;
                 self.pin_input.clear();
@@ -2137,13 +2137,12 @@ impl PinpointAppUI {
                         ui.label(RichText::new(error).size(12.0).color(theme::DANGER));
                     }
                     #[cfg(target_os = "android")]
-                    if self.prefs.biometric_unlock && crate::platform::android_biometric_supported()
-                    {
+                    if self.prefs.biometric_unlock && crate::platform::biometric_supported() {
                         ui.add_space(8.0);
                         if ui.button("Unlock with biometrics").clicked() {
                             self.pin_error = None;
                             self.biometric_auto_prompted = true;
-                            let _ = crate::platform::android_start_biometric();
+                            let _ = crate::platform::start_biometric();
                         }
                     }
                 });
@@ -2533,7 +2532,7 @@ impl eframe::App for PinpointAppUI {
             }
         }
         #[cfg(target_os = "android")]
-        if let Some(text) = crate::platform::android_take_shared_text() {
+        if let Some(text) = crate::platform::take_shared_text() {
             if let Some(link) = crate::mobile::MobileDeepLink::parse_shared(&text) {
                 tracing::info!(?link, "android: applied shared deep link");
                 self.apply_deep_link(link);

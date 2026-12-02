@@ -185,11 +185,11 @@ impl PinpointAppUI {
                     self.prefs.background_interval_secs = interval;
                     self.save_prefs();
                 }
-                let running = crate::platform::android_background_location_running();
+                let running = crate::platform::background_location_running();
                 if running {
                     ui.colored_label(theme::SUCCESS, format!("Running every {interval}s."));
                     if ui.button("Stop background sharing").clicked() {
-                        match crate::platform::android_stop_background_location() {
+                        match crate::platform::stop_background_location() {
                             Ok(()) => self
                                 .app
                                 .set_notice(Some("Background sharing stopped.".to_string())),
@@ -211,7 +211,7 @@ impl PinpointAppUI {
                                     .to_string(),
                             ));
                         } else {
-                            match crate::platform::android_start_background_location(interval) {
+                            match crate::platform::start_background_location(interval) {
                                 Ok(()) => {
                                     self.prefs.background_interval_secs = interval;
                                     self.save_prefs();
@@ -342,7 +342,7 @@ impl PinpointAppUI {
             #[cfg(target_os = "android")]
             if self.lock_enabled {
                 ui.add_space(6.0);
-                if crate::platform::android_biometric_supported() {
+                if crate::platform::biometric_supported() {
                     let mut enabled = self.prefs.biometric_unlock;
                     if ui
                         .checkbox(&mut enabled, "Unlock with biometrics")
@@ -353,7 +353,7 @@ impl PinpointAppUI {
                         self.pin_error = None;
                         self.biometric_auto_prompted = false;
                         if enabled {
-                            let _ = crate::platform::android_start_biometric();
+                            let _ = crate::platform::start_biometric();
                         }
                     }
                     ui.label(

@@ -17,6 +17,7 @@ The per-item flagged list for this release is in
 
 ### Fixed
 - [FIX] Route: choosing Walk or Bike on a server with no router for that mode now says so in words and suggests Car, instead of showing the server's profile error. The service worker cache is `pinpoint-offline-v14`, so installed web clients refresh their shell.
+- [FIX] People: the People tab shows how many friend requests wait for your answer, so an incoming request is visible without opening the list. An empty friend list now says how to start.
 
 ## [3.1.1] - 2026-12-02
 

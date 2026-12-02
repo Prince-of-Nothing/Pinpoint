@@ -23,7 +23,7 @@ assert.deepEqual(
   ["chats", "friends", "map", "today"],
   "the tab bar must offer Map, People, Today and Chats",
 );
-assert.match(page, /data-tab="friends">[\s\S]*?People\s*<\/button>/, "the friends tab is labelled People");
+assert.match(page, /data-tab="friends">[\s\S]*?<span id="friends-label">People<\/span>\s*<\/button>/, "the friends tab is labelled People");
 assert.match(app, /friends: \{ eyebrow: "People", title: "People" \}/);
 for (const id of ["publish-card", "shares-card"]) {
   const card = page.match(new RegExp(`<div class="card[^"]*"(?: id="${id}")?[^>]*data-sections="([^"]+)"[^>]*>`, "g")) || [];

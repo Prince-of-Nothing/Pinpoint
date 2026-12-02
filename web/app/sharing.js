@@ -124,6 +124,14 @@ export function friendRowModel(friendship, me, locations = [], now = Date.now())
   };
 }
 
+/**
+ * How many friend requests are waiting for me to answer. Only a pending
+ * request addressed to me counts: my outgoing requests and accepted friends do not.
+ */
+export function incomingRequestCount(friendships = [], me) {
+  return friendships.filter((f) => f.status === "pending" && f.receiver_id === me).length;
+}
+
 /** A location counts as live for 15 minutes after its last update. */
 export const LIVE_WINDOW_MS = 15 * 60_000;
 

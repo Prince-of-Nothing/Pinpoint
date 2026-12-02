@@ -11,6 +11,7 @@ import {
   avatarHue,
   friendName,
   friendRowModel,
+  incomingRequestCount,
   initials,
   initSharing,
   liveStripModel,
@@ -159,6 +160,7 @@ function resetToLogin() {
   state.friendshipCount = 0;
   const chatsLabel = $("chats-label");
   if (chatsLabel) chatsLabel.textContent = "Chats";
+  setPeopleLabel(0);
   messagePeer = null;
   messageThread = [];
   messageSafety = null;
@@ -672,14 +674,22 @@ function showFriendOnMap(loc) {
 
 const FRIEND_ORDER = { incoming: 0, friend: 1, outgoing: 2, rejected: 3 };
 
+/** The People tab shows how many requests are waiting for an answer. */
+function setPeopleLabel(incoming) {
+  const label = $("friends-label");
+  if (label) label.textContent = incoming > 0 ? `People (${incoming})` : "People";
+}
+
 function renderFriends(items) {
   // Only non-rejected rows can become an accepted friendship, and messages
   // need one; the poll below is pointless before that.
   state.friendshipCount = items.filter((f) => f.status !== "rejected").length;
+  setPeopleLabel(incomingRequestCount(items, state.user?.id));
   const ul = $("friends-list");
   ul.innerHTML = "";
   if (!items.length) {
-    ul.innerHTML = '<li class="muted">No friendships yet.</li>';
+    ul.innerHTML =
+      '<li class="muted">No friends yet. Add someone by their username above, and they can accept.</li>';
     return;
   }
   const me = state.user?.id;

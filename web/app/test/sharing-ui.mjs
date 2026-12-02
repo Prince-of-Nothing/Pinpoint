@@ -13,6 +13,7 @@ const {
   freshnessText,
   friendName,
   friendRowModel,
+  incomingRequestCount,
   compactAge,
   initials,
   initSharing,
@@ -510,6 +511,18 @@ await check("the Sharing with you strip lists live friends first and pulses only
   assert.match(appSource, /SOS from \$\{entry\.name\}\. Show on the map/, "the SOS friend has its own accessible label");
   assert.match(css, /\.live-person\.is-sos \.avatar \{ box-shadow: [^}]*var\(--danger\)/, "a friend's SOS uses the danger ring");
   assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.live-person\.pulse \.avatar \{ animation: none; \}/);
+
+  // Friend-request notifications: only a pending request addressed to me counts.
+  const requests = [
+    { id: 1, status: "pending", requester_id: 5, receiver_id: 9 },
+    { id: 2, status: "pending", requester_id: 9, receiver_id: 6 },
+    { id: 3, status: "accepted", requester_id: 7, receiver_id: 9 },
+    { id: 4, status: "pending", requester_id: 8, receiver_id: 9 },
+  ];
+  assert.equal(incomingRequestCount(requests, 9), 2, "two requests wait for me; outgoing and accepted do not count");
+  assert.equal(incomingRequestCount([], 9), 0, "an empty list has no requests");
+  assert.match(appSource, /setPeopleLabel\(incomingRequestCount\(items, state\.user\?\.id\)\);/, "the People tab shows the incoming count");
+  assert.match(pageSource, /<span id="friends-label">People<\/span>/, "the People tab label can carry the count");
 });
 
 console.log(`sharing UI checks passed: ${passed}`);

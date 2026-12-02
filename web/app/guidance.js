@@ -168,3 +168,15 @@ export function unavailableModeMessage(mode) {
   if (mode === "driving") return "Car routes are not available on this server right now.";
   return `${name} routes are not set up on this server. Choose Car, or ask the server owner to turn on ${name.toLowerCase()} routing.`;
 }
+
+/**
+ * The OpenStreetMap editor opened at a place, so a person can fix its name,
+ * address or opening hours in OpenStreetMap. Null when the place has no
+ * usable coordinates.
+ */
+export function osmEditUrl(latitude, longitude, zoom = 18) {
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  return `https://www.openstreetmap.org/edit#map=${zoom}/${lat.toFixed(7)}/${lon.toFixed(7)}`;
+}

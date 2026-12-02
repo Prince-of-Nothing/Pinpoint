@@ -142,4 +142,11 @@ assert.match(g.unavailableModeMessage("bike"), /^Cycling routes are not set up o
 assert.match(g.unavailableModeMessage("driving"), /^Car routes are not available/);
 assert.doesNotMatch(g.unavailableModeMessage("bike"), /profile|OSRM|PINPOINT_/);
 
-console.log("PASS  guidance: projection, steps, off-route, arrival, same-place and mode-unavailable checks");
+// "Edit in OpenStreetMap" opens the editor at the place (zoom 18, 7 decimals), and
+// a place without usable coordinates gets no link.
+assert.equal(g.osmEditUrl(47.0105, 28.8638), "https://www.openstreetmap.org/edit#map=18/47.0105000/28.8638000");
+assert.equal(g.osmEditUrl("47.5", "28.25", 16), "https://www.openstreetmap.org/edit#map=16/47.5000000/28.2500000");
+assert.equal(g.osmEditUrl(Number.NaN, 28.8), null);
+assert.equal(g.osmEditUrl(47.0, undefined), null);
+
+console.log("PASS  guidance: projection, steps, off-route, arrival, same-place, mode-unavailable and OSM edit checks");

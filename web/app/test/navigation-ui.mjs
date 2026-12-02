@@ -24,6 +24,11 @@ assert.deepEqual(
   "the tab bar must offer Map, People, Today and Chats",
 );
 assert.match(page, /data-tab="friends">[\s\S]*?<span id="friends-label">People<\/span>\s*<\/button>/, "the friends tab is labelled People");
+assert.match(page, /<button type="button" id="place-edit-osm" class="secondary">Edit in OpenStreetMap<\/button>/, "a place offers Edit in OpenStreetMap");
+{
+  const navSource = await readFile(path.resolve("web/app/nav.js"), "utf8");
+  assert.match(navSource, /\$\("place-edit-osm"\)\.addEventListener\("click", \(\) => \{\s*const url = selected \? osmEditUrl\(/, "the edit link opens the OSM editor for the selected place");
+}
 assert.match(app, /friends: \{ eyebrow: "People", title: "People" \}/);
 for (const id of ["publish-card", "shares-card"]) {
   const card = page.match(new RegExp(`<div class="card[^"]*"(?: id="${id}")?[^>]*data-sections="([^"]+)"[^>]*>`, "g")) || [];

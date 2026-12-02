@@ -10,7 +10,7 @@ import {
   searchPlaces,
   serverSearchProvider,
 } from "./services.js";
-import { guide, isSamePlace, unavailableModeMessage } from "./guidance.js";
+import { guide, isSamePlace, osmEditUrl, unavailableModeMessage } from "./guidance.js";
 
 const $ = (id) => document.getElementById(id);
 const MIN_QUERY = 3;
@@ -1238,6 +1238,10 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
     if (!selected) return;
     const url = `https://www.openstreetmap.org/?mlat=${selected.latitude}&mlon=${selected.longitude}#map=16/${selected.latitude}/${selected.longitude}`;
     window.open(url, "_blank", "noopener");
+  });
+  $("place-edit-osm").addEventListener("click", () => {
+    const url = selected ? osmEditUrl(selected.latitude, selected.longitude) : null;
+    if (url) window.open(url, "_blank", "noopener");
   });
   $("place-google").addEventListener("click", () => {
     if (selected) openExternal(googlePlaceUrl(selected));

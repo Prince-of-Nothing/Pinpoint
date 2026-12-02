@@ -15,7 +15,7 @@ import {
   initials,
   initSharing,
   liveStripModel,
-  locationSentence,
+  precisionLabel,
   shareRowModel,
   shareSentence,
 } from "./sharing.js";
@@ -866,12 +866,30 @@ function renderLiveStrip(items) {
   }
 }
 
+// Live now: how long each friend's share lasts, next to its precision.
+function timeLeftText(expiresAt, now = Date.now()) {
+  if (!expiresAt) return "until they turn it off";
+  const ms = new Date(expiresAt).getTime() - now;
+  if (!(ms > 0)) return "ending now";
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) return `${minutes} min left`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h left`;
+  return `${Math.round(hours / 24)} days left`;
+}
+
+function liveNowSentence(loc) {
+  return `${precisionLabel(loc.precision_level)} location · ${timeLeftText(loc.expires_at)}`;
+}
+
 function renderLocations(items) {
   renderLiveStrip(items);
   const ul = $("locations-list");
   ul.innerHTML = "";
+  const count = $("live-now-count");
+  if (count) count.textContent = `${items.length} sharing`;
   if (!items.length) {
-    ul.innerHTML = '<li class="muted">No friend locations visible.</li>';
+    ul.innerHTML = '<li class="muted">Nobody is sharing with you right now.</li>';
     return;
   }
   for (const loc of items) {
@@ -879,7 +897,7 @@ function renderLocations(items) {
     const row = personRow(
       "",
       personAvatar(name, avatarHue(loc.user_id)),
-      personText(name, locationSentence(loc)),
+      personText(name, liveNowSentence(loc)),
       [rowButton("Show on map", () => showFriendOnMap(loc))],
     );
     // Coordinates stay one hover away instead of being the headline.

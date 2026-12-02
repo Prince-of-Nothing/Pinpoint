@@ -160,6 +160,10 @@ async fn friend_locations_require_an_active_share() {
     assert_eq!(items[0]["precision_level"], "approximate");
     assert_eq!(items[0]["latitude"].as_f64().unwrap(), 47.01);
     assert_eq!(items[0]["longitude"].as_f64().unwrap(), 28.86);
+    assert!(
+        items[0].get("expires_at").is_some(),
+        "friend locations say when the share ends"
+    );
 
     // Revoking the share hides it immediately.
     let resp = app

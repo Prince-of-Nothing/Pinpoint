@@ -899,7 +899,8 @@ body:has(#app-panel:not(.hidden)) #session-bar {
 
 /* Order inside the panel: the share action leads People, and the offline
    download (an option, not a task) moves to the end on every width. */
-.drawer .drawer-head { order: -2; }
+.drawer .drawer-head { order: -3; }
+.drawer .live-now-card { order: -2; }
 .drawer .publish-card { order: -1; }
 .drawer > .offline-map-banner { order: 90; }
 /* One install prompt at a time: while the first-run map card offers the

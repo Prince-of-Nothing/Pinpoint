@@ -839,6 +839,7 @@ pub async fn list_friend_locations(
                 "accuracy": l.accuracy,
                 "updated_at": l.updated_at,
                 "precision_level": share.precision_level,
+                "expires_at": share.expires_at,
                 "emergency": emergency,
             }))
         })

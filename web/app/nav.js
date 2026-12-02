@@ -10,7 +10,7 @@ import {
   searchPlaces,
   serverSearchProvider,
 } from "./services.js";
-import { guide, isSamePlace } from "./guidance.js";
+import { guide, isSamePlace, unavailableModeMessage } from "./guidance.js";
 
 const $ = (id) => document.getElementById(id);
 const MIN_QUERY = 3;
@@ -587,7 +587,10 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
         credentials: "include",
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body?.error?.message || "Routing failed.");
+      if (!res.ok) {
+        if (body?.error?.code === "MODE_UNAVAILABLE") throw new Error(unavailableModeMessage(route.mode));
+        throw new Error(body?.error?.message || "Routing failed.");
+      }
       route.routes = Array.isArray(body.routes) ? body.routes : [];
       if (!route.routes.length) throw new Error("No route found between these points.");
       route.plannedFrom = { lat: fromLat, lon: fromLon };

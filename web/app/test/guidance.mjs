@@ -135,4 +135,11 @@ assert.equal(g.isSamePlace({ lat: 47.0, lon: 28.8 }, { lat: 47.0001, lon: 28.8 }
 assert.equal(g.isSamePlace({ lat: 47.0, lon: 28.8 }, { lat: 47.001, lon: 28.8 }), false);
 assert.equal(g.isSamePlace(null, { lat: 47.0, lon: 28.8 }), false);
 
-console.log("PASS  guidance: projection, steps, off-route, arrival and same-place checks");
+// A travel mode the server has no router for says what to do instead, in
+// words a rider or walker understands (not the server's profile wording).
+assert.match(g.unavailableModeMessage("foot"), /^Walking routes are not set up on this server\. Choose Car/);
+assert.match(g.unavailableModeMessage("bike"), /^Cycling routes are not set up on this server/);
+assert.match(g.unavailableModeMessage("driving"), /^Car routes are not available/);
+assert.doesNotMatch(g.unavailableModeMessage("bike"), /profile|OSRM|PINPOINT_/);
+
+console.log("PASS  guidance: projection, steps, off-route, arrival, same-place and mode-unavailable checks");

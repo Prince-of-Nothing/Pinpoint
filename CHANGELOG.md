@@ -12,6 +12,9 @@ The per-item flagged list for this release is in
 
 ## [Unreleased]
 
+### Fixed
+- [FIX] Route: choosing Walk or Bike on a server with no router for that mode now says so in words and suggests Car, instead of showing the server's profile error. The service worker cache is `pinpoint-offline-v14`, so installed web clients refresh their shell.
+
 ## [3.1.1] - 2026-12-02
 
 ### Fixed

@@ -154,3 +154,17 @@ export function guide({ route, fix, destination, origin = null, previous = {} })
     stepChanged: previous.stepIndex !== undefined && previous.stepIndex !== stepIndex,
   };
 }
+
+const TRAVEL_MODE_NAMES = { driving: "Car", foot: "Walking", bike: "Cycling" };
+
+/**
+ * What the user sees when the server has no router for a travel mode. The
+ * server answers MODE_UNAVAILABLE for a profile it was not set up with: walking
+ * and cycling need their own routing instance, and the default one serves car.
+ */
+export function unavailableModeMessage(mode) {
+  const name = TRAVEL_MODE_NAMES[mode];
+  if (!name) return "Routing is not available on this server.";
+  if (mode === "driving") return "Car routes are not available on this server right now.";
+  return `${name} routes are not set up on this server. Choose Car, or ask the server owner to turn on ${name.toLowerCase()} routing.`;
+}

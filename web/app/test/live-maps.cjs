@@ -156,8 +156,13 @@ async function centreGap(page, selector) {
   assert.ok(beforeDrag.coveredByDot, `nothing covers the followed dot at (${beforeDrag.cx.toFixed(0)}, ${beforeDrag.cy.toFixed(0)}), topmost was ${beforeDrag.topmost} (A2)`);
 
   // Drag the map away: camera follow stops, the dot stays live.
-  // Start on open map, away from the dot and the controls.
-  const dragFrom = { x: 120, y: 500 };
+  // Start on open map, away from the dot and the controls. On desktop the
+  // panel is a left column, so take the point from the map's own bounds.
+  const mapBox = await page.evaluate(() => {
+    const m = document.querySelector("#map").getBoundingClientRect();
+    return { x: m.x, y: m.y, width: m.width, height: m.height };
+  });
+  const dragFrom = { x: Math.round(mapBox.x + mapBox.width * 0.18), y: Math.round(mapBox.y + mapBox.height * 0.62) };
   const under = await page.evaluate(({ x, y }) => {
     const el = document.elementFromPoint(x, y);
     return el ? `${el.tagName.toLowerCase()}.${el.className}` : null;

@@ -8,9 +8,14 @@ Friendship does not grant access to anyone's location: each person explicitly
 chooses who can see them, at what precision, and for how long. Every share can
 be revoked, and recipients can see whether a location is fresh or stale.
 
-**Current release: [3.1.1](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/RELEASE_NOTES.md)** - thesis demo, not
-production-hardened. See the functional-state matrix and per-item
+**Current release: [3.1.1](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/RELEASE_NOTES.md)** - in active development and
+not yet production-hardened. See the functional-state matrix and per-item
 `[FEATURE]` / `[FIX]` flags in the release notes.
+
+**Privacy, plainly:** messages are end to end encrypted. Location sharing is
+not: the server stores each user's latest location so it can enforce shares
+and precision, and the operator can read it. Your shares are still limited by
+direction, precision and expiry. See [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ---
 

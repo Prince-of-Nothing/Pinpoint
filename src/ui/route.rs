@@ -225,6 +225,12 @@ impl RoutePlan {
     }
 
     pub fn share_text(&self) -> String {
+        self.share_text_at(chrono::Local::now().fixed_offset())
+    }
+
+    /// The share text, with the arrival time worked out from `now`. Taking the
+    /// clock as a value keeps the time testable.
+    pub fn share_text_at(&self, now: chrono::DateTime<chrono::FixedOffset>) -> String {
         let Some(route) = self.selected_route() else {
             return "Pinpoint route".to_string();
         };
@@ -250,6 +256,10 @@ impl RoutePlan {
                 &route.summary
             }
         );
+        let eta = eta_line(now, route.duration_s);
+        if !eta.is_empty() {
+            let _ = writeln!(out, "{eta}");
+        }
         for step in &route.steps {
             let distance = step
                 .distance_m
@@ -288,6 +298,20 @@ pub fn format_duration(seconds: f64) -> String {
     } else {
         format!("{} h {} min", minutes / 60, minutes % 60)
     }
+}
+
+/// `ETA 14:12 (in 12 min)`: the local arrival time if the trip starts at `now`.
+/// Empty when the duration is not a usable number, so no ETA is shared.
+pub fn eta_line(now: chrono::DateTime<chrono::FixedOffset>, duration_s: f64) -> String {
+    if !duration_s.is_finite() || duration_s < 0.0 {
+        return String::new();
+    }
+    let arrival = now + chrono::Duration::seconds(duration_s.round() as i64);
+    format!(
+        "ETA {} (in {})",
+        arrival.format("%H:%M"),
+        format_duration(duration_s)
+    )
 }
 
 /// Google Maps directions URL for the current plan.
@@ -1002,6 +1026,28 @@ mod tests {
             summary: "Main".into(),
             legs: vec![],
         }
+    }
+
+    #[test]
+    fn eta_names_the_local_arrival_time_and_the_wait() {
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-02T14:00:00+02:00").unwrap();
+        assert_eq!(eta_line(now, 735.0), "ETA 14:12 (in 12 min)");
+        assert_eq!(eta_line(now, 5_400.0), "ETA 15:30 (in 1 h 30 min)");
+        assert_eq!(eta_line(now, 0.0), "ETA 14:00 (in 0 min)");
+        assert_eq!(eta_line(now, f64::NAN), "", "no duration, no ETA");
+        assert_eq!(eta_line(now, -5.0), "", "a negative duration is not shared");
+    }
+
+    #[test]
+    fn share_text_carries_the_eta_for_the_selected_route() {
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-02T14:00:00+02:00").unwrap();
+        let plan = RoutePlan {
+            routes: vec![route(9_000.0)],
+            ..RoutePlan::default()
+        };
+        let text = plan.share_text_at(now);
+        assert!(text.contains("ETA 14:10 (in 10 min)"), "{text}");
+        assert!(text.contains("Pinpoint route"), "{text}");
     }
 
     #[test]

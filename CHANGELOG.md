@@ -13,6 +13,10 @@ The per-item flagged list for this release is in
 ## [Unreleased]
 
 ### Added
+- [FEATURE] Friends: give a friend a nickname that only you see, on this device. Their avatar shows initials on a colour that stays the same for them. Nicknames are never sent to the server or to the friend.
+- [FEATURE] Places: arrival and leave alerts for saved places, checked on this device about every 30 seconds while the app is open. It is off by default; turn it on under Saved places in Profile. A place counts as left only once you are clearly past its edge, so GPS jitter does not cause repeated alerts.
+- [FEATURE] Route: the shared route text carries the arrival time, for example "ETA 14:12 (in 12 min)".
+- [FEATURE] Tracks: the Trips screen shows your totals: number of tracks, distance, time, climb where known, and your longest track.
 - [FEATURE] Route: voice guidance on the web route page. Turn on the Voice button and each turn is spoken at 400 m, at 100 m and when it is due, with off-route and arrival announced once. It is off by default and remembered in this browser. It uses the browser's speech synthesis, so it needs a device with a voice. Native Android and iOS speech are not built yet.
 - [FEATURE] Route: the offline route page has stop controls. Add up to six stops between A and B, typed as coordinates, remove any of them, and the route goes through them in order. A re-route from your position keeps the stops.
 - [FEATURE] Route: the on-device router behind `/map/route` takes up to six `via` stops and routes through them in order, so an offline route can pass stops. The offline route screen does not offer stops yet; online routing already does.

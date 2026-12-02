@@ -224,6 +224,54 @@ pub fn format_duration_ms(ms: i64) -> String {
     }
 }
 
+/// Totals over a set of saved tracks, for the "your trips" line.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct TrackTotals {
+    pub tracks: usize,
+    pub distance_m: f64,
+    pub duration_ms: i64,
+    /// Sum of climbs, or `None` when no track has altitude.
+    pub climb_m: Option<f64>,
+    /// The longest track by distance: a personal best to show.
+    pub longest_m: f64,
+}
+
+/// Adds up the stats of saved tracks. The climb total only exists when at least
+/// one track reported altitude, so an unknown climb is never shown as zero.
+pub fn totals(stats: &[TrackStats]) -> TrackTotals {
+    let mut totals = TrackTotals::default();
+    for stat in stats {
+        totals.tracks += 1;
+        totals.distance_m += stat.distance_m;
+        totals.duration_ms += stat.duration_ms;
+        totals.longest_m = totals.longest_m.max(stat.distance_m);
+        if let Some(gain) = stat.elevation_gain_m {
+            totals.climb_m = Some(totals.climb_m.unwrap_or(0.0) + gain);
+        }
+    }
+    totals
+}
+
+/// `3 tracks · 14.20 km · 2 h 10 min · climb 320 m · longest 9.10 km`. The climb
+/// part is left out when no track had altitude.
+pub fn format_totals(totals: &TrackTotals) -> String {
+    let noun = if totals.tracks == 1 {
+        "track"
+    } else {
+        "tracks"
+    };
+    let mut parts = vec![
+        format!("{} {noun}", totals.tracks),
+        format_distance(totals.distance_m),
+        format_duration_ms(totals.duration_ms),
+    ];
+    if let Some(climb) = totals.climb_m {
+        parts.push(format!("climb {climb:.0} m"));
+    }
+    parts.push(format!("longest {}", format_distance(totals.longest_m)));
+    parts.join(" · ")
+}
+
 /// Trims a user or file supplied name, drops control characters and caps the
 /// length. `None` when nothing usable is left.
 pub fn clean_name(raw: &str) -> Option<String> {
@@ -850,5 +898,58 @@ mod tests {
         };
         assert_eq!(store.save(track), Err(StoreError::Corrupt));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{not json");
+    }
+}
+
+#[cfg(test)]
+mod totals_tests {
+    use super::*;
+
+    fn stat(distance_m: f64, duration_ms: i64, climb: Option<f64>) -> TrackStats {
+        TrackStats {
+            distance_m,
+            duration_ms,
+            elevation_gain_m: climb,
+            ..TrackStats::default()
+        }
+    }
+
+    #[test]
+    fn no_tracks_total_to_nothing() {
+        let totals = totals(&[]);
+        assert_eq!(totals, TrackTotals::default());
+        assert_eq!(format_totals(&totals), "0 tracks · 0 m · 0 s · longest 0 m");
+    }
+
+    #[test]
+    fn totals_add_distance_time_and_climb_and_find_the_longest() {
+        let totals = totals(&[
+            stat(5_000.0, 1_800_000, Some(120.0)),
+            stat(12_000.0, 3_600_000, Some(300.0)),
+            stat(900.0, 300_000, None),
+        ]);
+        assert_eq!(totals.tracks, 3);
+        assert!((totals.distance_m - 17_900.0).abs() < 1e-9);
+        assert_eq!(totals.duration_ms, 5_700_000);
+        assert_eq!(totals.climb_m, Some(420.0));
+        assert_eq!(totals.longest_m, 12_000.0);
+    }
+
+    #[test]
+    fn an_unknown_climb_is_not_shown_as_zero() {
+        let totals = totals(&[stat(2_000.0, 600_000, None)]);
+        assert_eq!(totals.climb_m, None);
+        let text = format_totals(&totals);
+        assert!(!text.contains("climb"), "{text}");
+        assert_eq!(text, "1 track · 2.00 km · 10 min 00 s · longest 2.00 km");
+    }
+
+    #[test]
+    fn the_line_names_the_climb_when_known() {
+        let text = format_totals(&totals(&[stat(12_000.0, 3_600_000, Some(300.0))]));
+        assert_eq!(
+            text,
+            "1 track · 12.00 km · 1 h 00 min · climb 300 m · longest 12.00 km"
+        );
     }
 }

@@ -241,6 +241,12 @@ impl PinpointAppUI {
                     theme::caption(ui, "No saved tracks yet. Record one above, then save it.");
                 }
                 Some(Ok(all)) => {
+                    let stats: Vec<TrackStats> = all.iter().map(|saved| saved.stats).collect();
+                    let totals = tracks::totals(&stats);
+                    theme::caption(
+                        ui,
+                        format!("Your trips: {}", tracks::format_totals(&totals)),
+                    );
                     let mut ordered: Vec<&SavedTrack> = all.iter().collect();
                     ordered.sort_by_key(|saved| std::cmp::Reverse(saved.started_ms));
                     for saved in &ordered {

@@ -261,12 +261,32 @@ export function shareSentence(share, now = Date.now()) {
   return label ? `${label}: ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text;
 }
 
+/** A share's precision as a phrase: "Exact location", "Approximate location" or "City only". */
+function precisionPhrase(level) {
+  return { exact: "Exact location", approximate: "Approximate location", city_only: "City only" }[level] || "Location";
+}
+
 /** A friend's visible location as a sentence, e.g. "Exact location, updated 5m ago". */
 export function locationSentence(location, now = Date.now()) {
-  const level = { exact: "Exact location", approximate: "Approximate location", city_only: "City only" }[
-    location?.precision_level
-  ];
-  return `${level || "Location"}, updated ${freshnessText(location?.updated_at, now)}`;
+  return `${precisionPhrase(location?.precision_level)}, updated ${freshnessText(location?.updated_at, now)}`;
+}
+
+/** How long a friend's share still has to run: "45 min left", "3 h left" or "2 days left". */
+export function timeLeftText(expiresAt, now = Date.now()) {
+  if (!expiresAt) return "until they turn it off";
+  const current = now instanceof Date ? now.getTime() : Number(now);
+  const ms = new Date(expiresAt).getTime() - current;
+  if (!(ms > 0)) return "ending now";
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) return `${minutes} min left`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h left`;
+  return `${Math.round(hours / 24)} days left`;
+}
+
+/** A sharing friend's row text in Live now, e.g. "Approximate location · 45 min left". */
+export function liveNowSentence(location, now = Date.now()) {
+  return `${precisionPhrase(location?.precision_level)} · ${timeLeftText(location?.expires_at, now)}`;
 }
 
 export function initSharing({ api, setStatus, getUser, onChanged }) {

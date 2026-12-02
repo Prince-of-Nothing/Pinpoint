@@ -14,8 +14,8 @@ import {
   incomingRequestCount,
   initials,
   initSharing,
+  liveNowSentence,
   liveStripModel,
-  precisionLabel,
   shareRowModel,
   shareSentence,
 } from "./sharing.js";
@@ -864,22 +864,6 @@ function renderLiveStrip(items) {
     item.appendChild(button);
     list.appendChild(item);
   }
-}
-
-// Live now: how long each friend's share lasts, next to its precision.
-function timeLeftText(expiresAt, now = Date.now()) {
-  if (!expiresAt) return "until they turn it off";
-  const ms = new Date(expiresAt).getTime() - now;
-  if (!(ms > 0)) return "ending now";
-  const minutes = Math.round(ms / 60_000);
-  if (minutes < 60) return `${minutes} min left`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours} h left`;
-  return `${Math.round(hours / 24)} days left`;
-}
-
-function liveNowSentence(loc) {
-  return `${precisionLabel(loc.precision_level)} location · ${timeLeftText(loc.expires_at)}`;
 }
 
 function renderLocations(items) {

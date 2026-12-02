@@ -19,9 +19,11 @@ const {
   initSharing,
   isLive,
   liveStripModel,
+  liveNowSentence,
   locationSentence,
   shareSentence,
   precisionLabel,
+  timeLeftText,
   shareRequestBody,
   shareRowModel,
   shareStatus,
@@ -126,6 +128,37 @@ await check("freshnessText labels the age of a friend's location", () => {
   assert.equal(freshnessText("not a date", now), "unknown");
   // A clock-skewed future timestamp is not reported as negative age.
   assert.equal(freshnessText(ago(-60_000), now), "just now");
+});
+
+await check("timeLeftText says how long a friend's share still runs", () => {
+  const ahead = (ms) => new Date(now.getTime() + ms).toISOString();
+  assert.equal(timeLeftText(null, now), "until they turn it off");
+  assert.equal(timeLeftText(ahead(30 * 60_000), now), "30 min left");
+  assert.equal(timeLeftText(ahead(59.7 * 60_000), now), "1 h left", "just under an hour rounds up to an hour");
+  assert.equal(timeLeftText(ahead(3 * 3_600_000), now), "3 h left");
+  assert.equal(timeLeftText(ahead(47 * 3_600_000), now), "47 h left");
+  assert.equal(timeLeftText(ahead(72 * 3_600_000), now), "3 days left");
+  assert.equal(timeLeftText(ahead(-60_000), now), "ending now", "a share past its end is not shown as time left");
+  assert.equal(timeLeftText(ahead(30 * 60_000), now.getTime()), "30 min left", "now may be a number or a Date");
+});
+
+await check("liveNowSentence joins a share's precision and the time left", () => {
+  const ahead = (ms) => new Date(now.getTime() + ms).toISOString();
+  assert.equal(
+    liveNowSentence({ precision_level: "approximate", expires_at: ahead(45 * 60_000) }, now),
+    "Approximate location · 45 min left",
+  );
+  assert.equal(
+    liveNowSentence({ precision_level: "exact", expires_at: null }, now),
+    "Exact location · until they turn it off",
+  );
+  assert.equal(
+    liveNowSentence({ precision_level: "city_only", expires_at: ahead(3 * 3_600_000) }, now),
+    "City only · 3 h left",
+    "the city level reads as City only, not City only location",
+  );
+  assert.match(appSource, /personText\(name, liveNowSentence\(loc\)\)/, "Live now rows use the shared sentence helper");
+  assert.doesNotMatch(appSource, /function timeLeftText|function liveNowSentence/, "app.js no longer defines the formatting helpers");
 });
 
 await check("keep preserves the stored expiry and mutual direction", () => {

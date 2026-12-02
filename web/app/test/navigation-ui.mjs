@@ -35,9 +35,9 @@ for (const id of ["publish-card", "shares-card"]) {
   assert.ok(card.some((tag) => tag.includes(id) && /data-sections="sharing friends"/.test(tag)), `${id} must show on People`);
 }
 assert.match(app, /setScreen\("account"\);\s*setDrawer\(true, false\);\s*\$\("account-card"\)/, "a forced password change opens the Account screen");
-// People: people first, then what you share. DOM order, not CSS order, so Tab
-// follows what is on screen.
-const peopleOrder = ['id="friends-card"', "<h2>Friend locations</h2>", 'class="card publish-card"', 'id="shares-card"'].map((m) =>
+// People: what is live now, what you share, then people, then the rest. DOM order
+// is the on-screen order, so Tab follows what the person sees.
+const peopleOrder = ['id="live-now-card"', 'class="card publish-card"', 'id="friends-card"', 'id="shares-card"'].map((m) =>
   page.indexOf(m),
 );
 assert.ok(peopleOrder.every((i) => i > 0), "missing a People card");
@@ -153,13 +153,13 @@ assert.match(
   /bottom: calc\(4\.6rem \+ var\(--safe-bottom\)\);/,
   "the narrow drawer must stay bottom-anchored",
 );
-assert.match(wideDrawer, /left: auto;/, "the wide drawer must leave the left edge");
-assert.match(wideDrawer, /right: 0;/, "the wide drawer must pin to the right edge");
+assert.match(wideDrawer, /left: 0;/, "the wide drawer must pin to the left edge");
+assert.match(wideDrawer, /right: auto;/, "the wide drawer must leave the right edge");
 assert.match(wideDrawer, /width: 380px;/, "the wide drawer must be a 380 px column");
 assert.match(
   wideDrawer,
-  /border-left: 1px solid var\(--border\);/,
-  "the wide drawer must draw a column divider",
+  /border-right: 1px solid var\(--border\);/,
+  "the wide drawer must draw a column divider on its inner edge",
 );
 assert.doesNotMatch(
   wideDrawer,
@@ -171,15 +171,15 @@ assert.doesNotMatch(
 const wideCss = css.slice(wideCssStart);
 assert.match(
   wideCss,
-  /body:has\(\.drawer\.open\) \.map-empty-state \{ right: 380px; \}/,
-  "the empty-map card must stay clear of the open column",
+  /body:has\(\.drawer\.open\) \.map-empty-state \{ left: 380px; \}/,
+  "the empty-map card must stay clear of the open column on its left",
 );
 for (const overlay of ["\\.nav-banner", "#status"]) {
   const rule =
     wideCss.match(new RegExp(`body:has\\(\\.drawer\\.open\\) ${overlay} \\{[^}]*\\}`, "s"))?.[0] ?? "";
   assert.match(
     rule,
-    /left: calc\(\(100% - 380px\) \/ 2\);/,
+    /left: calc\(380px \+ \(100% - 380px\) \/ 2\);/,
     `${overlay} must centre on the visible map while the column is open`,
   );
   assert.match(rule, /380px - 2rem/, `${overlay} must not reach under the column`);

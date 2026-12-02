@@ -899,12 +899,7 @@ body:has(#app-panel:not(.hidden)) #session-bar {
 .drawer .card:last-of-type { border-bottom: 0; }
 .drawer.closed { display: none; }
 
-/* Order inside the panel: the share action leads People, and the offline
-   download (an option, not a task) moves to the end on every width. */
-.drawer .drawer-head { order: -3; }
-.drawer .live-now-card { order: -2; }
-.drawer .publish-card { order: -1; }
-.drawer > .offline-map-banner { order: 90; }
+/* The panel's order is set in the markup, so Tab follows what is on screen. */
 /* One install prompt at a time: while the first-run map card offers the
    Moldova pack, the panel's banner waits. After "Not now" it shows here. */
 body:has(#map-empty-state:not(.hidden)) #offline-map-banner { display: none; }

@@ -416,15 +416,6 @@
             </div>
             <button type="button" id="drawer-close" class="icon-btn" aria-label="Close panel">×</button>
           </div>
-          <div id="offline-map-banner" class="offline-map-banner hidden" role="status">
-            <div class="offline-map-copy">
-              <strong>Offline map</strong>
-              <span id="offline-map-status">Download the Moldova map to browse without a connection.</span>
-            </div>
-            <button id="offline-map-download" type="button" class="secondary">
-              Download map (220 MB)
-            </button>
-          </div>
           <div class="card" id="today-card" data-sections="today">
             <div class="card-head">
               <h2>Today</h2>
@@ -456,16 +447,6 @@
             <ul id="conversations-list" class="list"></ul>
           </div>
 
-          <div class="card" id="friends-card" data-sections="friends">
-            <h2>Friends</h2>
-            <ul id="friends-list" class="list"></ul>
-            <form id="friend-form">
-              <label>Friend username <input id="friend-username" type="text" placeholder="calm-otter-42" autocomplete="off" maxlength="64" required /></label>
-              <p class="muted">Exact username only — names and emails are not searchable.</p>
-              <button type="submit">Send request</button>
-            </form>
-          </div>
-
           <div class="card live-now-card" id="live-now-card" data-sections="friends">
             <div class="card-head">
               <h2>Live now</h2>
@@ -487,6 +468,16 @@
               <label>Latitude <input id="publish-lat" type="number" step="any" min="-90" max="90" required /></label>
               <label>Longitude <input id="publish-lon" type="number" step="any" min="-180" max="180" required /></label>
               <button type="submit" class="secondary">Publish these coordinates</button>
+            </form>
+          </div>
+
+          <div class="card" id="friends-card" data-sections="friends">
+            <h2>Friends</h2>
+            <ul id="friends-list" class="list"></ul>
+            <form id="friend-form">
+              <label>Friend username <input id="friend-username" type="text" placeholder="calm-otter-42" autocomplete="off" maxlength="64" required /></label>
+              <p class="muted">Exact username only — names and emails are not searchable.</p>
+              <button type="submit">Send request</button>
             </form>
           </div>
 
@@ -752,6 +743,15 @@
               <input id="map-icon-size" type="range" min="18" max="40" step="1" value="26" />
             </label>
             <button type="button" id="map-appearance-reset" class="secondary">Reset</button>
+          </div>
+          <div id="offline-map-banner" class="offline-map-banner hidden" role="status">
+            <div class="offline-map-copy">
+              <strong>Offline map</strong>
+              <span id="offline-map-status">Download the Moldova map to browse without a connection.</span>
+            </div>
+            <button id="offline-map-download" type="button" class="secondary">
+              Download map (220 MB)
+            </button>
           </div>
         </aside>
 

@@ -34,6 +34,7 @@ The per-item flagged list for this release is in
 - [FEATURE] Web: on screens 981 px and wider the People, Today and Chats panel is a left column and the map follows it. Share my current location leads People on every width, the offline download moves to the end of the panel, and the sign-in form comes before the brand panel on wide screens.
 
 ### Fixed
+- [FIX] People: the panel's order is set in the markup, so Tab follows what is on screen: Live now, Share my location, Friends, then the rest. The offline download sits at the end of the panel.
 - [FIX] Web: the SOS button keeps a readable label in dark theme.
 - [FIX] Web: keyboard focus on the map starts at the search field and the panel controls, before the map controls and attribution links.
 - [FIX] Route: choosing Walk or Bike on a server with no router for that mode now says so in words and suggests Car, instead of showing the server's profile error. The service worker cache is `pinpoint-offline-v14`, so installed web clients refresh their shell.

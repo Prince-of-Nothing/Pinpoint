@@ -24,6 +24,7 @@ The per-item flagged list for this release is in
 - [FEATURE] Place: "Check in here" on the place sheet records a check-in at that place with one tap. Check-ins are explicit, private to the account, and never tracked in the background.
 
 ### Changed
+- [FEATURE] Web: the empty map shows a welcome card. It says nothing is shared until you turn it on, and points to People and the map choice.
 - [FEATURE] People: Live now is the first card in People. It lists the friends who share with you, with the precision of each share and how long it lasts. Friend locations now include the time a share ends, and it is null when the share has no end.
 - [FEATURE] Web: the Chats tab shows unread messages as a count pill on its icon, and its name tells screen readers how many are unread.
 - [FEATURE] Web: while the first-run map card offers the Moldova pack, the panel's offline banner waits, so there is one install prompt at a time. The locate, People, layers and account controls show a short name on hover and keyboard focus.

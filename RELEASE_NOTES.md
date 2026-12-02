@@ -1,3 +1,30 @@
+# Pinpoint 3.1.1 - Release Notes
+
+**Version:** `3.1.1` (from `3.1.0`) - **Status:** Patch release. It fixes sign-in on
+the hosted server and location on computers without GPS. It adds no database
+migration (the latest is still 22) and needs no new configuration.
+
+**Artifacts:** the same set as 3.1.0 under version 3.1.1. iOS reports
+`CFBundleShortVersionString` 3.1.1 / build 30101.
+
+## Fixed since 3.1.0
+
+- **Sign-in on the hosted server.** When the browser still held a session cookie,
+  sign-in, registration and anonymous recovery were refused with
+  `403 Invalid CSRF token`, so people could not sign in and friend and location
+  calls ran as an old session. These requests now start a new session as intended.
+  Anonymous sign-in still refuses while a session is active.
+- **Location on a computer.** A computer's first high-accuracy fix often took longer
+  than the app waited, and Locate me and publishing gave up. A timed-out fix is now
+  retried once with a coarse fix. The web cache is `pinpoint-offline-v13`, so
+  installed web clients refresh their shell.
+
+Walking and cycling routes still need `PINPOINT_OSRM_FOOT_URL` and
+`PINPOINT_OSRM_BIKE_URL` on a server that offers them; driving works with the
+default router.
+
+---
+
 # Pinpoint 3.1.0 - Release Notes
 
 **Version:** `3.1.0` (from `3.0.0`) - **Status:** Minor release for the unified

@@ -17,7 +17,6 @@ struct Fixture {
     admin_options: PgConnectOptions,
     database: String,
     roles: [String; 2],
-    password: String,
 }
 
 impl Fixture {
@@ -39,13 +38,13 @@ impl Fixture {
             admin_options,
             database: format!("pp_mig_{tag}"),
             roles: [format!("pp_mig_a_{tag}"), format!("pp_mig_b_{tag}")],
-            password: format!("pw_{tag}"),
         };
+        // The roles cannot log in: the tests reach them with SET ROLE from the
+        // superuser connection (see `as_role`), so no password is ever created.
         for role in &fixture.roles {
             fixture
                 .admin_sql(&format!(
-                    "CREATE ROLE {role} LOGIN PASSWORD '{}' NOSUPERUSER NOCREATEDB NOCREATEROLE",
-                    fixture.password
+                    "CREATE ROLE {role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE"
                 ))
                 .await;
         }
@@ -93,16 +92,21 @@ impl Fixture {
             .expect("admin connection to the test database")
     }
 
+    /// A pool whose every connection runs as the fixture role `index`. It
+    /// connects as the superuser and switches with `SET ROLE`, so privileges are
+    /// checked as that role without a password existing anywhere.
     async fn as_role(&self, index: usize) -> PgPool {
+        let role = self.roles[index].clone();
         PgPoolOptions::new()
             .max_connections(4)
-            .connect_with(
-                self.admin_options
-                    .clone()
-                    .database(&self.database)
-                    .username(&self.roles[index])
-                    .password(&self.password),
-            )
+            .after_connect(move |conn, _meta| {
+                let sql = format!("SET ROLE {role}");
+                Box::pin(async move {
+                    sqlx::query(&sql).execute(conn).await?;
+                    Ok(())
+                })
+            })
+            .connect_with(self.admin_options.clone().database(&self.database))
             .await
             .expect("service role connection")
     }

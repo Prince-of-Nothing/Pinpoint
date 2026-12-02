@@ -605,26 +605,44 @@ export function createMap({
       .addTo(live);
   }
 
-  /** One fix, then the dot moves there and the map flies to it. */
+  /**
+   * One fix, then the dot moves there and the map flies to it. A computer
+   * often has no GPS, and its first high-accuracy fix (Wi-Fi or network) can
+   * take longer than the first attempt waits. A timeout there is retried once
+   * with a coarse fix, so the device still gets a position. Other errors
+   * (permission, unavailable) are reported as they are.
+   */
   function locate() {
     return new Promise((resolve, reject) => {
       if (!locationAvailable()) {
         reject(new Error(locationUnavailableMessage()));
         return;
       }
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const fix = {
-            lat: position.coords.latitude,
-            lon: position.coords.longitude,
-            accuracy: position.coords.accuracy,
-          };
-          setSelfLocation(fix, { fly: true });
-          resolve(fix);
-        },
-        (error) => reject(new Error(locationErrorMessage(error))),
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 },
-      );
+      const accept = (position) => {
+        const fix = {
+          lat: position.coords.latitude,
+          lon: position.coords.longitude,
+          accuracy: position.coords.accuracy,
+        };
+        setSelfLocation(fix, { fly: true });
+        resolve(fix);
+      };
+      const retryCoarse = (error) => {
+        if (error?.code !== 3) {
+          reject(new Error(locationErrorMessage(error)));
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          accept,
+          (retryError) => reject(new Error(locationErrorMessage(retryError))),
+          { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 },
+        );
+      };
+      navigator.geolocation.getCurrentPosition(accept, retryCoarse, {
+        enableHighAccuracy: true,
+        timeout: 12000,
+        maximumAge: 30000,
+      });
     });
   }
 

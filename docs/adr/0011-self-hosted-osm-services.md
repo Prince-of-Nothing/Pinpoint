@@ -51,7 +51,7 @@ Rules:
 4. **Privacy envelope unchanged:** only user-initiated queries; friend/shared
    coordinates never leave Pinpoint.
 5. The self-hosted stack over Geofabrik extracts is documented in
-   [`docs/maps/self-hosted-osm.md`](../maps/self-hosted-osm.md).
+   [`docs/SELF_HOSTED_GEO.md`](../SELF_HOSTED_GEO.md).
 
 Alternatives rejected:
 

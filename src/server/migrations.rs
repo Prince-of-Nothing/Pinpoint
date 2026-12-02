@@ -507,6 +507,28 @@ mod tests {
             }
         }
     }
+
+    /// The docs name the migration range and the crate version; a bump must
+    /// update them in the same change.
+    #[test]
+    fn docs_name_the_latest_migration_and_version() {
+        let latest = MIGRATIONS.last().expect("at least one migration").0;
+        let range = format!("v1-{latest}");
+        for (name, doc) in [
+            ("AGENTS.md", include_str!("../../AGENTS.md")),
+            (
+                "docs/DEPLOYMENT.md",
+                include_str!("../../docs/DEPLOYMENT.md"),
+            ),
+        ] {
+            assert!(doc.contains(&range), "{name} must say {range}");
+        }
+        let version = env!("CARGO_PKG_VERSION");
+        assert!(
+            include_str!("../../AGENTS.md").contains(&format!("v{version}")),
+            "AGENTS.md must name the crate version v{version}"
+        );
+    }
 }
 
 #[cfg(test)]

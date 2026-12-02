@@ -1,22 +1,26 @@
 # Release pipeline adapted from the ArtCraft/lightcraft-android pattern.
 #
 # Pushing a version tag (v1.2.1, v1.3.0-beta, ΓÇª) builds two APKs, re-signs them
-# with the release key and creates a DRAFT GitHub release named after the tag
-# with RELEASE_NOTES.md as the body. Publish the draft when it looks right; it
-# becomes the latest release and the in-app checker sees it.
+# with the release key, then publishes a GitHub release named after the tag with
+# RELEASE_NOTES.md as the body. A push to main that carries a new version in
+# Cargo.toml tags that commit vX.Y.Z and publishes the same release on its own; a
+# version that already has a tag is skipped. Set RELEASE_DRAFT below to 'true' to
+# create drafts for review instead.
 #
 # A manual run (Actions ΓÇ║ Release ΓÇ║ Run workflow) is a dry run: it builds the
 # APKs at the version in Cargo.toml and keeps them as the run artifact. It
 # signs with a throwaway key when release secrets are absent and releases
 # nothing.
 #
-# Each platform publishes on its own. A platform joins the draft only when its
-# build and its download check both pass; a failed platform is left out and the
-# others still publish. The draft is created only if at least one platform passed.
+# Each platform publishes on its own. A platform joins the release only when its
+# build and its download check both pass; a failed platform is listed as not
+# published and the others still publish. No release is created unless at least
+# one platform passed.
 name: Release
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -88,6 +92,7 @@ jobs:
       - name: Prepare signing keys
         id: keys
         env:
+          RELEASE_BUILD: ${{ github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
           KEYSTORE_BASE64: ${{ secrets.PINPOINT_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.PINPOINT_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.PINPOINT_KEY_ALIAS }}
@@ -113,8 +118,8 @@ jobs:
             fi
             echo "PINPOINT_RELEASE_KEYSTORE=$RUNNER_TEMP/release.jks" >>"$GITHUB_ENV"
             echo "has_release_key=true" >>"$GITHUB_OUTPUT"
-          elif [ "$GITHUB_REF_TYPE" = tag ]; then
-            echo "::error::No release key: add PINPOINT_KEYSTORE_BASE64, PINPOINT_KEYSTORE_PASSWORD and PINPOINT_KEY_ALIAS. A tagged release is never signed with a throwaway key."
+          elif [ "$RELEASE_BUILD" = true ]; then
+            echo "::error::No release key: add PINPOINT_KEYSTORE_BASE64, PINPOINT_KEYSTORE_PASSWORD and PINPOINT_KEY_ALIAS. A release is never signed with a throwaway key."
             exit 1
           else
             echo "::warning::No release key: this dry run is signed with a throwaway key and releases nothing."
@@ -173,12 +178,14 @@ jobs:
           done
 
       - name: Verify APKs
+        env:
+          RELEASE_BUILD: ${{ github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
         run: |
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
           echo >>"$GITHUB_STEP_SUMMARY"
           for apk in dist/*.apk; do
             certs="$("$apksigner" verify --print-certs "$apk")"
-            if [ "$GITHUB_REF_TYPE" = tag ] && grep -q "CN=Pinpoint Build" <<<"$certs"; then
+            if [ "$RELEASE_BUILD" = true ] && grep -q "CN=Pinpoint Build" <<<"$certs"; then
               echo "::error::$apk is still signed with the throwaway build key"
               exit 1
             fi
@@ -619,11 +626,13 @@ jobs:
 
       - name: Verify the downloaded APK signature
         shell: bash
+        env:
+          RELEASE_BUILD: ${{ github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
         run: |
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
           apk="$(ls dist/*.apk | head -n 1)"
           certs="$("$apksigner" verify --print-certs "$apk")"
-          if [ "$GITHUB_REF_TYPE" = tag ] && grep -q "CN=Pinpoint Build" <<<"$certs"; then
+          if [ "$RELEASE_BUILD" = true ] && grep -q "CN=Pinpoint Build" <<<"$certs"; then
             echo "::error::$apk is still signed with the throwaway build key"
             exit 1
           fi
@@ -1007,7 +1016,7 @@ jobs:
     # cancelled). The "Decide which platforms publish" step decides what is
     # included, so one failing platform never blocks the others.
     needs: [apk, verify-apk, windows, verify-windows, linux, verify-linux, macos, verify-macos, ios]
-    if: ${{ !cancelled() && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

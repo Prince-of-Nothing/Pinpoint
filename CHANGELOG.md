@@ -12,6 +12,12 @@ The per-item flagged list for this release is in
 
 ## [Unreleased]
 
+## [3.1.1] - 2026-12-02
+
+### Fixed
+- [FIX] Auth: sign-in, registration and anonymous recovery are no longer blocked by a session cookie the browser still holds. A stale cookie returned `403 CSRF_FAILED` on those requests, so signing in on the hosted server failed and friend and location calls ran as the old session.
+- [FIX] Location: a computer's first high-accuracy fix often times out, and the app then gave up. A timed-out fix is now retried once with a coarse fix, so Locate me and publishing still get a position. The service worker cache is `pinpoint-offline-v13`, so installed web clients refresh their shell.
+
 ## [3.1.0] - 2026-12-02
 
 This release also carries everything in [3.0.1] below. That version was merged to `main` but never tagged or published on its own.

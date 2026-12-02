@@ -80,7 +80,7 @@ Plain-language privacy summary. This is a draft, not the published policy. It mu
 
 ## Sources
 
-- Clone: `C:\Users\Dinusauuuur\AppData\Local\Temp\opencode\pinpoint-store-clone` (branch `Beta`, no checkout; README read via `git show HEAD:README.md`).
+- Clone: `<temp>\opencode\pinpoint-store-clone` (branch `Beta`, no checkout; README read via `git show HEAD:README.md`).
 - `docs/PRIVACY.md`
 - `docs/midterm2/reviews/live-security-a11y.md`
 - `docs/midterm2/reviews/report-security-factcheck.md`

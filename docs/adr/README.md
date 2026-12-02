@@ -19,14 +19,14 @@ Examples: backend framework, real-time transport (WebSockets vs. MQTT), authenti
 1. Copy [`template.md`](./template.md) to `NNNN-short-title.md` (next sequential number, kebab-case title)
 2. Fill it in — status starts as `Proposed`
 3. Discuss/review; once agreed, set status to `Accepted` (or `Rejected`)
-4. Add a row to the index in [`architecture/architecture-decisions-link.md`](../architecture/architecture-decisions-link.md)
+4. Add a row to the index below
 5. **Never edit accepted ADRs.** If circumstances change, write a *new* ADR that supersedes it, marking the old one `Superseded by ADR-NNNN`
 
 ## Current Decisions
 
 | # | Title | Status |
 |---|-------|--------|
-| 0001 | [Record Architecture Decisions](./record-architecture-decisions.md) | Accepted |
+| 0001 | [Record Architecture Decisions](./0001-record-architecture-decisions.md) | Accepted |
 | 0002 | [Adopt Pinpoint Product Direction](./0002-adopt-pinpoint-product-direction.md) | Accepted |
 | 0003 | [Password Authentication with Session-Bound JWTs and Rotating Refresh Tokens](./password-auth-with-rotating-refresh-tokens.md) | Accepted |
 | 0004 | [Web Client for the MVP Demonstration; Flutter Deferred](./web-client-for-mvp-demonstration.md) | Accepted |

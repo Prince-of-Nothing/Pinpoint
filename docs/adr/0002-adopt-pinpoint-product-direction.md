@@ -65,5 +65,5 @@ Concretely:
   a deliberate final review confirming nothing was lost in translation.
 
 ---
-*See [§1 Introduction and Goals](../architecture/introduction-and-goals.md)
+*See [§1 Introduction and Goals](https://github.com/Prince-of-Nothing/Pinpoint/wiki/Architecture-Index)
 and [Roadmap and Open Decisions](../explanation/development-roadmap-and-evidence.md).*

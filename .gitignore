@@ -81,3 +81,19 @@ goal/claimed/
 
 # Optional SMTP password for compose (never commit)
 mail.env
+
+# Local agent tooling and scratch (never committed)
+/.opencode/
+/.claude/*.lock
+/.claude/settings.local.json
+/data/
+local.properties
+
+# Trunk / wasm-bindgen output copied into web/ by a local `trunk build`
+/web/package-lock.json
+/web/pinpoint-web.js
+/web/pinpoint-web_bg.wasm
+/web/weba/pinpoint-weba.js
+/web/weba/pinpoint-weba_bg.wasm
+/web/webk/pinpoint-webk.js
+/web/webk/pinpoint-webk_bg.wasm

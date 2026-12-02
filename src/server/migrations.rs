@@ -189,6 +189,32 @@ pub const MIGRATIONS: &[(u32, &str, &[&str])] = &[
             "CREATE UNIQUE INDEX IF NOT EXISTS pinpoint_users_account_nonce_key ON pinpoint_users (account_nonce) WHERE account_nonce <> ''",
         ],
     ),
+    (
+        22,
+        "shared_rate_limits",
+        &[
+            // Login and registration counters must be shared by every auth
+            // replica; a per-process counter doubles the effective limit.
+            "CREATE TABLE IF NOT EXISTS pinpoint_rate_limits (bucket_key TEXT PRIMARY KEY, window_start BIGINT NOT NULL, count INT NOT NULL)",
+            r#"DO $$ BEGIN
+                   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_auth') THEN
+                       EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_rate_limits TO pinpoint_auth';
+                   END IF;
+                   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_users') THEN
+                       EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_rate_limits TO pinpoint_users';
+                   END IF;
+                   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_diag') THEN
+                       EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_rate_limits TO pinpoint_diag';
+                   END IF;
+                   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_locations') THEN
+                       EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_rate_limits TO pinpoint_locations';
+                   END IF;
+                   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_messages') THEN
+                       EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_rate_limits TO pinpoint_messages';
+                   END IF;
+               END $$"#,
+        ],
+    ),
 ];
 
 /// Serialises migration runs across every service and replica. Without it,

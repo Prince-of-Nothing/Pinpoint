@@ -46,6 +46,7 @@ The per-item flagged list for this release is in
 - [FIX] Server: the per-request `CONVERGE` lines moved from stderr to debug level. Set `RUST_LOG=pinpoint=debug` to see them.
 
 ### Fixed
+- [FIX] Auth: login, registration and the other per-client auth limits are counted in Postgres, so two auth replicas share one allowance instead of each granting the full limit; without a database the counter stays per process. The bucket key is derived from `DATA_ENCRYPTION_KEY`, so every replica must use the same value.
 - [FIX] Messages: native and web namespace their local message identity and peer cache by a server-issued account nonce, so a reset database that reuses a user id cannot hand one account's key to another. Account deletion also clears identities stored under the old id-only key.
 - [FIX] Gateway: unknown `/api/` paths are rate limited at the edge like every other API route.
 - [FIX] Compose: the Docker stack now serves the web app. A `web` service runs the embedded web client (no database, no secrets) and the gateway sends it every non-API path, so `http://127.0.0.1:8000/` opens the app instead of a JSON banner; unknown `/api/` paths answer 404 at the gateway. Applies to the HTTP and HTTPS gateway configs.

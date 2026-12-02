@@ -101,7 +101,7 @@ update pinpoint_users set role = 'administrator' where email = '<real email>';
 ```
 
 - Keep `PINPOINT_SEARCH_AUTOCOMPLETE` off unless a self-hosted Nominatim autocomplete endpoint is configured.
-- Rate limits are per replica: login 30/5 min, register 10/h, anonymous/recovery 20/10 min, diagnostics 10/h, authenticated writes 120/min/account, tiles 1200/min, search/reverse 60/min, route 120/min.
+- Rate limits: the per-client auth buckets (login 30/5 min, register 10/h, anonymous/recovery and OAuth 20/10 min, diagnostics 10/h, user lookup 60/min) are counted in Postgres, so every replica shares one allowance. The HMAC key is derived from `DATA_ENCRYPTION_KEY`, so all replicas need the same value; without a database each process keeps its own counter. Authenticated writes 120/min/account, tiles 1200/min, search/reverse 60/min, route 120/min stay per process.
 - Run `cargo audit` in CI and review the accepted advisories in `audit.toml`.
 - Put a WAF/CDN in front, enable log rotation, and run a pen-test before sharing with real users.
 

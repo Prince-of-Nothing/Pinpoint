@@ -8,13 +8,16 @@
 
 use std::collections::HashMap;
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
 use axum::http::HeaderMap;
+use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
 use rand::RngCore;
 use sha2::Sha256;
+use sqlx::PgPool;
 
 /// Fixed window for one auth bucket.
 #[derive(Debug, Clone, Copy)]
@@ -137,6 +140,8 @@ fn forwarded_ip(headers: &HeaderMap) -> Option<String> {
 pub struct AuthRateLimiter {
     key: [u8; 32],
     windows: Mutex<HashMap<String, (Instant, u32)>>,
+    /// Warn once, not on every request, when the shared counter is unavailable.
+    shared_error_logged: AtomicBool,
 }
 
 impl Default for AuthRateLimiter {
@@ -165,11 +170,16 @@ pub fn rate_limits_disabled() -> bool {
 
 impl AuthRateLimiter {
     pub fn new() -> Self {
-        let mut key = [0u8; 32];
-        rand::thread_rng().fill_bytes(&mut key);
+        Self::with_key(shared_key_from_env().unwrap_or_else(random_key))
+    }
+
+    /// Build a limiter with an explicit HMAC key. Every replica needs the same
+    /// key for the shared Postgres counters to line up.
+    pub fn with_key(key: [u8; 32]) -> Self {
         Self {
             key,
             windows: Mutex::new(HashMap::new()),
+            shared_error_logged: AtomicBool::new(false),
         }
     }
 
@@ -200,6 +210,58 @@ impl AuthRateLimiter {
         None
     }
 
+    /// Record one attempt in Postgres so every replica sees the same count.
+    /// Falls back to the local window when the database is unavailable.
+    pub async fn allow_shared(
+        &self,
+        pool: &PgPool,
+        bucket: &str,
+        client: &str,
+        limit: AuthLimit,
+    ) -> Option<u64> {
+        if rate_limits_disabled() {
+            return None;
+        }
+        let key = self.digest(bucket, client);
+        let now = chrono::Utc::now().timestamp();
+        let window = limit.window_secs as i64;
+        let row: Result<(i64, i32), sqlx::Error> = sqlx::query_as(
+            "INSERT INTO pinpoint_rate_limits (bucket_key, window_start, count) VALUES ($1, $2, 1) \
+             ON CONFLICT (bucket_key) DO UPDATE SET \
+               count = CASE WHEN pinpoint_rate_limits.window_start <= $2 - $3 THEN 1 ELSE pinpoint_rate_limits.count + 1 END, \
+               window_start = CASE WHEN pinpoint_rate_limits.window_start <= $2 - $3 THEN $2 ELSE pinpoint_rate_limits.window_start END \
+             RETURNING window_start, count",
+        )
+        .bind(&key)
+        .bind(now)
+        .bind(window)
+        .fetch_one(pool)
+        .await;
+        let (start, count) = match row {
+            Ok(row) => row,
+            Err(error) => {
+                if !self.shared_error_logged.swap(true, Ordering::Relaxed) {
+                    tracing::warn!(%error, "shared auth rate limit unavailable; using the local counter");
+                }
+                return self.allow(bucket, client, limit);
+            }
+        };
+        // One stale row per client and bucket is harmless, but sweep old
+        // windows occasionally so the table does not grow forever.
+        if rand::random::<u8>() == 0 {
+            let cutoff = now - (MAX_WINDOW_SECS as i64 * 2);
+            let _ = sqlx::query("DELETE FROM pinpoint_rate_limits WHERE window_start < $1")
+                .bind(cutoff)
+                .execute(pool)
+                .await;
+        }
+        if count as u32 <= limit.max {
+            None
+        } else {
+            Some((start + window - now).max(1) as u64)
+        }
+    }
+
     /// Cap authenticated unsafe requests per account. The HMAC key is
     /// unnecessary for an opaque account id, but it keeps one keying path.
     pub fn allow_write(&self, user_id: i64) -> Option<u64> {
@@ -218,6 +280,30 @@ impl AuthRateLimiter {
             .map(|byte| format!("{byte:02x}"))
             .collect()
     }
+}
+
+fn random_key() -> [u8; 32] {
+    let mut key = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut key);
+    key
+}
+
+/// The data-encryption key is the deployment secret every replica shares, so
+/// derive a separate rate-limit key from it. Without one (tests, no-database
+/// dev), each process uses a random key and keeps its counters local.
+fn shared_key_from_env() -> Option<[u8; 32]> {
+    use base64::Engine;
+    let raw = std::env::var("DATA_ENCRYPTION_KEY").ok()?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(raw.trim())
+        .ok()?;
+    if bytes.len() != 32 {
+        return None;
+    }
+    let hkdf = Hkdf::<Sha256>::new(None, &bytes);
+    let mut key = [0u8; 32];
+    hkdf.expand(b"pinpoint auth rate limit v1", &mut key).ok()?;
+    Some(key)
 }
 
 #[cfg(test)]

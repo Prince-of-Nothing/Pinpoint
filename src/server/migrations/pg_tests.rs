@@ -276,3 +276,49 @@ async fn services_that_boot_together_record_each_migration_once() {
     db.close().await;
     fx.drop_all().await;
 }
+
+/// Two auth replicas share one counter, so splitting requests across them
+/// cannot double the documented login allowance.
+#[tokio::test]
+async fn two_replicas_share_one_auth_rate_limit() {
+    use crate::server::state::{AuthLimit, AuthRateLimiter};
+
+    let Some(fx) = Fixture::create().await else {
+        eprintln!("skipped: PINPOINT_TEST_PG_ADMIN_URL is not set");
+        return;
+    };
+    let a = fx.as_role(0).await;
+    let b = fx.as_role(1).await;
+    assert_eq!(apply_migrations(&a).await, all_versions());
+
+    let key = [7u8; 32];
+    let replica_a = AuthRateLimiter::with_key(key);
+    let replica_b = AuthRateLimiter::with_key(key);
+    let limit = AuthLimit {
+        max: 2,
+        window_secs: 60,
+    };
+    let client = "203.0.113.7";
+    assert!(replica_a
+        .allow_shared(&a, "/api/v1/auth/login", client, limit)
+        .await
+        .is_none());
+    assert!(replica_b
+        .allow_shared(&b, "/api/v1/auth/login", client, limit)
+        .await
+        .is_none());
+    let wait = replica_a
+        .allow_shared(&a, "/api/v1/auth/login", client, limit)
+        .await
+        .expect("the third attempt is throttled across replicas");
+    assert!((1..=60).contains(&wait), "retry hint was {wait}");
+    // A different client is not affected.
+    assert!(replica_b
+        .allow_shared(&b, "/api/v1/auth/login", "203.0.113.8", limit)
+        .await
+        .is_none());
+
+    a.close().await;
+    b.close().await;
+    fx.drop_all().await;
+}

@@ -111,7 +111,18 @@ pub async fn session_auth(
     // address is never stored.
     if let Some(limit) = state::auth_limit(req.uri().path()) {
         let ip = rate_limit_client(&req, state.trust_proxy);
-        if let Some(wait) = state.auth_rate.allow(req.uri().path(), &ip, limit) {
+        // With Postgres the counter is shared, so two auth replicas cannot
+        // each grant the full allowance. Without it, keep the local window.
+        let wait = match &state.pg {
+            Some(pool) => {
+                state
+                    .auth_rate
+                    .allow_shared(pool, req.uri().path(), &ip, limit)
+                    .await
+            }
+            None => state.auth_rate.allow(req.uri().path(), &ip, limit),
+        };
+        if let Some(wait) = wait {
             return rate_limited(wait, "Too many attempts. Try again later.");
         }
     }

@@ -1,0 +1,13 @@
+Pinpoint shows your friends on a map and lets you share your location with the people you choose.
+
+* Share your location with friends you approve. You pick the precision and how long a share lasts, and you can stop it at any time.
+* Emergency alert: send an SOS that friends with an active share can see, and mark it resolved when you are safe.
+* Places and bookmarks: save places on your device, add notes, and find places on OpenStreetMap.
+* Offline maps: install a map region once, then view it without a network connection.
+* Directions with turn-by-turn steps. Where a region's routing data is installed, routes are worked out on the device.
+* GPS tracks: record a track with distance, time, climb and an elevation profile, then export or import it as GPX or KML.
+* Private messages with your friends.
+
+Pinpoint uses OpenStreetMap data (© OpenStreetMap contributors, ODbL). It contains no advertising and no third-party analytics libraries.
+
+Sharing locations and messages needs a Pinpoint server. You can run your own; the project's documentation explains how.

@@ -823,6 +823,14 @@ pub async fn list_friend_locations(
         .filter_map(|l| {
             let share = visible_share(&store, me, l.user_id)?;
             let (lat, lon) = round_for_precision(l.latitude, l.longitude, &share.precision_level);
+            // The owner's latest unresolved SOS travels with their location, so it
+            // follows the same consent: a friend sees it only through a visible share.
+            let emergency = store
+                .emergencies
+                .iter()
+                .filter(|e| e.user_id == l.user_id && !e.resolved)
+                .max_by_key(|e| e.id)
+                .map(|e| json!({"id": e.id, "created_at": e.created_at, "resolved": e.resolved}));
             Some(json!({
                 "user_id": l.user_id,
                 "user_name": l.user_name,
@@ -831,6 +839,7 @@ pub async fn list_friend_locations(
                 "accuracy": l.accuracy,
                 "updated_at": l.updated_at,
                 "precision_level": share.precision_level,
+                "emergency": emergency,
             }))
         })
         .collect();

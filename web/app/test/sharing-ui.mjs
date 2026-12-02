@@ -506,6 +506,9 @@ await check("the Sharing with you strip lists live friends first and pulses only
   assert.match(appSource, /button\.addEventListener\("click", \(\) => showFriendOnMap\(entry\.location\)\);/);
   assert.match(appSource, /liveSeen\.clear\(\);\s*show\(\$\("live-strip"\), false\);/, "sign-out forgets the strip");
   assert.match(css, /\.live-person\.is-live \.avatar \{ box-shadow: [^}]*var\(--live\)/, "live ring uses the Sunflower token");
+  assert.match(appSource, /const sos = Boolean\(entry\.location && entry\.location\.emergency\);/, "a friend's SOS is read from their location");
+  assert.match(appSource, /SOS from \$\{entry\.name\}\. Show on the map/, "the SOS friend has its own accessible label");
+  assert.match(css, /\.live-person\.is-sos \.avatar \{ box-shadow: [^}]*var\(--danger\)/, "a friend's SOS uses the danger ring");
   assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.live-person\.pulse \.avatar \{ animation: none; \}/);
 });
 

@@ -814,10 +814,17 @@ function renderLiveStrip(items) {
     const item = document.createElement("li");
     const button = document.createElement("button");
     button.type = "button";
-    button.className = ["live-person", entry.live ? "is-live" : "", entry.pulse ? "pulse" : ""]
+    // An unresolved SOS from this friend comes with their location (consent applies).
+    const sos = Boolean(entry.location && entry.location.emergency);
+    button.className = ["live-person", entry.live ? "is-live" : "", entry.pulse ? "pulse" : "", sos ? "is-sos" : ""]
       .filter(Boolean)
       .join(" ");
-    button.setAttribute("aria-label", `Show ${entry.name} on the map, updated ${entry.age}`);
+    button.setAttribute(
+      "aria-label",
+      sos
+        ? `SOS from ${entry.name}. Show on the map`
+        : `Show ${entry.name} on the map, updated ${entry.age}`,
+    );
     const avatar = personAvatar(entry.name, entry.hue);
     const age = document.createElement("span");
     age.className = "live-age";

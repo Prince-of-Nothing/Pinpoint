@@ -2556,6 +2556,8 @@ body:has(#app-panel:not(.hidden)) > header { display: none; }
 }
 .live-person.is-live { color: var(--text); }
 .live-person.is-live .avatar { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--live); }
+.live-person.is-sos { color: var(--text); }
+.live-person.is-sos .avatar { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--danger); }
 .live-person.pulse .avatar { animation: live-pulse 1.4s ease-out 1; }
 @keyframes live-pulse {
   0% { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--live), 0 0 0 4px rgba(244, 194, 27, 0.55); }

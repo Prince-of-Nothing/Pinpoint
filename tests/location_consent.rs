@@ -1145,3 +1145,86 @@ async fn publish_rejects_implausible_accuracy() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
 }
+
+/// An SOS reaches a friend the way a location does: only through an active
+/// share, and the friend's entry stops carrying it once the owner resolves it.
+#[tokio::test]
+async fn sos_reaches_a_friend_with_consent_until_resolved() {
+    let state = pinpoint_desktop::server::AppState::new();
+    let app = pinpoint_desktop::server::router(state);
+    let (alice_cookie, alice_csrf, _, _) =
+        register(&app, "sos-alice@example.invalid", "Alice").await;
+    let (bob_cookie, bob_csrf, _, bob_username) =
+        register(&app, "sos-bob@example.invalid", "Bob").await;
+    let friendship_id = accepted_friendship(
+        &app,
+        &alice_cookie,
+        &alice_csrf,
+        &bob_cookie,
+        &bob_csrf,
+        &bob_username,
+    )
+    .await;
+
+    // Alice raises an SOS before sharing anything: Bob must not see it.
+    let resp = app
+        .clone()
+        .oneshot(authed_req(
+            "POST",
+            "/api/v1/locations/emergency",
+            &alice_cookie,
+            &alice_csrf,
+            r#"{"latitude":47.0105,"longitude":28.8638}"#,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let alert_id = body_json(resp).await["id"].as_i64().expect("alert id");
+    let visible = get_json(&app, "/api/v1/locations/friends", &bob_cookie).await;
+    assert_eq!(
+        visible,
+        json!([]),
+        "an SOS without consent must not reach a friend"
+    );
+
+    // Alice shares with Bob: the alert arrives with her location.
+    let resp = app
+        .clone()
+        .oneshot(authed_req(
+            "POST",
+            "/api/v1/locations/shares",
+            &alice_cookie,
+            &alice_csrf,
+            &format!(
+                r#"{{"friendship_id":{friendship_id},"direction":"to_friend","precision_level":"exact"}}"#
+            ),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let visible = get_json(&app, "/api/v1/locations/friends", &bob_cookie).await;
+    assert_eq!(
+        visible[0]["emergency"]["id"], alert_id,
+        "the friend must see the active SOS"
+    );
+    assert_eq!(visible[0]["emergency"]["resolved"], false);
+
+    // Alice resolves the alert: Bob's entry no longer carries it.
+    let resp = app
+        .clone()
+        .oneshot(authed_req(
+            "PATCH",
+            &format!("/api/v1/locations/emergency/{alert_id}"),
+            &alice_cookie,
+            &alice_csrf,
+            r#"{"resolved":true}"#,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let visible = get_json(&app, "/api/v1/locations/friends", &bob_cookie).await;
+    assert!(
+        visible[0]["emergency"].is_null(),
+        "a resolved alert must clear for the friend"
+    );
+}

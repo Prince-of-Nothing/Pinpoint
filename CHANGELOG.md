@@ -12,6 +12,9 @@ The per-item flagged list for this release is in
 
 ## [Unreleased]
 
+### Added
+- [FEATURE] SOS: a friend who has an active share from you sees your unresolved alert on their live strip, with its own label and ring. The alert follows the same consent as your location and clears when you resolve it. There are no push notifications yet.
+
 ### Fixed
 - [FIX] Route: choosing Walk or Bike on a server with no router for that mode now says so in words and suggests Car, instead of showing the server's profile error. The service worker cache is `pinpoint-offline-v14`, so installed web clients refresh their shell.
 

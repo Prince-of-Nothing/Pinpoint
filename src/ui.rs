@@ -32,7 +32,7 @@ pub(crate) mod today;
 pub(crate) mod track_card;
 pub(crate) mod trips;
 
-use crate::app::{CurrentScreen, PinpointApp};
+use crate::app::{CurrentScreen, LocateOutcome, PinpointApp};
 use crate::backend::DynBackend;
 use crate::i18n::{self, key, Lang};
 use crate::osm::OsmClient;
@@ -1469,54 +1469,26 @@ impl PinpointAppUI {
                     let _ = app.publish_my_location().await;
                 }
                 PendingAction::Locate => {
-                    if crate::platform::ensure_location_permission()
-                        != crate::platform::LocationPermission::Granted
-                    {
-                        app.set_notice(Some(
-                            "Allow location access in system settings, then tap Locate again."
-                                .to_string(),
-                        ));
-                        return;
-                    }
-                    let fix = match app.locate() {
-                        Some(fix) => Some(fix),
-                        None => {
+                    let outcome = app
+                        .locate_me(|| {
                             app.set_notice(Some("Getting your location...".to_string()));
-                            tokio::task::spawn_blocking(|| {
-                                crate::platform::request_single_fix(std::time::Duration::from_secs(
-                                    20,
-                                ))
-                            })
-                            .await
-                            .ok()
-                            .flatten()
+                        })
+                        .await;
+                    match outcome {
+                        LocateOutcome::PermissionDenied => {
+                            app.set_notice(Some(
+                                "Allow location access in system settings, then tap Locate again."
+                                    .to_string(),
+                            ));
+                            return;
                         }
-                    };
-                    match fix {
-                        Some((lat, lon, accuracy)) => {
-                            let data = app.data();
-                            let mut d = data.lock().unwrap();
-                            let (user_id, user_name) = d
-                                .user
-                                .as_ref()
-                                .map(|u| (u.id, u.full_name.clone()))
-                                .unwrap_or((0, "Me".to_string()));
-                            d.my_location = Some(crate::models::FriendLocation {
-                                user_id,
-                                user_name,
-                                latitude: lat,
-                                longitude: lon,
-                                precision_level: "exact".to_string(),
-                                updated_at: chrono::Utc::now().to_rfc3339(),
-                                accuracy: Some(accuracy),
-                            });
-                            d.map_center_lat = lat;
-                            d.map_center_lon = lon;
-                            d.map_zoom = d.map_zoom.max(14);
-                            drop(d);
-                            app.set_notice(Some(format!("Located: {lat:.5}, {lon:.5}")));
+                        LocateOutcome::Located {
+                            latitude,
+                            longitude,
+                        } => {
+                            app.set_notice(Some(format!("Located: {latitude:.5}, {longitude:.5}")));
                         }
-                        None => app.set_error(Some(
+                        LocateOutcome::NoFix => app.set_error(Some(
                             "No location fix yet. Check that device Location is on, then try again."
                                 .to_string(),
                         )),

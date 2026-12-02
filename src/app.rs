@@ -105,6 +105,17 @@ impl PendingMutation {
 /// Keychain entry for the opaque session cookie + CSRF snapshot.
 const SESSION_SECRET: &str = "session_snapshot";
 
+/// What a Locate request ended with. The UI shows it and nothing more.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LocateOutcome {
+    /// Location permission is not granted, so the device was not asked.
+    PermissionDenied,
+    /// A fix was found and is now the person's own marker.
+    Located { latitude: f64, longitude: f64 },
+    /// The device had no fix to give.
+    NoFix,
+}
+
 pub struct PinpointApp {
     data: Arc<Mutex<AppData>>,
     backend: DynBackend,
@@ -1611,6 +1622,55 @@ impl PinpointApp {
     /// whether to show a self marker, centre the map, or publish.
     pub fn locate(&self) -> Option<(f64, f64, f64)> {
         crate::platform::default_gps_provider().current_position()
+    }
+
+    /// The Locate action. The device's last fix is used when there is one; otherwise the
+    /// device is asked once, after `on_fetching` has run so the UI can say so. A fix
+    /// becomes the person's own marker and centres the map.
+    pub async fn locate_me(&self, on_fetching: impl FnOnce()) -> LocateOutcome {
+        if crate::platform::ensure_location_permission()
+            != crate::platform::LocationPermission::Granted
+        {
+            return LocateOutcome::PermissionDenied;
+        }
+        let fix = match self.locate() {
+            Some(fix) => Some(fix),
+            None => {
+                on_fetching();
+                tokio::task::spawn_blocking(|| {
+                    crate::platform::request_single_fix(std::time::Duration::from_secs(20))
+                })
+                .await
+                .ok()
+                .flatten()
+            }
+        };
+        let Some((lat, lon, accuracy)) = fix else {
+            return LocateOutcome::NoFix;
+        };
+        let data = self.data();
+        let mut d = data.lock().unwrap();
+        let (user_id, user_name) = d
+            .user
+            .as_ref()
+            .map(|u| (u.id, u.full_name.clone()))
+            .unwrap_or((0, "Me".to_string()));
+        d.my_location = Some(FriendLocation {
+            user_id,
+            user_name,
+            latitude: lat,
+            longitude: lon,
+            precision_level: "exact".to_string(),
+            updated_at: chrono::Utc::now().to_rfc3339(),
+            accuracy: Some(accuracy),
+        });
+        d.map_center_lat = lat;
+        d.map_center_lon = lon;
+        d.map_zoom = d.map_zoom.max(14);
+        LocateOutcome::Located {
+            latitude: lat,
+            longitude: lon,
+        }
     }
 
     /// Publish the device's current GPS fix (if any). Returns an error

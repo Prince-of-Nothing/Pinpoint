@@ -63,6 +63,10 @@ name = "pinpoint-webk"
 path = "src/bin/pinpoint-webk.rs"
 
 [[bin]]
+name = "pinpoint-contours"
+path = "src/bin/contours.rs"
+
+[[bin]]
 name = "pinpoint-offline-index"
 path = "src/bin/offline_index.rs"
 required-features = ["offline-build"]
@@ -117,6 +121,9 @@ hkdf = "0.12"
 # so SQLite is always linked on native targets. `bundled` keeps the build free of
 # a system SQLite.
 rusqlite = { version = "0.41", features = ["bundled"] }
+# Reads elevation tiles (GeoTIFF, such as Copernicus GLO-30) for the contour builder.
+# Pure Rust; the same version the lock file already held.
+tiff = "0.11"
 # On-device routing engine (`tools/native-router`): A* over a local OSM graph
 # cache with road names and maneuvers. It has no HTTP client and no online
 # fallback; the map servers only hand it coordinates (ADR: local routing).

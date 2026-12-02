@@ -21,7 +21,10 @@ pub mod app;
 pub mod app_lock;
 pub mod backend;
 pub mod bookmarks;
+pub mod contours;
 pub mod crash;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod dem;
 pub mod gpx;
 pub mod i18n;
 pub mod kml;

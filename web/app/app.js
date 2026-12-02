@@ -1258,8 +1258,18 @@ function renderMessages() {
   ul.innerHTML = "";
   const unread = Number(state.messageUnread) || 0;
   $("messages-unread").textContent = `${unread} unread`;
+  // The count sits on the tab icon as a pill, so the label stays "Chats".
   const tab = $("chats-label");
-  if (tab) tab.textContent = unread > 0 ? `Chats (${unread})` : "Chats";
+  if (tab) tab.textContent = "Chats";
+  const badge = $("chats-badge");
+  if (badge) {
+    badge.textContent = unread > 0 ? (unread > 99 ? "99+" : String(unread)) : "";
+    badge.classList.toggle("hidden", unread === 0);
+  }
+  // Screen readers hear the count in the tab name, not as a bare number.
+  document
+    .querySelector('.tab[data-tab="chats"]')
+    ?.setAttribute("aria-label", unread > 0 ? `Chats, ${unread} unread` : "Chats");
   if (!state.messageConversations.length) {
     ul.innerHTML =
       '<li class="muted">No conversations yet. Add a friend and send the first message.</li>';

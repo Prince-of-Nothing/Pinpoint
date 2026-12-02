@@ -23,6 +23,7 @@ The per-item flagged list for this release is in
 - [FEATURE] Place: "Check in here" on the place sheet records a check-in at that place with one tap. Check-ins are explicit, private to the account, and never tracked in the background.
 
 ### Changed
+- [FEATURE] Web: the Chats tab shows unread messages as a count pill on its icon, and its name tells screen readers how many are unread.
 - [FEATURE] Web: while the first-run map card offers the Moldova pack, the panel's offline banner waits, so there is one install prompt at a time. The locate, People, layers and account controls show a short name on hover and keyboard focus.
 - [FEATURE] Web: on screens 981 px and wider the People, Today and Chats panel is a left column and the map follows it. Share my current location leads People on every width, the offline download moves to the end of the panel, and the sign-in form comes before the brand panel on wide screens.
 

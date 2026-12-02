@@ -2455,6 +2455,25 @@ header h1::before {
 
 /* The active tab is ink on a pale ground; Sunflower stays reserved. */
 .tab.active { color: var(--accent); background: var(--panel-2); }
+
+/* Unread count on the Chats tab: a count pill over the icon. */
+.tab { position: relative; }
+.tab-badge {
+  position: absolute;
+  top: 0.15rem;
+  left: calc(50% + 0.45rem);
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.15rem;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--panel);
+}
 .tab.active::after { background: var(--accent); }
 
 /* Sign-in brand panel: the one bold surface. Codru green with the grid and

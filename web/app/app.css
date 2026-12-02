@@ -335,6 +335,17 @@ button:hover { filter: brightness(1.05); }
 }
 .publish-card .publish-manual-toggle[aria-expanded="true"] { color: var(--text); }
 
+/* Emergency alert: one danger button, a confirmation step, and the alert log. */
+.sos-card { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
+.sos-button { width: 100%; padding: 0.7rem 1rem; font-size: 0.95rem; font-weight: 700; }
+.sos-confirm,
+.sos-manual { margin-top: 0.6rem; }
+.sos-confirm-text { margin: 0 0 0.5rem; color: var(--danger); font-weight: 600; }
+.sos-confirm-text:focus { outline: none; }
+.sos-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.sos-list .sos-open .person-status,
+.sos-list .sos-open strong { color: var(--danger); }
+
 .badge {
   font-size: 0.7rem;
   padding: 1px 6px;

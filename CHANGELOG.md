@@ -12,6 +12,7 @@ The per-item flagged list for this release is in
 
 ## [Unreleased]
 ### Added
+- [FEATURE] Web: the emergency alert (SOS) is now in the web app. The People screen has an Emergency alert card: the first tap only asks for confirmation (it gives up after 15 seconds or on Escape), then the alert is sent with your browser's location, or with coordinates you type when there is no fix. Alerts are listed with Mark resolved and Reopen, as in the native client.
 - [INFRA] Build: `scripts/clean-build.ps1` keeps build output from filling the disk. It trims a `target/` over 8 GB (incremental caches first, then the largest build folder), removes idle stray Pinpoint cargo targets left in the temp folder, and with `-Docker` prunes the BuildKit cache and dangling images, never volumes. An opt-in `post-commit` hook (`git config pinpoint.autoclean true`, or `all` to include Docker) runs it after each commit; AGENTS.md and CONTRIBUTING.md tell contributors and agents to build inside the checkout's `target/`.
 - [SECURITY] Accounts: changing the email needs the current password, the authenticator code when two-factor is on, and a code sent to the new address; nothing changes until that code is entered. Mail is set with `PINPOINT_SMTP_*` (see `docker-compose.yml`); without it, email change stays off.
 - [FEATURE] Accounts: every account has a generated username at sign-up, and the account panel lets you choose a unique one later (3 to 24 letters, numbers and single hyphens; names ending in a number stay reserved for generated names).

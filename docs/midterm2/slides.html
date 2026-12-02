@@ -35,7 +35,7 @@
     }
     .slide.active { display: flex; }
     .slide::after {
-      content: "Pinpoint  ·  Midterm 2  ·  v2.6.1";
+      content: "Pinpoint  ·  Midterm 2  ·  v3.0.1";
       position: absolute;
       left: 6vw;
       bottom: 2.4vh;
@@ -125,11 +125,11 @@
 <body>
   <main id="deck">
     <section class="slide active hero">
-      <div class="eyebrow">Midterm 2  ·  18 November 2026</div>
+      <div class="eyebrow">Midterm 2  ·  2 December 2026</div>
       <h1 class="brand">Pinpoint</h1>
       <div class="sub">Privacy-first location sharing for trusted friends. Friendship is not consent.</div>
       <div class="meta">
-        <span>v2.6.1</span><span>Rust · Axum · PostgreSQL</span><span>Web · Desktop · Android</span>
+        <span>v3.0.1</span><span>Rust · Axum · PostgreSQL</span><span>Web · Desktop · Android · iOS</span>
       </div>
       <div class="num">1 / 13</div>
     </section>
@@ -163,15 +163,15 @@
     </section>
 
     <section class="slide">
-      <div class="eyebrow">Delivered · v2.6.1</div>
+      <div class="eyebrow">Delivered · v3.0.1</div>
       <h2>One Rust core, three clients, one consent contract.</h2>
       <div class="grid-6">
-        <div class="card"><h3>Identity</h3><p>Email registration, Argon2id, opaque sessions, revoke, delete account.</p></div>
+        <div class="card"><h3>Identity</h3><p>Email sign-up, Argon2id, opaque sessions, web two-factor set-up, chosen username.</p></div>
         <div class="card"><h3>Friends</h3><p>Request by handle, accept/reject, remove. Emails are not searchable.</p></div>
         <div class="card"><h3>Consent sharing</h3><p>Exact / approximate / city, 1 h, pause, resume, revoke, live state.</p></div>
-        <div class="card"><h3>Map</h3><p>OpenFreeMap, OSM search, Chișinău → Bălți route, saved places.</p></div>
-        <div class="card"><h3>Offline</h3><p>Moldova pack in OPFS, offline map + search; native graph routing.</p></div>
-        <div class="card"><h3>Today + notes</h3><p>Private 24 h trail; private text/photo notes on the map.</p></div>
+        <div class="card"><h3>Map</h3><p>Moldova basemap from the local pack, OSM search, driving routes, saved places.</p></div>
+        <div class="card"><h3>Offline</h3><p>Moldova pack in OPFS, offline map + search; search falls back to on-device data.</p></div>
+        <div class="card"><h3>Today + notes</h3><p>Private 24 h trail; private notes; end-to-end encrypted Chats with safety numbers.</p></div>
       </div>
       <div class="num">4 / 13</div>
     </section>
@@ -216,7 +216,7 @@
         <div class="check">Owner, friendship, active flag, expiry, precision</div>
         <div class="check">Check-ins and emergencies owner-only</div>
         <div class="check">Strict CSP, same-origin assets, no trackers</div>
-        <div class="check">Account lockout; no per-IP limit yet</div>
+        <div class="check">Rate limits per client address, shared across replicas</div>
         <div class="check">No friend list, account or trail sent to OSM services</div>
         <div class="check">Private trail and notes are owner-only</div>
       </div>
@@ -260,12 +260,12 @@
       <div class="eyebrow">Native clients</div>
       <h2>Same core, same consent rules.</h2>
       <div class="grid-3" style="grid-template-columns: repeat(4, 1fr); max-width: 64rem;">
-        <div class="metric"><b>2.6.1</b><span>Android version</span></div>
-        <div class="metric"><b>20601</b><span>versionCode</span></div>
-        <div class="metric"><b>13.6 MB</b><span>signed APK</span></div>
-        <div class="metric"><b>arm64 + armv7</b><span>two-ABI release</span></div>
+        <div class="metric"><b>3.0.1</b><span>Android version</span></div>
+        <div class="metric"><b>30001</b><span>versionCode</span></div>
+        <div class="metric"><b>7</b><span>release artifacts + SHA256SUMS</span></div>
+        <div class="metric"><b>arm64 + armv7</b><span>minSdk 26 · targetSdk 35</span></div>
       </div>
-      <p class="caption" style="margin-top:1.4rem; max-width: 58rem;">The desktop shell and Android APK share the same screens and theme. The 2.6.1 Today tab lists the private trail and text notes; photos remain web-only in this build.</p>
+      <p class="caption" style="margin-top:1.4rem; max-width: 58rem;">Desktop and Android share one Rust UI: four tabs (Map, People, Today, Chats), friends with the age of what they share, stale pins dimmed. iOS builds as an unsigned IPA; the web client is embedded in the server zip.</p>
       <div class="num">9 / 13</div>
     </section>
 
@@ -273,19 +273,19 @@
       <div class="eyebrow">Verification</div>
       <h2>Evidence, not claims.</h2>
       <div class="grid-3" style="grid-template-columns: repeat(4, 1fr);">
-        <div class="metric"><b>328</b><span>library tests</span></div>
-        <div class="metric"><b>24</b><span>test binaries</span></div>
-        <div class="metric"><b>14/14</b><span>live v2.6.1 checks</span></div>
-        <div class="metric"><b>9/9</b><span>live UI checks</span></div>
+        <div class="metric"><b>572</b><span>tests passed · 3.0.1 release gate</span></div>
+        <div class="metric"><b>0</b><span>failed (3 need a server)</span></div>
+        <div class="metric"><b>3.0.1</b><span>demo server, /health healthy</span></div>
+        <div class="metric"><b>re-run today</b><span>build + test: all green</span></div>
       </div>
       <table class="table">
         <tr><th>Gate</th><th>Coverage</th><th>Result</th></tr>
-        <tr><td>Rust gate</td><td>fmt · clippy -D warnings · build · test</td><td><span class="accent">pass</span></td></tr>
-        <tr><td>Consent</td><td>friendship ≠ consent · exact precision · pause/revoke · expiry · owner-only</td><td><span class="accent">10/10</span></td></tr>
-        <tr><td>Today / notes</td><td>owner-only trail and notes · validation · 401</td><td><span class="accent">2/2</span></td></tr>
-        <tr><td>Contract / assets</td><td>CSRF · owner paths · CSP · no API cache</td><td><span class="accent">22/22</span></td></tr>
-        <tr><td>Offline</td><td>install · map offline · local search</td><td><span class="accent">7/7 manual</span></td></tr>
-        <tr><td>Artifact</td><td>APK signature, versionCode, ABIs</td><td><span class="accent">verified</span></td></tr>
+        <tr><td>Rust gate</td><td>fmt · clippy -D warnings · build · test (build + test re-run 2 Dec)</td><td><span class="accent">pass</span></td></tr>
+        <tr><td>Consent</td><td>friendship ≠ consent · exact precision · pause/revoke · expiry · owner-only</td><td><span class="accent">pass</span></td></tr>
+        <tr><td>Today / notes</td><td>owner-only trail and notes · validation · 401</td><td><span class="accent">pass</span></td></tr>
+        <tr><td>Contract / assets</td><td>CSRF · owner paths · CSP · no API cache</td><td><span class="accent">pass</span></td></tr>
+        <tr><td>Offline</td><td>install · map offline · local search</td><td><span class="accent">7/7 manual (v2.6.1)</span></td></tr>
+        <tr><td>Artifact</td><td>versionCode 30001, SHA256SUMS for every file</td><td><span class="accent">release notes</span></td></tr>
       </table>
       <div class="num">10 / 13</div>
     </section>
@@ -296,13 +296,13 @@
       <div class="grid-2" style="grid-template-columns: 0.95fr 1.05fr; align-items:center;">
         <div>
           <ol class="bullets" style="margin-left:1.2rem;">
-            <li>Sign in as A; show the online map and the Chișinău → Bălți route.</li>
-            <li>B shares <b>exact</b> for <b>1 hour</b>, confirms the summary.</li>
-            <li>A refreshes: exact point is visible.</li>
-            <li>B pauses → A sees nothing; B resumes → back; B revokes → gone.</li>
-            <li>A: Today trail + private photo note.</li>
-            <li>A: go offline (no reload), map + search Bălți.</li>
-            <li>Close on the phone Today tab.</li>
+            <li>Start <b>scripts/demo.ps1</b>; sign in as Alice; Moldova map from the local pack.</li>
+            <li>Search Bălți; set Chișinău as origin; route.</li>
+            <li>Friends: Bob and Carol; Alice shares with one, confirms the dialog.</li>
+            <li>Bob pauses → Alice sees nothing; resumes → back; revokes → gone.</li>
+            <li>Today trail and private note.</li>
+            <li>Chats: message Bob; safety number behind the info button.</li>
+            <li>Close on the emergency alert (SOS) card: confirm-first send.</li>
           </ol>
           <p class="caption">Full steps and fallbacks: <b>Demo-Script.md</b></p>
         </div>
@@ -322,24 +322,24 @@
           <h3>Known limits</h3>
           <ul>
             <li>Admin demo needs DB promotion; no seeded admin.</li>
-            <li>MFA login works; web enrolment is not built.</li>
+            <li>Public Render deployment is suspended; the demo runs locally.</li>
             <li>Offline web: no cold start; reload lands on Sign in.</li>
             <li>Native photos are not built.</li>
             <li>Trail = explicit publishes, not background GPS.</li>
             <li>Audit: 9 unmaintained/unsound deps accepted.</li>
-            <li>No per-IP auth limit; session cache is per replica.</li>
+            <li>Keychain master key and per-request DB reload: plans only.</li>
           </ul>
         </div>
         <div>
           <h3>Next</h3>
           <ul>
             <li>Admin bootstrap without SQL.</li>
-            <li>Web MFA + account recovery.</li>
+            <li>Email password recovery.</li>
             <li>Friend-visible notes with per-note consent.</li>
             <li>Offline web routing.</li>
             <li>Mobile photo picker.</li>
             <li>Targeted queries + load test; deterministic CI.</li>
-            <li>Per-IP auth limits; cookie/HSTS hardening.</li>
+            <li>Move the keychain master key to Keystore/DPAPI.</li>
             <li>Replace chrono; shrink audit ignores.</li>
           </ul>
         </div>
@@ -351,7 +351,7 @@
       <div class="eyebrow">Thank you</div>
       <div class="big">Privacy is<br />the product.</div>
       <p class="sub">Explicit, directional, precise by choice, revocable - and enforced by the server.</p>
-      <p class="url">https://pinpoint-uj4y.onrender.com</p>
+      <p class="url">github.com/Prince-of-Nothing/Pinpoint</p>
       <p class="muted" style="margin-top:0.4rem;">Questions?</p>
       <div class="num">13 / 13</div>
     </section>

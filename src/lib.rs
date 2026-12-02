@@ -38,6 +38,7 @@ pub mod map_search;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mobile;
 pub mod models;
+pub mod nicknames;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod offline_install;
 #[cfg(not(target_arch = "wasm32"))]

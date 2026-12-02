@@ -108,11 +108,15 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             theme::card_title(ui, "Friends");
             ui.add_space(4.0);
+            let nicknames = self.nicknames_snapshot();
             let accepted: Vec<Friendship> = friendships
                 .iter()
                 .filter(|f| f.status == "accepted")
                 .cloned()
                 .collect();
+            if self.nickname_target.is_some() {
+                self.draw_nickname_editor(ui);
+            }
             if accepted.is_empty() {
                 ui.label("No accepted friends yet.");
             } else {
@@ -131,9 +135,24 @@ impl PinpointAppUI {
                         locations.iter().find(|loc| loc.user_id == friend_id),
                         now,
                     );
+                    let nickname = nicknames.get(&friend_id).cloned();
                     ui.vertical(|ui| {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(&name);
+                            let shown = nickname.clone().unwrap_or_else(|| name.clone());
+                            avatar(ui, &shown, friend_id);
+                            match &nickname {
+                                Some(nick) => {
+                                    ui.label(nick);
+                                    theme::caption(ui, format!("({name})"));
+                                }
+                                None => {
+                                    ui.label(&name);
+                                }
+                            }
+                            if ui.button("Nickname").clicked() {
+                                self.nickname_target = Some(friend_id);
+                                self.nickname_draft = nickname.clone().unwrap_or_default();
+                            }
                             if ui.button("Message").clicked() {
                                 self.select_message_friend(friend_id, ctx);
                                 self.app.set_screen(CurrentScreen::Messages);
@@ -203,6 +222,79 @@ pub(crate) fn friend_sharing_line(share: Option<&FriendLocation>, now_unix: i64)
         None => "time unknown".to_string(),
     };
     format!("{precision} · {age}")
+}
+
+/// A round avatar with the friend's initials. The colour comes from the friend's
+/// id, so it stays the same for that friend.
+fn avatar(ui: &mut egui::Ui, name: &str, friend_id: i64) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
+    let hue = crate::nicknames::avatar_hue(friend_id) / 360.0;
+    let fill = egui::Color32::from(egui::ecolor::Hsva::new(hue, 0.45, 0.55, 1.0));
+    ui.painter().circle_filled(rect.center(), 14.0, fill);
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        crate::nicknames::initials(name),
+        egui::FontId::proportional(12.0),
+        egui::Color32::WHITE,
+    );
+}
+
+impl PinpointAppUI {
+    /// The nicknames on this device. The file is read once and kept until a
+    /// nickname is saved.
+    fn nicknames_snapshot(&mut self) -> std::collections::BTreeMap<i64, String> {
+        if self.nickname_cache.is_none() {
+            self.nickname_cache = Some(
+                crate::nicknames::NicknameStore::default_location()
+                    .load()
+                    .unwrap_or_default(),
+            );
+        }
+        self.nickname_cache.clone().unwrap_or_default()
+    }
+
+    /// The nickname editor: a text box, Save and Cancel. It says plainly that the
+    /// nickname stays on this device.
+    fn draw_nickname_editor(&mut self, ui: &mut egui::Ui) {
+        let Some(target) = self.nickname_target else {
+            return;
+        };
+        ui.vertical(|ui| {
+            theme::caption(
+                ui,
+                "Nickname, on this device only. Your friend never sees it.",
+            );
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.nickname_draft)
+                        .char_limit(crate::nicknames::MAX_NICKNAME_CHARS)
+                        .hint_text("Nickname"),
+                );
+                if theme::primary_button(ui, "Save").clicked() {
+                    self.save_nickname(target);
+                }
+                if ui.button("Cancel").clicked() {
+                    self.nickname_target = None;
+                    self.nickname_draft.clear();
+                }
+            });
+        });
+    }
+
+    fn save_nickname(&mut self, friend_id: i64) {
+        let draft = self.nickname_draft.clone();
+        match crate::nicknames::NicknameStore::default_location().set(friend_id, &draft) {
+            Ok(()) => {
+                self.nickname_cache = None;
+                self.nickname_target = None;
+                self.nickname_draft.clear();
+                self.app
+                    .set_notice(Some("Nickname saved on this device.".to_string()));
+            }
+            Err(error) => self.app.set_error(Some(error.to_string())),
+        }
+    }
 }
 
 #[cfg(test)]

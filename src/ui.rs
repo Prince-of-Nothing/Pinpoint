@@ -462,6 +462,11 @@ pub struct PinpointAppUI {
     /// Arrival and leave state for saved places (see `ui/place_watch.rs`).
     place_watch: crate::place_alerts::PlaceWatch,
     place_last_check: Option<std::time::Instant>,
+    /// Nicknames on this device, read once and refreshed after each save.
+    nickname_cache: Option<std::collections::BTreeMap<i64, String>>,
+    /// The friend whose nickname is being edited, and the text typed so far.
+    nickname_target: Option<i64>,
+    nickname_draft: String,
     track_selected: Option<String>,
     track_import_text: String,
     // Bookmarks
@@ -629,6 +634,9 @@ impl PinpointAppUI {
             track_cache: track_card::TrackCache::default(),
             place_watch: crate::place_alerts::PlaceWatch::default(),
             place_last_check: None,
+            nickname_cache: None,
+            nickname_target: None,
+            nickname_draft: String::new(),
             track_selected: None,
             track_import_text: String::new(),
             bookmark_name: String::new(),

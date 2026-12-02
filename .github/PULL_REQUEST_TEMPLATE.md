@@ -29,6 +29,7 @@
 - [ ] `docker compose config --quiet` passes (if infra touched)
 - [ ] `CHANGELOG.md` `[Unreleased]` updated (Added/Changed/Fixed/Removed)
 - [ ] Docs/ADR updated in the same PR
+- [ ] UI change: keyboard focus, labels and contrast checked, or the gap is noted in `ACCESSIBILITY.md`
 - [ ] No secrets, tokens, keystores or real user data
 - [ ] No `Co-authored-by:` trailers on any commit (owner-only authorship, see `AGENTS.md`)
 

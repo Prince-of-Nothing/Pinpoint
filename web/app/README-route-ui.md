@@ -219,7 +219,11 @@ the route is set; do not fit on every Start.
 
 - GPS following and off-route detection (the existing `nav.js` geolocation
   stream, or a new adapter).
-- Voice guidance via platform TTS or `SpeechSynthesis` (design M6 stretch).
+- Voice guidance: the web route page speaks each turn through `SpeechSynthesis`
+  (400 m, 100 m, then now; off route; arrival). It is off by default and
+  remembered per browser; the Voice button is hidden for hosts that do not pass
+  `voiceGuidance`. Native Android and iOS speech are not built, and the browser
+  speech path needs checking on a device with voices.
 - Persisting route history, sharing, GPX/KML export (existing `nav.js`).
 - The map itself and offline pack management.
 

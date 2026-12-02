@@ -13,6 +13,7 @@ The per-item flagged list for this release is in
 ## [Unreleased]
 
 ### Added
+- [FEATURE] Route: voice guidance on the web route page. Turn on the Voice button and each turn is spoken at 400 m, at 100 m and when it is due, with off-route and arrival announced once. It is off by default and remembered in this browser. It uses the browser's speech synthesis, so it needs a device with a voice. Native Android and iOS speech are not built yet.
 - [FEATURE] Route: the offline route page has stop controls. Add up to six stops between A and B, typed as coordinates, remove any of them, and the route goes through them in order. A re-route from your position keeps the stops.
 - [FEATURE] Route: the on-device router behind `/map/route` takes up to six `via` stops and routes through them in order, so an offline route can pass stops. The offline route screen does not offer stops yet; online routing already does.
 - [FEATURE] Search: when the Pinpoint server cannot be reached, place search answers from the offline place index installed on the device (`packs/<region>/*-search.sqlite`), and says so. The index is read-only and shared with the offline index builder. Downloading the index with a region is not built yet.

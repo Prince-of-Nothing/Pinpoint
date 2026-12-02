@@ -105,6 +105,8 @@ jobs:
         run: node web/app/test/social-poll.mjs
       - name: SOS UI checks
         run: node web/app/test/sos-ui.mjs
+      - name: Voice guidance checks
+        run: node web/app/test/voice-guidance.mjs
       - name: Map layer checks
         run: node web/app/test/map-layers.mjs
       - name: Search feedback checks

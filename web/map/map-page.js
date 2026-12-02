@@ -3,6 +3,7 @@
     import { createMap } from "./map.js";
     import { createRouteUI, formatViaParam } from "../app/route-ui.js";
     import { guide } from "../app/guidance.js";
+    import { createVoiceGuide } from "../app/voice-guidance.js";
 
     // The native shell passes a random per-launch token in the URL fragment.
     // Read it once, then drop it from the address bar and history so it is not
@@ -1248,6 +1249,40 @@
     let navigating = false;
     let guidanceState = null;
 
+    // Spoken turn prompts (web/app/voice-guidance.js). Speech uses the browser's
+    // speechSynthesis; where it is missing, the Voice button stays disabled.
+    const VOICE_STORAGE_KEY = "pinpoint.voiceGuidance";
+    const voiceAvailable =
+      typeof window.speechSynthesis !== "undefined" &&
+      typeof window.SpeechSynthesisUtterance === "function";
+    function readVoicePreference() {
+      try {
+        return localStorage.getItem(VOICE_STORAGE_KEY) === "1";
+      } catch {
+        return false;
+      }
+    }
+    function saveVoicePreference(value) {
+      try {
+        localStorage.setItem(VOICE_STORAGE_KEY, value ? "1" : "0");
+      } catch {
+        // Private browsing or storage disabled: the choice lasts this page.
+      }
+    }
+    function speakPrompt(text) {
+      if (!voiceAvailable) return;
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = "en-US";
+      window.speechSynthesis.speak(utterance);
+    }
+    function stopSpeaking() {
+      if (voiceAvailable) window.speechSynthesis.cancel();
+    }
+    const voiceGuide = createVoiceGuide({
+      speak: speakPrompt,
+      enabled: voiceAvailable && readVoicePreference(),
+    });
+
     function setGuidanceNote(text) {
       if (!guidanceBanner) return;
       guidanceBanner.hidden = false;
@@ -1258,9 +1293,11 @@
       navigating = Boolean(active);
       guidanceState = null;
       if (!navigating) {
+        stopSpeaking();
         if (guidanceBanner) guidanceBanner.hidden = true;
         return;
       }
+      voiceGuide.reset();
       if (selfWatchId === null) {
         firstFix = true;
         setFollowState(true);
@@ -1292,6 +1329,7 @@
         previous: guidanceState || {},
       });
       guidanceState = state;
+      voiceGuide.update(state);
       if (state.arrived) {
         routeUI.stop();
         setGuidanceNote("You have arrived.");
@@ -1329,6 +1367,15 @@
           if (reason === "clear") handle?.clearRoute();
         },
         onNavigate: handleNavigate,
+        voiceGuidance: {
+          enabled: voiceGuide.isEnabled(),
+          available: voiceAvailable,
+          onChange: ({ enabled }) => {
+            saveVoicePreference(enabled);
+            voiceGuide.setEnabled(enabled);
+            if (!enabled) stopSpeaking();
+          },
+        },
       });
 
       const fromInput = routeUI.element.querySelector('input[name="from"]');

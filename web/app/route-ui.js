@@ -233,6 +233,9 @@ function makeElement(tag, className, text) {
  *   Called when guidance starts (`active: true`) or stops (`active: false`).
  *   Called after a route is displayed (including `setRoute`), so the host can
  *   draw the line and fit the map.
+ * @param {{enabled?: boolean, available?: boolean, onChange?: (event: {enabled: boolean}) => void}} [options.voiceGuidance]
+ *   The Voice button. `available: false` disables it (no speech on this page).
+ *   `onChange` runs when the user toggles it; the host speaks the prompts.
  * @param {(event: {reason: "stop"|"clear", route: object|null}) => void} [options.onCancel]
  *   Called for user-initiated cancellation. `reason: "stop"` ends guidance but
  *   keeps the route; `"clear"` means the route should be removed from the map.
@@ -247,7 +250,14 @@ function makeElement(tag, className, text) {
  *   destroy: () => void,
  * }}
  */
-export function createRouteUI({ container, route, onRoute, onCancel, onNavigate } = {}) {
+export function createRouteUI({
+  container,
+  route,
+  onRoute,
+  onCancel,
+  onNavigate,
+  voiceGuidance,
+} = {}) {
   const host =
     typeof container === "string" ? document.querySelector(container) : container;
   if (!host || typeof host.appendChild !== "function") {
@@ -473,7 +483,34 @@ export function createRouteUI({ container, route, onRoute, onCancel, onNavigate 
   clearButton.dataset.action = "clear";
   clearButton.disabled = true;
 
-  actions.append(routeButton, navButton, nextButton, clearButton);
+  // Spoken prompts. The host decides whether speech exists here (`available`)
+  // and remembers the choice (`onChange`). Off unless the host turns it on.
+  const voiceOptions = voiceGuidance && typeof voiceGuidance === "object" ? voiceGuidance : {};
+  const voiceAvailable = voiceOptions.available !== false;
+  let voiceOn = voiceAvailable && Boolean(voiceOptions.enabled);
+  const voiceButton = makeElement(
+    "button",
+    "pinpoint-route__button pinpoint-route__button--quiet",
+    voiceOn ? "Voice on" : "Voice off",
+  );
+  voiceButton.type = "button";
+  voiceButton.dataset.action = "voice";
+  voiceButton.setAttribute("aria-pressed", String(voiceOn));
+  voiceButton.disabled = !voiceAvailable;
+  // A host that passes no voice options has no speaker, so there is no button.
+  voiceButton.hidden = !voiceGuidance;
+  voiceButton.title = voiceAvailable
+    ? "Speak each turn as you approach it"
+    : "Spoken directions are not available on this device";
+  voiceButton.addEventListener("click", () => {
+    if (destroyed || !voiceAvailable) return;
+    voiceOn = !voiceOn;
+    voiceButton.textContent = voiceOn ? "Voice on" : "Voice off";
+    voiceButton.setAttribute("aria-pressed", String(voiceOn));
+    safeInvoke(voiceOptions.onChange, { enabled: voiceOn }, "voiceGuidance.onChange");
+  });
+
+  actions.append(routeButton, navButton, nextButton, voiceButton, clearButton);
 
   const errorEl = makeElement("p", "pinpoint-route__error");
   errorEl.dataset.role = "error";

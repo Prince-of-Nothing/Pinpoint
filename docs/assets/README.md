@@ -4,9 +4,8 @@ This directory contains visual assets referenced throughout the documentation.
 
 ## Structure
 
-- **`architecture/`** - System architecture diagrams, component interactions, and data flow visualizations
-- **`ui-flows/`** - User interface screenshots, wireframes, and interaction flows from Figma
-- **`data-models/`** - Entity relationship diagrams, database schemas, and data structure visualizations
+- **`presentation/`** - Report screenshots, architecture diagrams and the demo video
+- **Root `*.png`** - Native and web app screenshots referenced by the UI docs
 
 ## Adding Assets
 
@@ -16,7 +15,7 @@ This directory contains visual assets referenced throughout the documentation.
 3. In the right sidebar, click "Export"
 4. Choose PNG or SVG format (SVG preferred for diagrams, PNG for UI screens)
 5. Save to the appropriate subdirectory with a descriptive name
-6. Reference in markdown using: `![Description](../assets/subdir/filename.png)`
+6. Reference in markdown using: `![Description](presentation/app-map.png)`
 
 ### Naming Convention
 - Use lowercase with hyphens: `location-sharing-flow.png`
@@ -25,7 +24,8 @@ This directory contains visual assets referenced throughout the documentation.
 
 ## Current Assets
 
-*No assets currently stored in repository.* 
+The screenshots and diagrams used by the report are in `presentation/`; the
+native and web app screenshots are at the top level.
 
 **Note:** Due to repository size constraints, consider:
 - Using SVG for diagrams where possible

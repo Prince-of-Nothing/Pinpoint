@@ -39,7 +39,7 @@ None. Every commit in the release range had a clear purpose or was internal-only
 
 ## Sources
 
-- Clone: `C:\Users\Dinusauuuur\AppData\Local\Temp\opencode\pinpoint-release-clone`, made with `git clone --filter=blob:none --no-checkout https://github.com/Prince-of-Nothing/Pinpoint.git`. Never checked out.
+- Clone: `<temp>\opencode\pinpoint-release-clone`, made with `git clone --filter=blob:none --no-checkout https://github.com/Prince-of-Nothing/Pinpoint.git`. Never checked out.
 - At clone time `origin/main` already contained the release merge `5d895d0`, so a literal `main..Beta` was one commit (`df209f9`). The notes therefore use the release merge's first parent `9776132` and second parent `5a8954f`: the 70 non-merge commits the release brings. `df209f9` only merges main's dependency bumps back into Beta.
 - Count check: the clone shows 72 commits (70 non-merge) between main's pre-merge tip `9776132` and the release tip `5a8954f`, not the 96 named at dispatch. The 96 came from the stale local `main` (`09d81dda`), which predates the release merge and still counts commits that are already on `origin/main`.
 - Commands used:

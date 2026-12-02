@@ -4,7 +4,7 @@ Date: YYYY-MM-DD
 
 ## Status
 
-Proposed | Accepted | Rejected | Deprecated | Superseded by `ADR-NNNN`
+Proposed | Accepted | Rejected | Deprecated | Superseded by ADR-NNNN (replace `NNNN-title.md` with the real file name)
 
 ## Context
 

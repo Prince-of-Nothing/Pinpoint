@@ -1287,7 +1287,30 @@ impl PinpointAppUI {
                             d.search_error = None;
                         }
                         Err(e) => {
-                            app.data().lock().unwrap().search_error = Some(e.to_string());
+                            // The server cannot be reached: answer from the place index
+                            // installed on this device, so search still works offline.
+                            let local = crate::offline_search::search_installed(&query, 8).map(
+                                |hits| {
+                                    crate::offline_search::to_search_places(&hits, Some((lat, lon)))
+                                },
+                            );
+                            match local {
+                                Ok(results) if !results.is_empty() => {
+                                    {
+                                        let data = app.data();
+                                        let mut d = data.lock().unwrap();
+                                        d.search_results = results;
+                                        d.search_error = None;
+                                    }
+                                    app.set_notice(Some(
+                                        "The server cannot be reached, so these places come from the offline index on this device."
+                                            .to_string(),
+                                    ));
+                                }
+                                _ => {
+                                    app.data().lock().unwrap().search_error = Some(e.to_string());
+                                }
+                            }
                         }
                     }
                 }

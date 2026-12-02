@@ -1,6 +1,9 @@
 # Native/desktop offline search (per region)
 
-**Status:** Proposed · 2026-11-17 · Search slice of
+**Status:** Native fallback built · 2026-12-02 (`src/offline_search.rs`). When the
+server cannot be reached, the native search answers from a `*-search.sqlite`
+installed under `packs/`. Downloading that index in the region catalog is not
+built yet: the catalog lists no search asset. Proposed 2026-11-17 · Search slice of
 `docs/superpowers/specs/2026-11-17-global-maps-design.md`; native counterpart
 to `web/map/search.js`. Related: ADR-0020, `global-maps-test-plan.md`.
 

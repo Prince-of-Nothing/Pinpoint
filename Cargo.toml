@@ -69,7 +69,7 @@ required-features = ["offline-build"]
 
 [features]
 default = []
-offline-build = ["dep:rusqlite", "dep:osmpbfreader"]
+offline-build = ["dep:osmpbfreader"]
 # Native desktop WebView window for the shared MapLibre page (`web/map/`).
 # Opt-in: the default egui build stays unchanged and Linux only needs the
 # WebKitGTK system libraries when this feature is enabled.
@@ -79,7 +79,6 @@ map-webview = ["dep:wry", "dep:tao"]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 anyhow = "1.0"
-rusqlite = { version = "0.41", features = ["bundled"], optional = true }
 osmpbfreader = { version = "0.19", optional = true }
 tracing = "0.1"
 tracing-subscriber = "0.3"
@@ -114,6 +113,10 @@ ed25519-dalek = { version = "2", features = ["rand_core"] }
 hkdf = "0.12"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# On-device place search (src/offline_search.rs) reads the installed FTS5 index,
+# so SQLite is always linked on native targets. `bundled` keeps the build free of
+# a system SQLite.
+rusqlite = { version = "0.41", features = ["bundled"] }
 # On-device routing engine (`tools/native-router`): A* over a local OSM graph
 # cache with road names and maneuvers. It has no HTTP client and no online
 # fallback; the map servers only hand it coordinates (ADR: local routing).

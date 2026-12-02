@@ -5,6 +5,14 @@
 //! idempotent (`IF NOT EXISTS`), so old databases (created by the legacy
 //! CREATE-block) converge by simply recording versions. New tables/columns
 //! go here — never ad-hoc DDL elsewhere.
+//!
+//! Every service runs these as its own least-privilege role, and Postgres
+//! checks table ownership for `CREATE INDEX` and `ALTER TABLE` before it looks
+//! at `IF NOT EXISTS`. A role that does not own the table therefore fails even
+//! when the index or column is already there. The runner below checks the
+//! catalog first and skips what exists; what it cannot create it leaves for the
+//! table owner's service (see `apply_migrations`). Index and column statements
+//! must keep the exact shapes `owned_object` recognises, which a test enforces.
 
 pub const MIGRATIONS: &[(u32, &str, &[&str])] = &[
     (
@@ -171,9 +179,227 @@ pub const MIGRATIONS: &[(u32, &str, &[&str])] = &[
             "CREATE TABLE IF NOT EXISTS pinpoint_email_changes (user_id BIGINT PRIMARY KEY, new_email TEXT NOT NULL, code_digest TEXT NOT NULL, attempts INT NOT NULL DEFAULT 0, expires_at BIGINT NOT NULL, created_at BIGINT NOT NULL)",
         ],
     ),
+    (
+        21,
+        "account_nonce",
+        &[
+            // A new account can reuse an id after a database reset. Clients
+            // namespace their local encryption keys by this value instead.
+            "ALTER TABLE pinpoint_users ADD COLUMN IF NOT EXISTS account_nonce TEXT NOT NULL DEFAULT gen_random_uuid()::text",
+            "CREATE UNIQUE INDEX IF NOT EXISTS pinpoint_users_account_nonce_key ON pinpoint_users (account_nonce) WHERE account_nonce <> ''",
+        ],
+    ),
+    (
+        22,
+        "shared_rate_limits",
+        &[
+            // Login and registration counters must be shared by every auth
+            // replica; a per-process counter doubles the effective limit.
+            "CREATE TABLE IF NOT EXISTS pinpoint_rate_limits (bucket_key TEXT PRIMARY KEY, window_start BIGINT NOT NULL, count INT NOT NULL)",
+            r#"DO $$ BEGIN
+                   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_auth') THEN
+                       EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_rate_limits TO pinpoint_auth';
+                   END IF;
+                   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_users') THEN
+                       EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_rate_limits TO pinpoint_users';
+                   END IF;
+                   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_diag') THEN
+                       EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_rate_limits TO pinpoint_diag';
+                   END IF;
+                   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_locations') THEN
+                       EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_rate_limits TO pinpoint_locations';
+                   END IF;
+                   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_messages') THEN
+                       EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_rate_limits TO pinpoint_messages';
+                   END IF;
+               END $$"#,
+        ],
+    ),
 ];
 
+/// Serialises migration runs across every service and replica. Without it,
+/// ten processes booting together race to create the same index and the losers
+/// fail on a catalog unique violation. A transaction-scoped advisory lock is
+/// released on commit or rollback; the services' own `persist` locks use the
+/// small integers 1 to 8, so this key cannot collide with them.
+const MIGRATION_LOCK_KEY: i64 = 0x5049_4E4D_4947_5231;
+
+/// SQLSTATE for "must be owner of table" and "permission denied".
+const INSUFFICIENT_PRIVILEGE: &str = "42501";
+
+/// An object a migration statement would create, for statements that
+/// Postgres only lets the table owner run.
+#[derive(Debug, PartialEq, Eq)]
+enum OwnedObject<'a> {
+    Index(&'a str),
+    Column { table: &'a str, column: &'a str },
+}
+
+/// Recognise `CREATE [UNIQUE] INDEX IF NOT EXISTS <name> ON ...` and
+/// `ALTER TABLE <table> ADD COLUMN IF NOT EXISTS <column> ...`.
+fn owned_object(statement: &str) -> Option<OwnedObject<'_>> {
+    let words: Vec<&str> = statement.split_whitespace().collect();
+    let at = |start: usize, expected: &[&str]| {
+        words.get(start..start + expected.len()).is_some_and(|got| {
+            got.iter()
+                .zip(expected)
+                .all(|(a, b)| a.eq_ignore_ascii_case(b))
+        })
+    };
+    if at(0, &["CREATE"]) {
+        let index = if at(1, &["UNIQUE"]) { 2 } else { 1 };
+        if at(index, &["INDEX", "IF", "NOT", "EXISTS"]) {
+            return words.get(index + 4).map(|name| OwnedObject::Index(name));
+        }
+    }
+    if at(0, &["ALTER", "TABLE"]) && at(3, &["ADD", "COLUMN", "IF", "NOT", "EXISTS"]) {
+        return Some(OwnedObject::Column {
+            table: words.get(2)?,
+            column: words.get(8)?,
+        });
+    }
+    None
+}
+
+/// Whether the object is already in the catalog. The catalog is readable by
+/// every role, so this works for roles that do not own the table.
+async fn object_exists(conn: &mut sqlx::PgConnection, object: &OwnedObject<'_>) -> bool {
+    let found = match object {
+        OwnedObject::Index(name) => {
+            sqlx::query_scalar::<_, bool>("SELECT to_regclass($1) IS NOT NULL")
+                .bind(*name)
+                .fetch_one(&mut *conn)
+                .await
+        }
+        OwnedObject::Column { table, column } => {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass($1) AND attname = $2 AND NOT attisdropped)",
+            )
+            .bind(*table)
+            .bind(*column)
+            .fetch_one(&mut *conn)
+            .await
+        }
+    };
+    found.unwrap_or(false)
+}
+
+fn is_insufficient_privilege(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(|db| db.code())
+        .is_some_and(|code| code == INSUFFICIENT_PRIVILEGE)
+}
+
+enum Outcome {
+    /// Every statement ran or was already satisfied, and the version is recorded.
+    Recorded,
+    /// Another service recorded it while this one waited for the lock.
+    AlreadyRecorded,
+    /// Some statements need table ownership this role lacks. What could be done
+    /// is kept; the version stays unrecorded so the owner's service finishes it.
+    Incomplete,
+    Failed,
+    /// The pool gave no connection; the later migrations would fail the same way.
+    Unavailable,
+}
+
+async fn apply_one(pool: &sqlx::PgPool, version: u32, name: &str, statements: &[&str]) -> Outcome {
+    use sqlx::Acquire;
+
+    let Ok(mut tx) = pool.begin().await else {
+        return Outcome::Unavailable;
+    };
+    if sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(MIGRATION_LOCK_KEY)
+        .execute(&mut *tx)
+        .await
+        .is_err()
+    {
+        let _ = tx.rollback().await;
+        return Outcome::Failed;
+    }
+    let recorded = sqlx::query_scalar::<_, i32>(
+        "SELECT version FROM pinpoint_schema_migrations WHERE version = $1",
+    )
+    .bind(version as i32)
+    .fetch_optional(&mut *tx)
+    .await;
+    if matches!(recorded, Ok(Some(_))) {
+        let _ = tx.rollback().await;
+        return Outcome::AlreadyRecorded;
+    }
+
+    let mut blocked = 0usize;
+    for statement in statements {
+        if let Some(object) = owned_object(statement) {
+            if object_exists(&mut tx, &object).await {
+                continue;
+            }
+        }
+        // A savepoint per statement: a refused statement must not abort the
+        // rest of the migration.
+        let Ok(mut step) = tx.begin().await else {
+            let _ = tx.rollback().await;
+            return Outcome::Failed;
+        };
+        match sqlx::query(statement).execute(&mut *step).await {
+            Ok(_) => {
+                if step.commit().await.is_err() {
+                    let _ = tx.rollback().await;
+                    return Outcome::Failed;
+                }
+            }
+            Err(error) if is_insufficient_privilege(&error) => {
+                eprintln!(
+                    "migration {version} ({name}): this role may not run `{statement}`: {error}"
+                );
+                let _ = step.rollback().await;
+                blocked += 1;
+            }
+            Err(error) => {
+                eprintln!("migration {version} ({name}) failed at `{statement}`: {error}");
+                drop(step);
+                let _ = tx.rollback().await;
+                return Outcome::Failed;
+            }
+        }
+    }
+
+    if blocked > 0 {
+        eprintln!(
+            "migration {version} ({name}) is incomplete: {blocked} statement(s) need privileges this role lacks, usually ownership of a table or sequence. The service whose role owns it finishes the migration on its next boot."
+        );
+        let _ = tx.commit().await;
+        return Outcome::Incomplete;
+    }
+    let recorded = sqlx::query(
+        "INSERT INTO pinpoint_schema_migrations (version, name) VALUES ($1, $2) ON CONFLICT (version) DO NOTHING",
+    )
+    .bind(version as i32)
+    .bind(name)
+    .execute(&mut *tx)
+    .await;
+    if let Err(error) = recorded {
+        eprintln!("migration {version} ({name}) could not be recorded: {error}");
+        let _ = tx.rollback().await;
+        return Outcome::Failed;
+    }
+    if tx.commit().await.is_ok() {
+        Outcome::Recorded
+    } else {
+        Outcome::Failed
+    }
+}
+
 /// Apply all pending migrations (idempotent, recorded in version table).
+///
+/// Each service runs this as its own role, so a role that does not own a table
+/// cannot always run the DDL for it. Statements whose object already exists are
+/// skipped without asking Postgres to check ownership; a statement that is
+/// refused for lack of ownership is skipped and the migration is left
+/// unrecorded, so the service whose role owns the table completes it. Nothing
+/// here stops a service from starting.
 pub async fn apply_migrations(pool: &sqlx::PgPool) -> Vec<u32> {
     let _ = sqlx::query(
         "CREATE TABLE IF NOT EXISTS pinpoint_schema_migrations (version INT PRIMARY KEY, name TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())",
@@ -190,72 +416,18 @@ pub async fn apply_migrations(pool: &sqlx::PgPool) -> Vec<u32> {
         if done.contains(&(*version as i32)) {
             continue;
         }
-        let mut tx = match pool.begin().await {
-            Ok(tx) => tx,
-            Err(_) => return newly,
-        };
-        let mut ok = true;
-        for stmt in *statements {
-            if let Err(error) = sqlx::query(stmt).execute(&mut *tx).await {
-                eprintln!("migration {version} ({name}) failed at `{stmt}`: {error}");
-                ok = false;
-                break;
-            }
+        match apply_one(pool, *version, name, statements).await {
+            Outcome::Recorded => newly.push(*version),
+            Outcome::Unavailable => return newly,
+            Outcome::AlreadyRecorded | Outcome::Incomplete | Outcome::Failed => {}
         }
-        if !ok {
-            // End-state fallback (v10 only): an aborted transaction cannot
-            // run further queries, so roll back first, then verify the
-            // desired state outside the transaction. Older DBs created the
-            // MFA columns via legacy DDL; the least-privilege service roles
-            // cannot ALTER, but the columns still exist — record as applied.
-            let _ = tx.rollback().await;
-            if *version != 10 {
-                continue;
-            }
-            let cols: Vec<(i64,)> = sqlx::query_as(
-                "SELECT count(*) FROM information_schema.columns WHERE table_name = 'pinpoint_users' AND column_name IN ('totp_secret','mfa_enabled','mfa_last_step')",
-            )
-            .fetch_all(pool)
-            .await
-            .unwrap_or_default();
-            ok = cols.first().map(|(c,)| *c == 3).unwrap_or(false);
-            if !ok {
-                continue;
-            }
-            let _ = sqlx::query(
-                "INSERT INTO pinpoint_schema_migrations (version, name) VALUES ($1, $2) ON CONFLICT (version) DO NOTHING",
-            )
-            .bind(*version as i32)
-            .bind(*name)
-            .execute(pool)
-            .await;
-            newly.push(*version);
-            continue;
-        }
-        if ok
-            && sqlx::query(
-                "INSERT INTO pinpoint_schema_migrations (version, name) VALUES ($1, $2) ON CONFLICT (version) DO NOTHING",
-            )
-            .bind(*version as i32)
-            .bind(*name)
-            .execute(&mut *tx)
-            .await
-            .is_ok()
-        {
-            newly.push(*version);
-        }
-        let _ = if ok {
-            tx.commit().await
-        } else {
-            tx.rollback().await
-        };
     }
     newly
 }
 
 #[cfg(test)]
 mod tests {
-    use super::MIGRATIONS;
+    use super::{owned_object, OwnedObject, MIGRATIONS};
 
     #[test]
     fn observability_migration_is_ordered_and_complete() {
@@ -285,4 +457,57 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn owned_object_reads_index_and_column_statements() {
+        assert_eq!(
+            owned_object("CREATE INDEX IF NOT EXISTS idx_a ON t(x)"),
+            Some(OwnedObject::Index("idx_a"))
+        );
+        assert_eq!(
+            owned_object("create unique index if not exists idx_b ON t (x) WHERE x <> ''"),
+            Some(OwnedObject::Index("idx_b"))
+        );
+        assert_eq!(
+            owned_object("ALTER TABLE t ADD COLUMN IF NOT EXISTS c INT NOT NULL DEFAULT 0"),
+            Some(OwnedObject::Column {
+                table: "t",
+                column: "c"
+            })
+        );
+        assert_eq!(owned_object("CREATE TABLE IF NOT EXISTS t (id INT)"), None);
+        assert_eq!(owned_object("CREATE INDEX idx_c ON t(x)"), None);
+        assert_eq!(owned_object("ALTER TABLE t DROP COLUMN c"), None);
+    }
+
+    /// A migration statement a table-less role cannot run must be one the
+    /// runner can skip when the object exists. A new bare `ALTER TABLE` or an
+    /// index without `IF NOT EXISTS` would fail on every boot of every service
+    /// that does not own the table, which is how migrations 16 to 18 broke.
+    #[test]
+    fn every_migration_statement_is_safe_for_a_role_that_does_not_own_the_table() {
+        const SAFE_PREFIXES: [&str; 5] = [
+            "CREATE TABLE IF NOT EXISTS ",
+            "CREATE SEQUENCE IF NOT EXISTS ",
+            "INSERT INTO ",
+            "SELECT setval(",
+            "DO $$",
+        ];
+        for (version, _, statements) in MIGRATIONS {
+            for statement in *statements {
+                let statement = statement.trim_start();
+                let guarded = owned_object(statement).is_some();
+                let plain = SAFE_PREFIXES
+                    .iter()
+                    .any(|prefix| statement.starts_with(prefix));
+                assert!(
+                    guarded || plain,
+                    "migration {version} has a statement the runner cannot make ownership-safe: {statement}"
+                );
+            }
+        }
+    }
 }
+
+#[cfg(test)]
+mod pg_tests;

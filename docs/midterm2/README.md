@@ -3,21 +3,22 @@
 Everything needed for the Midterm 2 documentation, demo and presentation, built
 from the live **v2.6.1** system.
 
-> This package is the **Midterm 2 snapshot (v2.6.1)** and its live-run
-> evidence. The current release is **v3.0.0**; see
+> The report and the deck (`slides.html`, `Pinpoint-Midterm2.pdf`) describe **v3.0.1**. The other files (demo script, Q&A, handout, DAS deck) are the **v2.6.1 snapshot** and its live-run
+> evidence; the Render site they use is suspended. Use `scripts/demo.ps1` instead (see `data/demo/demo-script.md`). See
 > [release notes](../../RELEASE_NOTES.md) and the
 > [evidence index](../evidence/README.md).
 
 | File | What it is | Use |
 |---|---|---|
 | [`Midterm2-Report.md`](./Midterm2-Report.md) | Full report: problem, scope, architecture, consent/security, data, verification, limitations, next steps, traceability | Submit as the written documentation |
-| [`Midterm2-Report.pdf`](./Midterm2-Report.pdf) | 9-page A4 PDF of the report | Submit or print |
+| [`Midterm2-Report.pdf`](./Midterm2-Report.pdf) | 15-page A4 PDF of the report (faculty format) | Submit or print |
 | [`Demo-Script.md`](./Demo-Script.md) | Pre-flight, exact run of show, expected values, fallbacks, 3-minute cut, phone steps | Rehearse and run the live demo |
 | [`Presentation.md`](./Presentation.md) | 13-slide outline with speaker notes, timing and Q&A preparation | Rehearse the talk |
 | [`slides.html`](./slides.html) | Self-contained visual deck (dark Pinpoint theme, keyboard navigation, print to PDF) | Present or export to PDF |
 | [`Pinpoint-Midterm2.pdf`](./Pinpoint-Midterm2.pdf) | 13-slide A4 landscape deck PDF | Present or keep as backup |
 | [`Pinpoint-DAS.pptx`](./Pinpoint-DAS.pptx) | DAS version of the 13-slide deck in the UTM 16:9 template (blue/white, PT Serif/PT Sans, UTM background) | Present in the DAS template |
 | [`Pinpoint-DAS.pdf`](./Pinpoint-DAS.pdf) | PDF export of the DAS deck | Backup or print |
+| [`Design-Rationale.md`](./Design-Rationale.md) / `.pdf` | Why each stack choice was made, what was verified on 2 December and what is still open | Hand in with the report |
 | [`Handout.md`](./Handout.md) | Two-page printable summary of scope, security, evidence and limits | Give to the examiner |
 | [`Checklist.md`](./Checklist.md) | Pre-flight, accounts, phone, offline and evidence checklist | Tick before the defence |
 | [`Q-and-A.md`](./Q-and-A.md) | 20 likely questions with verified/reported/not-built answers | Prepare for questions |
@@ -40,7 +41,7 @@ start docs\midterm2\slides.html
 
 ## What is live
 
-- App: https://pinpoint-uj4y.onrender.com (v2.6.1)
+- App: run `powershell -ExecutionPolicy Bypass -File scripts/demo.ps1` and open http://127.0.0.1:8080 (v3.0.1). The Render site is suspended.
 - Health: https://pinpoint-uj4y.onrender.com/health
 - Release / APK: https://github.com/Prince-of-Nothing/Pinpoint/releases/tag/v2.6.1
 - Source: https://github.com/Prince-of-Nothing/Pinpoint

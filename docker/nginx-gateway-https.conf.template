@@ -121,7 +121,7 @@ server {
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
         access_log off;
         add_header Content-Type application/json;
-        return 200 '{"gateway":"pinpoint-gateway","services":[{"name":"auth","path":"/api/v1/auth/"},{"name":"users","path":"/api/v1/users/,/api/v1/friendships/"},{"name":"locations","path":"/api/v1/locations/"},{"name":"map","path":"/map/"}],"tls":"self-signed"}';
+        return 200 '{"gateway":"pinpoint-gateway","services":[{"name":"auth","path":"/api/v1/auth/"},{"name":"users","path":"/api/v1/users/,/api/v1/friendships/"},{"name":"locations","path":"/api/v1/locations/"},{"name":"map","path":"/map/"},{"name":"web","path":"/"}],"tls":"self-signed"}';
     }
     location = /health {
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
@@ -129,9 +129,37 @@ server {
         add_header Content-Type application/json;
         return 200 '{"status":"healthy","gateway":"pinpoint-gateway","tls":"on","tls_mode":"self-signed"}';
     }
+    # Unknown API paths end here. Without this block they would fall through to
+    # the web client below, whose in-memory API must never receive a request.
+    # The 404 goes through try_files and a named location, not a bare `return`,
+    # because nginx runs `return` before limit_req and the edge limit would never
+    # apply. Like every other API location, this one carries the edge limit.
+    location /api/ {
+        limit_req zone=pinpoint_api burst=120 nodelay;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        error_page 404 @api_not_found;
+        try_files /pinpoint-no-such-file =404;
+    }
+    location @api_not_found {
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'" always;
+        default_type application/json;
+        return 404 '{"error":{"code":"NOT_FOUND","message":"No such API route."}}';
+    }
+    # Web client (any web replica). The server sets the app's own CSP and security
+    # headers, so this block adds only HSTS: a gateway CSP here would be enforced
+    # together with the app's and break the page. GET/HEAD only.
     location / {
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-        add_header Content-Type application/json;
-        return 200 '{"name":"Pinpoint API Gateway","version":"0.1.0","services":["auth","users","locations","map","db"],"tls":"self-signed"}';
+        limit_except GET {
+            deny all;
+        }
+        set $web_upstream http://web:8008;
+        proxy_pass $web_upstream;
+        proxy_next_upstream error timeout http_502 http_503 http_504;
+        proxy_next_upstream_tries 3;
+        add_header X-Upstream $upstream_addr always;
     }
 }

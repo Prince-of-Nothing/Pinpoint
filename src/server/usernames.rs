@@ -127,6 +127,7 @@ mod tests {
         let users = vec![User {
             id: 7,
             username: String::new(),
+            account_nonce: String::new(),
             email: "anon-7@device.pinpoint.invalid".into(),
             full_name: "Anonymous".into(),
             role: "resident".into(),
@@ -153,6 +154,7 @@ mod tests {
         crate::models::User {
             id,
             username: chosen.into(),
+            account_nonce: String::new(),
             email: format!("u{id}@example.invalid"),
             full_name: "Test".into(),
             role: "resident".into(),

@@ -1,8 +1,8 @@
 # Deployment guide — Pinpoint
 
-**Current release:** 3.0.1 · **Stack:** one Rust crate (`pinpoint-desktop`) with an Axum server, a desktop client, an Android app and a web client served by the same server.
+**Current release:** 3.1.0 · **Stack:** one Rust crate (`pinpoint-desktop`) with an Axum server, a desktop client, an Android app and a web client served by the same server.
 
-Release assets: the signed universal Android APK, `pinpoint-desktop-linux-x64-3.0.1.zip`, `pinpoint-desktop-macos-3.0.1.zip`, `pinpoint-desktop-windows-x64-3.0.1.zip`, `pinpoint-server-linux-x64-3.0.1.zip`, `pinpoint-server-macos-3.0.1.zip`, and `pinpoint-server-windows-x64-3.0.1.zip`. The macOS desktop ZIP contains an unsigned `Pinpoint.app` bundle with Info.plist/icns; the Linux desktop ZIP contains the binary, `pinpoint.desktop` and icon. All server zips include the web client; run one and open `http://127.0.0.1:8080/`. The tag workflow builds the Windows ZIPs on `windows-latest`, Linux on `ubuntu-latest` and macOS on `macos-latest`; each job runs the built server and checks `/health`, `/` and `/privacy`, Linux launches the desktop under Xvfb, and macOS opens the app bundle before packaging.
+Release assets: the signed universal Android APK, `pinpoint-desktop-linux-x64-3.1.0.zip`, `pinpoint-desktop-macos-3.1.0.zip`, `pinpoint-desktop-windows-x64-3.1.0.zip`, `pinpoint-server-linux-x64-3.1.0.zip`, `pinpoint-server-macos-3.1.0.zip`, and `pinpoint-server-windows-x64-3.1.0.zip`. The macOS desktop ZIP contains an unsigned `Pinpoint.app` bundle with Info.plist/icns; the Linux desktop ZIP contains the binary, `pinpoint.desktop` and icon. All server zips include the web client; run one and open `http://127.0.0.1:8080/`. The tag workflow builds the Windows ZIPs on `windows-latest`, Linux on `ubuntu-latest` and macOS on `macos-latest`; each job runs the built server and checks `/health`, `/` and `/privacy`, Linux launches the desktop under Xvfb, and macOS opens the app bundle before packaging.
 
 This page covers the supported paths: local in-memory, local PostgreSQL, the Docker Compose stack, a production checklist, the desktop/Android builds and the verification gate. The archived Go/Python/Kotlin prototypes are not buildable from this tree; see ADR-0007.
 
@@ -29,7 +29,7 @@ cargo run --bin pinpoint-server
 ```
 
 - With Compose, Postgres has no host port by default. To run the server natively against the Compose database, start it with `docker compose -f docker-compose.yml -f docker-compose.dev-db.yml up -d db`, which publishes it on `127.0.0.1:5432` only.
-- Migrations v1–18 are applied at startup.
+- Migrations v1–20 are applied at startup, by each service as its own role. A role that does not own a table skips the statements whose index or column already exists and leaves the rest to the table's owner; a migration stays unrecorded, with a log line, until that owner's service has finished it.
 - Sessions become PostgreSQL-authoritative: every authenticated `/api/` request reads the session row, so a revocation on another replica takes effect on the next request.
 - Session lifetime: `PINPOINT_SESSION_IDLE_MINUTES` (default 120 = 2 h) and `PINPOINT_SESSION_MAX_DAYS` (default 30).
 - The private trail is pruned hourly after 7 days.
@@ -40,10 +40,12 @@ cargo run --bin pinpoint-server
 docker compose up --build -d
 docker compose ps
 curl -fsS http://127.0.0.1:8000/health
+# then open http://127.0.0.1:8000/ in a browser: the web app
 ```
 
-- `gateway` (nginx) is the only client entrypoint. It publishes only on loopback: `127.0.0.1:8000` HTTP and `127.0.0.1:8443` HTTPS. For a public host, start the `caddy` profile (`docker compose --profile public up -d`) with `PINPOINT_DOMAIN` set to your hostname; Caddy obtains the certificate and is the only container on ports 80 and 443. It routes `/api/v1/auth`, `/api/v1/users`, `/api/v1/locations`, `/api/v1/messages`, `/map` and `/` to healthy replicas.
-- Services: `auth` (:8001), `users` (:8002), `locations` (:8003), `map` (:8004), `messages` (:8007, via the gateway), `diag` (:8005), `admin` (:8006), `db` (Postgres 16) and `db-backup`.
+- `gateway` (nginx) is the only client entrypoint. It publishes only on loopback: `127.0.0.1:8000` HTTP and `127.0.0.1:8443` HTTPS. For a public host, start the `caddy` profile (`docker compose --profile public up -d`) with `PINPOINT_DOMAIN` set to your hostname; Caddy obtains the certificate and is the only container on ports 80 and 443. It routes `/api/v1/auth`, `/api/v1/users`, `/api/v1/locations`, `/api/v1/messages`, `/map` and `/` (the web app, below) to healthy replicas; any other `/api/` path answers 404 at the gateway.
+- Services: `auth` (:8001), `users` (:8002), `locations` (:8003), `map` (:8004), `messages` (:8007, via the gateway), `diag` (:8005), `admin` (:8006), `web` (:8008), `db` (Postgres 16) and `db-backup`.
+- `web` is the browser app. The web client is embedded in `pinpoint-server`, so `web` runs that binary for its static files only: it gets no `DATABASE_URL`, no keys and no secrets, and holds nothing. The gateway sends it every path that is not an API or map route (`/`, `/app.js`, `/vendor/...`, `/sw.js`, `/privacy`), for `GET` and `HEAD` only. The app calls the real services through the same gateway origin, so the session cookie and CSRF token work. After `docker compose up --build -d`, `http://127.0.0.1:8000/` opens the app; before this service existed it showed a JSON banner. The `client` profile is still only the native desktop GUI.
 - Hosted servers use HTTPS: start the `public` profile with `PINPOINT_DOMAIN` set. The session cookie is `Secure` for every host except `localhost`, `127.0.0.1` and `::1`, so a browser that reaches a hosted name over plain HTTP does not keep the session.
 - Each app service runs two replicas by default; the gateway retries another healthy replica.
 - Only `gateway` (loopback) and, with the `public` profile, `caddy` publish a port. `diag` and `admin` are reached through the gateway at `/api/v1/diagnostics/` and `/api/v1/admin/`, and `db` has no host port unless `docker-compose.dev-db.yml` is added.
@@ -99,7 +101,7 @@ update pinpoint_users set role = 'administrator' where email = '<real email>';
 ```
 
 - Keep `PINPOINT_SEARCH_AUTOCOMPLETE` off unless a self-hosted Nominatim autocomplete endpoint is configured.
-- Rate limits are per replica: login 30/5 min, register 10/h, anonymous/recovery 20/10 min, diagnostics 10/h, authenticated writes 120/min/account, tiles 1200/min, search/reverse 60/min, route 120/min.
+- Rate limits: the per-client auth buckets (login 30/5 min, register 10/h, anonymous/recovery and OAuth 20/10 min, diagnostics 10/h, user lookup 60/min) are counted in Postgres, so every replica shares one allowance. The HMAC key is derived from `DATA_ENCRYPTION_KEY`, so all replicas need the same value; without a database each process keeps its own counter. Authenticated writes 120/min/account, tiles 1200/min, search/reverse 60/min, route 120/min stay per process.
 - Run `cargo audit` in CI and review the accepted advisories in `audit.toml`.
 - Put a WAF/CDN in front, enable log rotation, and run a pen-test before sharing with real users.
 
@@ -141,7 +143,7 @@ adb shell am start -n com.pinpoint.desktop/.PinpointActivity
 - The release job checks out the tag, re-runs the same APK check on the downloaded artifact and uses `RELEASE_NOTES.md` as the draft body. It also extracts both Windows ZIPs and checks their exe names and README version, and re-verifies the APK signature with `apksigner` (a tag release rejects the throwaway build key).
 - Separate verification jobs run every downloaded package: `windows-latest` runs `pinpoint-desktop.exe --help` and the server (`/health`, `/privacy`, `/`); `ubuntu-latest` runs the downloaded Linux binary under Xvfb and requires a screenshot; `macos-latest` checks the app's `Info.plist` version and opens the downloaded `Pinpoint.app`, requiring the process to stay alive. All must pass before the draft is created.
 - A manual `Release` run performs the same checkout/aapt/downloaded-APK check and skips only the draft creation, so the gate can be exercised without a tag.
-- The published demo release uses that signed universal `pinpoint-android-3.0.1.apk`; the Gradle debug arm64 APK remains the local device build.
+- The published demo release uses that signed universal `pinpoint-android-3.1.0.apk`; the Gradle debug arm64 APK remains the local device build.
 
 ## 7. iOS
 

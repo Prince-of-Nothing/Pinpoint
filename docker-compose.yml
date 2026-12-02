@@ -10,6 +10,9 @@
 #   locations→ pinpoint-locations (src/bin/locations.rs, internal :8003)
 #   messages → pinpoint-messages (src/bin/messages.rs, internal :8007)
 #   map      → pinpoint-map (src/bin/map.rs, internal :8004, stateless)
+#   web      → the browser app (pinpoint-server, internal :8008): serves only the
+#              embedded web client; the gateway sends it every non-API path, so
+#              http://127.0.0.1:8000/ opens the app
 #   db       → Postgres 16 (single primary; dumps every 5 min to pinpoint-backups)
 #   db-backup→ pg_dump loop (point-in-time recovery if the primary dies)
 #   client   → desktop GUI image (profile "client", Linux X11 host only)
@@ -28,6 +31,7 @@
 #   docker compose up --build -d
 #   docker compose ps
 #   Invoke-RestMethod http://127.0.0.1:8000/health
+#   Start-Process http://127.0.0.1:8000/        # the web app
 #
 # NOTE: Postgres stays a single primary (connected-DB by design). Full DB
 # HA (streaming replica / Patroni) is the production step beyond this
@@ -339,6 +343,42 @@ services:
       - pinpoint-net
 
   ###########################################################################
+  # web — the browser app, 2 replicas
+  # The web client is embedded in pinpoint-server (src/server/web_handlers.rs),
+  # so this runs that binary for its static files only: no DATABASE_URL, no
+  # DATA_ENCRYPTION_KEY, no secrets, nothing persisted. The gateway sends it
+  # every path that is not an API or map route (/, /app.js, /vendor/..., /sw.js)
+  # and answers unknown /api/ paths itself, so the in-memory API behind this
+  # container never receives a request. The app talks to the real services
+  # through the same gateway origin, so the session cookie and CSRF token work.
+  ###########################################################################
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        BIN: pinpoint-server
+    image: pinpoint:pinpoint-server
+    restart: unless-stopped
+    scale: 2
+    deploy:
+      replicas: 2
+    environment:
+      TRUST_PROXY: "1"   # behind the bundled gateway, which overwrites X-Forwarded-For
+      BIND_ADDR: 0.0.0.0:8008
+      INTERNAL_PORT: "8008"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8008/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - pinpoint-net
+    expose:
+      - "8008"
+
+  ###########################################################################
   # gateway — nginx reverse proxy (single entrypoint for clients)
   # Single container today; `restart: unless-stopped` covers crash recovery.
   # Two gateways behind your own LB is the production step (published port
@@ -365,6 +405,8 @@ services:
       diag:
         condition: service_healthy
       admin:
+        condition: service_healthy
+      web:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1/health"]

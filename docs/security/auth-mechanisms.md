@@ -127,11 +127,15 @@ wiring, passkeys, magic links and email self-service reset remain future work.
   available via the admin role.
 - **Client-side rate limiter (implemented):** `src/security/rate_limit.rs`
   (`api_login`, `api_general`, `nominatim` buckets) used by the UI/app.
-- **Server-side rate limiting (implemented, per replica):** per-client HMAC
-  keys for login (30 per 5 min), register (10/h), anonymous/recovery
-  (20 per 10 min) and diagnostics (10/h); authenticated unsafe writes are
-  capped at 120/min per account; the map proxy adds tile/search/route caps.
-  The raw client address is never stored.
+- **Server-side rate limiting (implemented, shared across replicas):** the
+  per-client counters for login (30 per 5 min), register (10/h),
+  anonymous/recovery and OAuth (20 per 10 min), diagnostics (10/h) and user
+  lookup (60/min) live in Postgres, so two auth replicas cannot each grant the
+  full allowance. The bucket key is an HMAC of the client address with a key
+  derived from `DATA_ENCRYPTION_KEY`; without a database the counter falls
+  back to the process. Authenticated unsafe writes are capped at 120/min per
+  account; the map proxy adds tile/search/route caps. The raw client address
+  is never stored.
 - **Anonymous abuse:** `/auth/anonymous` and `/auth/anonymous/recover` share
   the anonymous/recovery throttle. Device attestation (App Attest / Play
   Integrity) remains future work.

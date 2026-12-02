@@ -42,6 +42,7 @@ async fn a_taken_email_gets_the_generic_sign_up_answer() {
         store.users = vec![User {
             id: 1,
             username: String::new(),
+            account_nonce: String::new(),
             email: TAKEN.to_string(),
             full_name: "Existing Resident".to_string(),
             role: "resident".to_string(),

@@ -11,7 +11,13 @@ The per-item flagged list for this release is in
 [`RELEASE_NOTES.md`](./RELEASE_NOTES.md).
 
 ## [Unreleased]
+
+## [3.1.0] - 2026-12-02
+
+This release also carries everything in [3.0.1] below. That version was merged to `main` but never tagged or published on its own.
+
 ### Added
+- [FEATURE] Web: the emergency alert (SOS) is now in the web app. The People screen has an Emergency alert card: the first tap only asks for confirmation (it gives up after 15 seconds or on Escape), then the alert is sent with your browser's location, or with coordinates you type when there is no fix. Alerts are listed with Mark resolved and Reopen, as in the native client.
 - [INFRA] Build: `scripts/clean-build.ps1` keeps build output from filling the disk. It trims a `target/` over 8 GB (incremental caches first, then the largest build folder), removes idle stray Pinpoint cargo targets left in the temp folder, and with `-Docker` prunes the BuildKit cache and dangling images, never volumes. An opt-in `post-commit` hook (`git config pinpoint.autoclean true`, or `all` to include Docker) runs it after each commit; AGENTS.md and CONTRIBUTING.md tell contributors and agents to build inside the checkout's `target/`.
 - [SECURITY] Accounts: changing the email needs the current password, the authenticator code when two-factor is on, and a code sent to the new address; nothing changes until that code is entered. Mail is set with `PINPOINT_SMTP_*` (see `docker-compose.yml`); without it, email change stays off.
 - [FEATURE] Accounts: every account has a generated username at sign-up, and the account panel lets you choose a unique one later (3 to 24 letters, numbers and single hyphens; names ending in a number stay reserved for generated names).
@@ -44,8 +50,14 @@ The per-item flagged list for this release is in
 
 ### Changed
 - [FIX] Server: the per-request `CONVERGE` lines moved from stderr to debug level. Set `RUST_LOG=pinpoint=debug` to see them.
+- [FIX] Web: the service worker cache is `pinpoint-offline-v12`, so installed web clients refresh their shell once.
 
 ### Fixed
+- [FIX] Auth: login, registration and the other per-client auth limits are counted in Postgres, so two auth replicas share one allowance instead of each granting the full limit; without a database the counter stays per process. The bucket key is derived from `DATA_ENCRYPTION_KEY`, so every replica must use the same value.
+- [FIX] Messages: native and web namespace their local message identity and peer cache by a server-issued account nonce, so a reset database that reuses a user id cannot hand one account's key to another. Account deletion also clears identities stored under the old id-only key.
+- [FIX] Gateway: unknown `/api/` paths are rate limited at the edge like every other API route.
+- [FIX] Compose: the Docker stack now serves the web app. A `web` service runs the embedded web client (no database, no secrets) and the gateway sends it every non-API path, so `http://127.0.0.1:8000/` opens the app instead of a JSON banner; unknown `/api/` paths answer 404 at the gateway. Applies to the HTTP and HTTPS gateway configs.
+- [FIX] Database: migrations no longer fail with "must be owner of table" on every boot. Postgres checks table ownership for `CREATE INDEX` and `ALTER TABLE` before it looks at `IF NOT EXISTS`, so a service whose role did not create a table failed migrations 16 to 18 even though the objects were there. The runner now skips what already exists, leaves a statement it may not run for the table's owner to finish, keeps every other statement going, and takes an advisory lock so services booting together stop racing on the same table.
 - [FIX] Scripts: `scripts/e2e.ps1` uses the session cookie and CSRF header like the web client, SHA-1 TOTP like the server, and its own fictional accounts, which it removes afterwards.
 - [FIX] HTTPS profile: the plain-HTTP redirect keeps the public HTTPS port (`PINPOINT_HTTPS_PORT`, default 443), so a gateway mapped to another port redirects to a port that answers.
 - [FIX] Accounts: an anonymous account is written to Postgres before its session exists, so a session never points at an account the database does not hold. A recovery code now works once, even across replicas.

@@ -477,6 +477,40 @@
             </form>
           </div>
 
+          <div class="card sos-card" id="sos-card" data-sections="sharing friends">
+            <div class="card-head">
+              <h2 id="sos-title">Emergency alert</h2>
+              <span class="badge" id="sos-count">0 open</span>
+            </div>
+            <p class="muted small">
+              Sends where you are right now to the friends you share with and
+              records an alert. Shares you have paused stay paused.
+            </p>
+            <button type="button" id="sos-start" class="danger sos-button" aria-controls="sos-confirm" aria-expanded="false">
+              SOS: send emergency alert
+            </button>
+            <div id="sos-confirm" class="sos-confirm hidden" role="group" aria-labelledby="sos-confirm-text">
+              <p id="sos-confirm-text" class="sos-confirm-text" tabindex="-1">
+                Send it now? This shares your current location with your friends.
+              </p>
+              <div class="row">
+                <button type="button" id="sos-send" class="danger">Send alert now</button>
+                <button type="button" id="sos-cancel" class="secondary">Cancel</button>
+              </div>
+            </div>
+            <form id="sos-manual" class="sos-manual hidden">
+              <p class="muted small">Enter where you are and send the alert anyway.</p>
+              <label>Latitude <input id="sos-lat" type="number" step="any" min="-90" max="90" required /></label>
+              <label>Longitude <input id="sos-lon" type="number" step="any" min="-180" max="180" required /></label>
+              <div class="row">
+                <button type="submit" class="danger">Send with these coordinates</button>
+                <button type="button" id="sos-manual-cancel" class="secondary">Cancel</button>
+              </div>
+            </form>
+            <p id="sos-status" class="muted small" role="status" aria-live="polite"></p>
+            <ul id="sos-list" class="list sos-list"></ul>
+          </div>
+
           <div class="card" id="shares-card" data-sections="sharing friends">
             <h2>Who can see me</h2>
             <ul id="shares-list" class="list"></ul>

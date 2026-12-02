@@ -190,9 +190,11 @@ async fn complete_sign_in(
                 .ok_or("account_failed");
         }
     };
+    let account_nonce = state.account_nonce_for(id).await;
     let user = User {
         id,
         username: String::new(),
+        account_nonce,
         email,
         full_name,
         role: "resident".into(),

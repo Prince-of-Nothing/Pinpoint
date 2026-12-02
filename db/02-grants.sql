@@ -11,6 +11,10 @@ GRANT ALL ON pinpoint_email_changes TO pinpoint_auth;
 GRANT ALL ON pinpoint_counters TO pinpoint_auth;
 -- Sessions: auth creates, reads, touches and revokes them (session_auth).
 GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_sessions TO pinpoint_auth;
+-- Shared auth throttle: every service that serves a throttled public route.
+-- Grant every service role too: whichever one applies migration 22 first owns
+-- the table and must be able to hand it to the others.
+GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_rate_limits TO pinpoint_auth, pinpoint_users, pinpoint_locations, pinpoint_messages, pinpoint_diag;
 --
 -- users service (pinpoint-users): profile + friendships (+ own counters).
 GRANT ALL ON pinpoint_users, pinpoint_friendships, pinpoint_state TO pinpoint_users;

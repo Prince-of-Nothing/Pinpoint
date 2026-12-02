@@ -39,6 +39,20 @@ check("the reset action opens the form instead of a browser prompt", () => {
   assert.match(source, /resetPassword\.focus\(\)/);
 });
 
+check("user ids are escaped wherever they reach markup", () => {
+  assert.match(source, /<option value="\$\{escapeHtml\(u\.id\)\}">/);
+  assert.match(source, /<tr data-id="\$\{escapeHtml\(u\.id\)\}">/);
+});
+
+check("a hostile display name stays text in the escaper", () => {
+  const match = source.match(/function escapeHtml\(value\) \{[\s\S]*?\n\}/);
+  assert.ok(match, "escapeHtml is defined in admin/users.js");
+  const escapeHtml = new Function(`${match[0]}; return escapeHtml;`)();
+  const out = escapeHtml(`<img src=x onerror="alert('x')">`);
+  assert.doesNotMatch(out, /[<>"']/);
+  assert.equal(out, "&lt;img src=x onerror=&quot;alert(&#39;x&#39;)&quot;&gt;");
+});
+
 check("the reset target excludes the signed-in administrator", () => {
   assert.match(source, /users\.filter\(\(u\) => u\.id !== me\)/);
 });

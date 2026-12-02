@@ -1,12 +1,12 @@
 # Pinpoint - Midterm 2 Report
 
 **Project:** Pinpoint - privacy-first location sharing for trusted friends  
-**Version:** 2.6.1  
-**Date:** 18 November 2026  
+**Version:** 3.0.1  
+**Date:** 2 December 2026  
 **Author:** Pleșu Dinu  
-**Live system:** https://pinpoint-uj4y.onrender.com  
+**Demo system:** local, started with `scripts/demo.ps1` (http://127.0.0.1:8080); the Render deployment is suspended  
 **Source:** https://github.com/Prince-of-Nothing/Pinpoint  
-**Release:** https://github.com/Prince-of-Nothing/Pinpoint/releases/tag/v2.6.1
+**Release:** https://github.com/Prince-of-Nothing/Pinpoint/releases/tag/v3.0.1
 
 ---
 
@@ -29,12 +29,14 @@ the web catalog currently lists Moldova only. The web
 client installs the Moldova pack into OPFS and searches it without a network;
 the native map server routes on the installed graph.
 
-At Midterm 2 the delivered system is **v2.6.1**, deployed and verified live:
+At Midterm 2 the delivered system is **v3.0.1**, run locally and verified by the Rust build and test gate:
 registration and sessions, friendships, consent-based sharing, pause/revoke,
 exact/approximate/city-only precision, the private Today trail, private photo
 notes, offline map/search, online search and routing, account deletion,
-diagnostics, and a signed Android APK. No demo accounts and no seeded pins are
-shipped; demo accounts are registered through the public flow.
+diagnostics, end-to-end encrypted chats, two-factor set-up in the web client,
+and a signed Android APK. The in-memory demo script creates three fictional
+accounts (Alice, Bob, Carol) that exist only until the server stops; nothing is
+seeded in the repository.
 
 The report covers the problem, the delivered scope, architecture, consent and
 security model, data model, verification evidence, the demo, limitations and
@@ -70,7 +72,7 @@ Goals:
 - **Offline-first maps.** A country pack can be installed on-device, searched
   without a connection, and used for local routing on the native client.
 
-## 2. Delivered scope (v2.6.1)
+## 2. Delivered scope (v3.0.1)
 
 | Area | Delivered | Status |
 |---|---|---|
@@ -84,9 +86,11 @@ Goals:
 | Offline | Moldova native pack: 138.5 MB transfer / 204.0 MB installed; web OPFS pack: 220.3 MB (93.2 MB PMTiles + 6.8 MB search SQLite + 120.3 MB Valhalla); OPFS install, service-worker range serving, offline search. Romania is listed in the native Maps panel; the web catalog lists Moldova only | Live web; native map server |
 | Account | Active sessions with revoke, display name, diagnostics report, delete account | Live |
 | Admin | Role-gated overview, users, diagnostics triage and append-only audit | Implemented; demo needs DB promotion |
-| Clients | Web, desktop, Android APK (`arm64-v8a` + `armeabi-v7a`), native map server | v2.6.1 |
+| Messages | End-to-end encrypted chats (ECIES envelopes); a changed safety number holds sending until it is verified | Web + native |
+| Emergency | Emergency alert (SOS) card with confirm-first send, resolve and reopen | Web + native |
+| Clients | Web (embedded in the server), desktop, Android APK (`arm64-v8a` + `armeabi-v7a`, minSdk 26), iOS unsigned IPA, native map server | v3.0.1 |
 
-The native client's Today tab shows the trail and text notes. Photos remain
+Since 2.6.1 both clients use four tabs (Map, People, Today, Chats), list friends with the age of what each shares and dim stale pins. The native client's Today tab shows the trail and text notes. Photos remain
 web-only because the native build has no image picker/decoder; the note list
 labels a photo attachment and points to the web client.
 
@@ -172,8 +176,9 @@ Logout, "sign out
 everywhere" and password changes revoke the session in the database, but the
 per-process session cache means another replica can accept a revoked session
 until its idle timeout. Login locks an account after five failures. The build
-has no `__Host-` prefix and no
-per-IP server-side rate limit yet. These are known hardening gaps.
+has no `__Host-` prefix. Auth limits are counted per client address in
+PostgreSQL, so replicas share one allowance, and the gateway rate limits API
+routes (20 requests a second, bursts of 120). The idle timeout defaults to 2 hours.
 
 **Data minimization.** The server stores the latest location plus a bounded
 history (24 hours visible; 7 days retained) and private notes. It does not
@@ -188,7 +193,7 @@ API calls and OSM proxies are same-origin, with a strict CSP,
 `frame-ancestors 'none'`, no third-party scripts and no trackers. The opt-in
 online basemap loads style and tiles from OpenFreeMap. The CSP
 allows inline styles (MapLibre) and `wasm-unsafe-eval` (SQLite); those are
-documented relaxations. HSTS is not sent.
+documented relaxations. The gateway sends Strict-Transport-Security on every location.
 
 ## 5. Data and persistence
 
@@ -229,8 +234,12 @@ cargo build --locked
 cargo test --locked
 ```
 
-Latest result: **pass**. The library has **328 unit tests** and 24 test
-binaries. Relevant suites:
+Latest result: the 3.0.1 release gate passed with **572 tests passed, 0 failed,
+3 ignored** (the ignored ones need a running server) [release notes]. On 2 December
+2026 `cargo build --locked` and `cargo test --locked` were re-run on the working
+tree: the build succeeded and every test binary reported `ok`, with 0 failures.
+fmt and clippy were not re-run that day. The suite results below were recorded on
+v2.6.1 and are kept as a snapshot of what each suite pins:
 
 | Suite | Result | What it pins |
 |---|---|---|
@@ -242,9 +251,9 @@ binaries. Relevant suites:
 | `tests/account_delete.rs` | 1 passed | confirmation + password + cascade |
 | `tests/auth_password.rs` | 1 passed | current-password requirement |
 
-### 6.2 Live API checks
+### 6.2 Live API checks (recorded on v2.6.1)
 
-A manual two-account live run on the deployed service checked these flows
+A manual two-account live run on the then-deployed service (since suspended) checked these flows
 (14 assertions):
 
 - email registration and login;
@@ -267,7 +276,7 @@ old script still expected `2.6.0`, while the server correctly reports `2.6.1`.
 An earlier demo-hardening run on v2.5.2 passed **24/24** checks (also
 unarchived).
 
-### 6.3 Browser checks
+### 6.3 Browser checks (recorded on v2.6.1)
 
 - Live web UI: **9/9** manual assertions (empty-map prompt, online map,
   two-point trail, trail toggle, photo preview, note save + map marker, mobile
@@ -277,23 +286,24 @@ unarchived).
   archived.
 - Sharing UI unit checks: **17/17** (reproducible: `node web/app/test/sharing-ui.mjs`).
 
-### 6.4 Artifact checks
+### 6.4 Artifact and demo checks
 
-- Release `v2.6.1`: `pinpoint-android-2.6.1.apk`, **13,632,525 B**,
-  versionName `2.6.1`, versionCode `20601`, `arm64-v8a` + `armeabi-v7a`,
-  signed with the Pinpoint release certificate (SHA-256
-  `2b326ca140f5d34ac61672fb3a5ec2596ced91f9a2fd618d50b52fe89dea7e49`).
-- Live `/health`: version `2.6.1`, PostgreSQL connected.
-- CI: the v2.6.1 tag run fails only the dependency audit. The build, test,
-  wasm, macOS and Windows jobs pass. The audit flags nine unmaintained or
-  unsound transitive crates with no fixed upgrade; `audit.toml` now records
-  them as accepted risk, and no known vulnerability is open.
+- Release `v3.0.1` (from the release notes): signed `pinpoint-android-3.0.1.apk`
+  (`arm64-v8a` + `armeabi-v7a`, versionCode `30001`), desktop zips for Linux,
+  macOS and Windows, server zips for the same three systems, and
+  `SHA256SUMS.txt` covering every file. No migration was added since 3.0.0.
+- Demo server: `scripts/demo.ps1` started `pinpoint-server` on 2 December 2026
+  and `/health` returned `{"database":"not configured","mode":"in-memory",
+  "status":"healthy","version":"3.0.1"}`. The script seeds Alice, Bob and
+  Carol, with Alice friends with Bob and Carol.
+- The public Render deployment returns "This service has been suspended by its
+  owner", so no live-site claim is made for 3.0.1.
 
 ## 7. Demo and presentation
 
-- **Demo script:** [`Demo-Script.md`](./Demo-Script.md) - pre-flight, two
-  browser profiles, exact run of show, expected values, fallbacks, phone
-  install.
+- **Demo script:** [`Demo-Script.md`](./Demo-Script.md) (written for 2.6.1 against
+  the live site) and `data/demo/demo-script.md`, the click path of the local
+  `scripts/demo.ps1` demo used for 3.0.1.
 - **Presentation:** [`Presentation.md`](./Presentation.md) - 13-slide deck with
   speaker notes, timing and Q&A preparation.
 - **Printable deck:** [`slides.html`](./slides.html) (open in a browser and
@@ -301,11 +311,10 @@ unarchived).
 - **Screenshots:** [`assets/`](./assets) - login, map, Today, notes, mobile,
   native theme, offline pack, offline route.
 
-The 8-minute run is: sign in; online map + Chișinău -> Bălți route; consent
-share with exact precision and 1 hour; friend sees exact coordinates; pause and
-revoke; Today trail; private photo note; offline map + local search; native APK.
-The demo uses **real accounts registered on the live system**, not seeded demo
-rows.
+The run is: start `scripts/demo.ps1`; sign in as Alice; Moldova map from the
+local pack; search Bălți and route from Chișinău (search and routing need
+internet); share with a friend; pause and revoke; Chats. The accounts are
+fictional and live only in memory.
 
 ## 8. Requirements traceability
 
@@ -315,7 +324,7 @@ rows.
 | Friends by handle; accept/reject/remove | `tests/router_probe.rs`, live UI, `tests/location_consent.rs` |
 | Friendship alone grants no location | `tests/location_consent.rs::friend_locations_require_an_active_share` |
 | Explicit, directional share with precision and expiry | `src/server/locations_handlers.rs`, `tests/location_consent.rs`, live UI |
-| Pause/resume/revoke; owner-only | `tests/location_consent.rs`, live 14/14 on v2.6.1 |
+| Pause/resume/revoke; owner-only | `tests/location_consent.rs`, live 14/14 on v2.6.1 (historical) |
 | Exact coordinates are not rounded | `tests/location_consent.rs::exact_share_keeps_full_precision` |
 | Private 24-hour trail | `tests/today.rs`, `assets/03-today-card.png` |
 | Private text/photo notes | `tests/today.rs`, `assets/04-note-card.png` |
@@ -331,8 +340,13 @@ rows.
   bootstrap. An existing account must be promoted with
   `pinpoint-admin --promote-email <email>` and `DATABASE_URL`; until then the
   Admin tab is hidden.
-- **MFA enrolment is not in the web UI.** The login form accepts TOTP, but
-  enrolment is desktop/API only. There is no email password reset.
+- **Public deployment is suspended.** The Render service is offline; the demo
+  runs locally and the Moldova pack must be present in `dist\offline\moldova`
+  (it is not at the time of writing, so the basemap pack is fetched with
+  `scripts/fetch-moldova-pack.ps1`).
+- **Email recovery is not built.** Two-factor set-up is in the web account
+  panel; there is no email password reset, and email change needs SMTP
+  configured.
 - **Offline web directions are unavailable.** The web client always calls
   `/map/route`; the offline pack supports map + search. A cold offline reload
   lands on Sign in; map and local search work only in an already-loaded tab.
@@ -348,8 +362,10 @@ rows.
 - **Transport/cookie hardening is partial.** The session cookie is `Secure` on
   HTTPS and API JSON carries HSTS/nosniff/XFO/Referrer-Policy, but there is no
   `__Host-` prefix and no per-IP auth limit.
-- **Auth abuse limits are per account, not per IP.** Login locks after five
-  failures, but register/anonymous signup have no server-side IP limit.
+- **Key storage is planned, not done.** Moving the fallback keychain master
+  key out of the app-data folder, and stopping the per-request database reload,
+  are design plans only (`docs/security/keychain-master-key-plan.md`,
+  `docs/performance/db-reload-plan.md`).
 - **Session revocation is not instant on every replica.** The session cache is
   per process, so a replica that already cached a session can accept it after
   logout or a password change until its idle timeout expires.
@@ -364,7 +380,7 @@ rows.
 
 1. Promote and verify the admin console with the deployment database; add a
    documented bootstrap path that does not require direct SQL.
-2. Web MFA enrolment and account recovery by email.
+2. Account recovery by email.
 3. Friend-visible notes with per-note consent, or explicit per-note sharing.
 4. Offline web routing via a WASM router or a native bridge.
 5. Mobile photo picker + image decoding.
@@ -411,12 +427,14 @@ cargo test --locked
 Live health:
 
 ```bash
-curl https://pinpoint-uj4y.onrender.com/health
-# {"database":"connected","mode":"postgres","status":"healthy","version":"2.6.1"}
+powershell -ExecutionPolicy Bypass -File scripts/demo.ps1 -NoBrowser
+curl http://127.0.0.1:8080/health
+# {"database":"not configured","mode":"in-memory","status":"healthy","version":"3.0.1"}
 ```
 
 ---
 
-*Prepared for Midterm 2. Screenshots are from the demo environment; the PNGs
-carry no embedded version. The native build is verified from the APK; no
-current native screenshot is included.*
+*Prepared for Midterm 2 (refreshed 2 December 2026 for v3.0.1). Screenshots in
+`assets/` were captured on 2.6.1 and the web layout has since changed to four
+tabs; the native captures are current to 3.0.0. Evidence marked v2.6.1 is
+historical and was not re-run.*

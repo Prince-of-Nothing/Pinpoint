@@ -26,6 +26,7 @@ fn user_json(u: &crate::models::User) -> Value {
     json!({
         "id": u.id,
         "username": super::usernames::effective(u),
+        "account_nonce": u.account_nonce,
         "email": u.email,
         "full_name": u.full_name,
         "role": u.role,
@@ -364,9 +365,11 @@ pub async fn register(
             return error_envelope("REGISTRATION_FAILED", REGISTRATION_FAILED_MESSAGE);
         }
     };
+    let account_nonce = state.account_nonce_for(id).await;
     let user = crate::models::User {
         id,
         username: String::new(),
+        account_nonce,
         email: email.clone(),
         full_name: full_name.clone(),
         role: "resident".into(),
@@ -927,9 +930,11 @@ pub async fn anonymous(
             );
         }
     };
+    let account_nonce = state.account_nonce_for(id).await;
     let user = crate::models::User {
         id,
         username: String::new(),
+        account_nonce,
         // Unroutable by design: an anonymous account has no email inbox.
         email: format!("anon-{id}@device.pinpoint.invalid"),
         full_name: device_name,

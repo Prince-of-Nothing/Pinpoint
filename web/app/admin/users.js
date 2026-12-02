@@ -81,7 +81,7 @@ export const usersModule = {
         ? targets
             .map(
               (u) =>
-                `<option value="${u.id}">${escapeHtml(u.full_name)} (${escapeHtml(u.email)})</option>`,
+                `<option value="${escapeHtml(u.id)}">${escapeHtml(u.full_name)} (${escapeHtml(u.email)})</option>`,
             )
             .join("")
         : '<option value="">No other users</option>';
@@ -106,7 +106,7 @@ export const usersModule = {
             ${rows
               .map(
                 (u) => `
-              <tr data-id="${u.id}">
+              <tr data-id="${escapeHtml(u.id)}">
                 <td>
                   <strong>${escapeHtml(u.full_name)}</strong>
                   <span class="muted">${escapeHtml(u.email)}</span>

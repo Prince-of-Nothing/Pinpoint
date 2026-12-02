@@ -6,7 +6,7 @@ Friendship does not grant access to anyone's location: each person explicitly
 chooses who can see them, at what precision, and for how long. Every share can
 be revoked, and recipients can see whether a location is fresh or stale.
 
-**Current release: [3.0.1](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/RELEASE_NOTES.md)** - thesis demo, not
+**Current release: [3.1.0](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/RELEASE_NOTES.md)** - thesis demo, not
 production-hardened. See the functional-state matrix and per-item
 `[FEATURE]` / `[FIX]` flags in the release notes.
 
@@ -136,7 +136,7 @@ the key secrets and caveats.
 
 ```bash
 docker compose up --build -d
-# gateway → http://127.0.0.1:8000/  · diagnostics /api/v1/diagnostics/ · admin API /api/v1/admin/ (local only)
+# gateway → http://127.0.0.1:8000/ (the web app)  · diagnostics /api/v1/diagnostics/ · admin API /api/v1/admin/ (local only)
 # first boot: wait until the services have created their tables, then apply
 # the least-privilege grants and the cross-domain foreign keys as superuser:
 docker exec -i pinpoint-db psql -U pinpoint -d pinpoint < db/02-grants.sql

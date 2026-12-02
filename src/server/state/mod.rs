@@ -20,6 +20,8 @@ mod sessions;
 mod store;
 mod users;
 
+#[cfg(test)]
+pub(crate) use rate_limit::AuthLimit;
 pub use rate_limit::{auth_limit, client_ip, map_limit, AuthRateLimiter};
 pub use sessions::session_idle_seconds;
 pub use sessions::StoredSession;
@@ -631,6 +633,7 @@ mod tests {
             User {
                 id,
                 username: String::new(),
+                account_nonce: String::new(),
                 email: format!("user{id}@example.invalid"),
                 full_name: format!("User {id}"),
                 role: "resident".into(),

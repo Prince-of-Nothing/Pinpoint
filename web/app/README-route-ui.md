@@ -72,6 +72,7 @@ const ui = createRouteUI({
 {
   from: { lat: 47.0105, lon: 28.8638 },
   to: { lat: 47.7615, lon: 28.1940 },
+  via: [{ lat: 47.3, lon: 28.4 }], // up to 6 stops, in travel order; [] when none
   profile: "auto" // "auto" | "pedestrian" | "bicycle"
 }
 ```
@@ -277,5 +278,6 @@ component is embedded in the web app or the WebView page.
 - Maneuver distances are shown as provided by the engine. If the engine reports
   "distance to the maneuver" rather than "leg length", map it in the adapter so
   the banner text stays truthful.
-- No route alternatives, via points or avoid options yet; the spec's route
-  response currently has one route.
+- No route alternatives or avoid options yet; the spec's route response
+  currently has one route. Stops between A and B (up to six) are typed as
+  coordinates and sent as `via`; the on-device router routes through them.

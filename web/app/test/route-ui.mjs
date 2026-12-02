@@ -190,6 +190,33 @@ for (const [input, label] of [
   check(threw, `parseLatLon rejects ${label}`);
 }
 
+// Stops: the `via` query value sent to the on-device router.
+check(routeModule.MAX_STOPS === 6, "route UI allows six stops");
+check(
+  routeModule.formatViaParam([
+    { lat: 47.1, lon: 28.2 },
+    { lat: 47.3, lon: 28.4 },
+  ]) === "47.100000,28.200000;47.300000,28.400000",
+  "formatViaParam writes lat,lon pairs in travel order at six decimals",
+);
+check(routeModule.formatViaParam([]) === "", "formatViaParam is empty with no stops");
+check(routeModule.formatViaParam(undefined) === "", "formatViaParam tolerates a missing list");
+check(
+  routeModule.formatViaParam([{ lat: "north", lon: 28 }, { lat: 47, lon: 28 }]) === "47.000000,28.000000",
+  "formatViaParam skips an invalid stop",
+);
+check(
+  routeModule.formatViaParam(Array.from({ length: 9 }, (_, i) => ({ lat: 47, lon: 28 + i * 0.01 })))
+    .split(";").length === 6,
+  "formatViaParam never sends more than six stops",
+);
+
+const mapPageSource = read("web/map/map-page.js");
+check(routeSource.includes('"Add stop"') && routeSource.includes("Remove stop"), "route UI labels its stop controls");
+check(routeSource.includes("via: requestValue.via"), "route UI sends the stops with each route request");
+check(mapPageSource.includes("formatViaParam(via)"), "offline map page sends the stops as the via parameter");
+check(mapPageSource.includes("via: request.via"), "offline re-route keeps the stops");
+
 // normalizeRoute guards the backend payload before the UI reads it.
 function throwsTypeError(fn) {
   try {

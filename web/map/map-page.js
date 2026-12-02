@@ -1,7 +1,7 @@
 // Map page controller (module). Moved out of index.html so the page CSP
 // can drop 'unsafe-inline' from script-src.
     import { createMap } from "./map.js";
-    import { createRouteUI } from "../app/route-ui.js";
+    import { createRouteUI, formatViaParam } from "../app/route-ui.js";
     import { guide } from "../app/guidance.js";
 
     // The native shell passes a random per-launch token in the URL fragment.
@@ -111,7 +111,7 @@
      * Injected local router for createRouteUI. It fetches only this loopback
      * origin's `/map/route`; there is no online routing fallback.
      */
-    async function requestLocalRoute({ from, to, profile }) {
+    async function requestLocalRoute({ from, to, profile, via = [] }) {
       const params = new URLSearchParams({
         from_lat: String(from.lat),
         from_lon: String(from.lon),
@@ -119,6 +119,8 @@
         to_lon: String(to.lon),
         profile,
       });
+      const viaParam = formatViaParam(via);
+      if (viaParam) params.set("via", viaParam);
       const response = await fetch(`/map/route?${params.toString()}`, {
         cache: "no-store",
         headers: { Accept: "application/json" },
@@ -1299,7 +1301,9 @@
         guidanceState = { ...state, offCount: 0 };
         setGuidanceNote("Off route. Recalculating from your position…");
         const from = { lat: fix.lat, lon: fix.lon };
-        const next = { from, to: request.to, profile: request.profile };
+        // Stops are kept on a re-route. Stops already passed are not tracked
+        // offline, so a re-route from far along the way can double back.
+        const next = { from, to: request.to, via: request.via || [], profile: request.profile };
         requestLocalRoute(next)
           .then((fresh) => routeUI.setRoute(fresh, next))
           .catch((error) => setGuidanceNote(error.message));

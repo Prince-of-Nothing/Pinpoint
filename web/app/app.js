@@ -1539,8 +1539,11 @@ window.addEventListener("online", pollAll);
 
 function showRecoveryCode(code) {
   $("recovery-code").textContent = code;
+  // A blocking step: "I saved it" stays off until the person confirms they stored the code.
+  $("recovery-ack").checked = false;
+  $("recovery-dismiss").disabled = true;
   show($("recovery-panel"), true);
-  $("recovery-panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  $("recovery-copy").focus({ preventScroll: true });
 }
 
 async function anonymousSignIn() {
@@ -2347,9 +2350,23 @@ $("recovery-copy").addEventListener("click", async () => {
     setStatus("Select the code and copy it manually.", true);
   }
 });
+$("recovery-ack").addEventListener("change", () => {
+  $("recovery-dismiss").disabled = !$("recovery-ack").checked;
+});
 $("recovery-dismiss").addEventListener("click", () => {
   show($("recovery-panel"), false);
   $("recovery-code").textContent = "";
+});
+
+// Persistent SOS on the map. It opens the Emergency alert card in People and asks
+// the two-step question there; nothing is sent from the map itself.
+$("map-sos")?.addEventListener("click", () => {
+  setScreen("friends");
+  setDrawer(true);
+  sosStatus("");
+  setSosManual(false);
+  setSosConfirming(true);
+  $("sos-card")?.scrollIntoView({ block: "center" });
 });
 
 $("logout").addEventListener("click", logout);

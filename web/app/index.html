@@ -73,8 +73,8 @@
         </div>
       </section>
 
-      <section id="recovery-panel" class="card warn hidden" aria-live="polite">
-        <h2>Save your recovery code</h2>
+      <section id="recovery-panel" class="card warn hidden" role="dialog" aria-modal="true" aria-labelledby="recovery-title">
+        <h2 id="recovery-title">Save your recovery code</h2>
         <p class="muted">
           This anonymous account exists only on this device session. The code is
           shown once and is the only way to restore it. Store it offline.
@@ -82,8 +82,12 @@
         <p class="recovery-code"><code id="recovery-code"></code></p>
         <div class="row">
           <button type="button" id="recovery-copy" class="secondary">Copy code</button>
-          <button type="button" id="recovery-dismiss">I saved it</button>
+          <button type="button" id="recovery-dismiss" disabled>I saved it</button>
         </div>
+        <label class="recovery-ack">
+          <input type="checkbox" id="recovery-ack" />
+          I have stored this code somewhere I can find it offline.
+        </label>
       </section>
 
       <section id="app-panel" class="hidden app-shell">
@@ -241,6 +245,8 @@
             or location.
           </p>
         </div>
+
+        <button type="button" id="map-sos" class="map-sos" aria-label="Emergency alert" data-tip="Emergency alert">SOS</button>
 
         <div id="search-results" class="search-results hidden" aria-live="polite"></div>
 

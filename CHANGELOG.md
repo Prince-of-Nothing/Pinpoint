@@ -25,6 +25,8 @@ The per-item flagged list for this release is in
 - [FEATURE] Places: a saved place can be started from Today with Leave now. It routes from your location and starts guidance once the route is ready; without a located start, the route opens and nothing starts. Saved places sit under their category headings when all categories show.
 
 ### Changed
+- [FEATURE] Safety: the map has a persistent SOS control. It opens the Emergency alert card in People with its two-step confirm; nothing is sent from the map itself.
+- [FEATURE] Safety: the recovery code is a blocking, centred dialog. Copy comes first, and "I saved it" stays off until the tick box confirms the code is stored.
 - [FEATURE] Web: the empty map shows a welcome card. It says nothing is shared until you turn it on, and points to People and the map choice.
 - [FEATURE] People: Live now is the first card in People. It lists the friends who share with you, with the precision of each share and how long it lasts. Friend locations now include the time a share ends, and it is null when the share has no end.
 - [FEATURE] Web: the Chats tab shows unread messages as a count pill on its icon, and its name tells screen readers how many are unread.

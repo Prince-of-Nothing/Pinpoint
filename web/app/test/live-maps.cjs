@@ -96,7 +96,11 @@ async function centreGap(page, selector) {
   await page.goto(base, { waitUntil: "networkidle" });
   await page.click("#anonymous");
   await page.waitForSelector("#recovery-panel:not(.hidden), #app-panel:not(.hidden)", { timeout: 15000 });
-  if (await page.$("#recovery-panel:not(.hidden)")) await page.click("#recovery-dismiss");
+  if (await page.$("#recovery-panel:not(.hidden)")) {
+    // The recovery code is a blocking step: the person confirms they stored it first.
+    await page.check("#recovery-ack");
+    await page.click("#recovery-dismiss");
+  }
   await page.waitForSelector("#app-panel:not(.hidden)", { timeout: 15000 });
   await page.waitForSelector(".pin-self", { state: "attached", timeout: 15000 });
   await sleep(1500);

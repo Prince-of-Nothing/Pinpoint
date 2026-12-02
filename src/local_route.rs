@@ -52,12 +52,17 @@ pub const DEFAULT_GRAPH_FILE: &str = "moldova.graph.bin";
 pub const ROUTING_UNAVAILABLE: &str = "ROUTING_UNAVAILABLE";
 
 /// A validated route request.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RouteRequest {
     pub from: (f64, f64),
     pub to: (f64, f64),
+    /// Stops between `from` and `to`, visited in order (at most [`MAX_VIA`]).
+    pub via: Vec<(f64, f64)>,
     pub profile: Profile,
 }
+
+/// Most via stops one request may carry. The server applies the same limit.
+pub const MAX_VIA: usize = 6;
 
 /// The JSON route shape shared with `web/app/route-ui.js`.
 ///
@@ -79,6 +84,8 @@ pub struct RouteQuery {
     pub from_lon: Option<String>,
     pub to_lat: Option<String>,
     pub to_lon: Option<String>,
+    /// `lat,lon;lat,lon` stops between the two ends, in travel order.
+    pub via: Option<String>,
     pub profile: Option<String>,
 }
 
@@ -167,13 +174,86 @@ impl RouteRequest {
         let from_lon = parse_coordinate("from_lon", query.from_lon.as_deref(), 180.0)?;
         let to_lat = parse_coordinate("to_lat", query.to_lat.as_deref(), 90.0)?;
         let to_lon = parse_coordinate("to_lon", query.to_lon.as_deref(), 180.0)?;
+        let via = parse_via(query.via.as_deref())?;
         let profile = parse_profile(query.profile.as_deref())?;
         Ok(Self {
             from: (from_lat, from_lon),
             to: (to_lat, to_lon),
+            via,
             profile,
         })
     }
+}
+
+/// Parses `lat,lon;lat,lon`. Absent or blank means no stops. More than
+/// [`MAX_VIA`] pairs, or any pair that is not two numbers in range, is refused.
+fn parse_via(raw: Option<&str>) -> Result<Vec<(f64, f64)>, RouteFailure> {
+    let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let pairs: Vec<&str> = raw.split(';').collect();
+    if pairs.len() > MAX_VIA {
+        return Err(RouteFailure::invalid(format!(
+            "via takes up to {MAX_VIA} lat,lon pairs separated by ';'"
+        )));
+    }
+    pairs
+        .into_iter()
+        .map(|pair| {
+            let (lat, lon) = pair.split_once(',').ok_or_else(|| {
+                RouteFailure::invalid("via must be lat,lon pairs separated by ';'")
+            })?;
+            Ok((
+                parse_coordinate("via latitude", Some(lat), 90.0)?,
+                parse_coordinate("via longitude", Some(lon), 180.0)?,
+            ))
+        })
+        .collect()
+}
+
+/// A route assembled from legs, before it becomes a [`RouteResponse`].
+#[derive(Debug)]
+struct JoinedRoute {
+    distance_m: f64,
+    duration_s: f64,
+    points: Vec<(f64, f64)>,
+    maneuvers: Vec<Maneuver>,
+}
+
+/// Routes through `waypoints` in order, one leg at a time, and joins the legs.
+/// A leg that starts on the point where the previous leg ended does not repeat
+/// that point, and the maneuver indices of later legs are shifted to match.
+fn route_chain(
+    graph: &Graph,
+    waypoints: &[(f64, f64)],
+    profile: Profile,
+) -> Result<JoinedRoute, RouteError> {
+    let mut joined = JoinedRoute {
+        distance_m: 0.0,
+        duration_s: 0.0,
+        points: Vec::new(),
+        maneuvers: Vec::new(),
+    };
+    for leg in waypoints.windows(2) {
+        let route = native_router::route(graph, leg[0], leg[1], profile)?;
+        let skip = usize::from(
+            joined
+                .points
+                .last()
+                .is_some_and(|last| route.points.first() == Some(last)),
+        );
+        let base = joined.points.len();
+        joined.distance_m += route.distance_m;
+        joined.duration_s += route.duration_s;
+        joined.points.extend(route.points.into_iter().skip(skip));
+        joined
+            .maneuvers
+            .extend(route.maneuvers.into_iter().map(|mut maneuver| {
+                maneuver.point_index = (base + maneuver.point_index).saturating_sub(skip);
+                maneuver
+            }));
+    }
+    Ok(joined)
 }
 
 fn parse_coordinate(
@@ -333,13 +413,14 @@ impl LocalRouter {
         let graph = self.graph().await?;
         let _gate = self.route_gate.lock().await;
 
-        let from = request.from;
-        let to = request.to;
+        let waypoints: Vec<(f64, f64)> = std::iter::once(request.from)
+            .chain(request.via.iter().copied())
+            .chain(std::iter::once(request.to))
+            .collect();
         let profile = request.profile;
-        let routed =
-            tokio::task::spawn_blocking(move || native_router::route(&graph, from, to, profile))
-                .await
-                .map_err(|error| RouteFailure::internal(format!("route task failed: {error}")))?;
+        let routed = tokio::task::spawn_blocking(move || route_chain(&graph, &waypoints, profile))
+            .await
+            .map_err(|error| RouteFailure::internal(format!("route task failed: {error}")))?;
 
         match routed {
             Ok(route) => Ok(RouteResponse {
@@ -488,6 +569,7 @@ mod tests {
             from_lon: Some("28.0".into()),
             to_lat: Some("47.004".into()),
             to_lon: Some("28.02".into()),
+            via: None,
             profile: Some("auto".into()),
         }
     }
@@ -513,7 +595,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let router = LocalRouter::new(Some(save_synthetic_graph(&dir)));
         let request = RouteRequest::from_query(&valid_query()).expect("valid request");
-        let route = router.route(request).await.expect("route succeeds");
+        let route = router.route(request.clone()).await.expect("route succeeds");
 
         assert!(route.distance_m > 0.0);
         assert!(route.duration_s > 0.0);
@@ -536,7 +618,74 @@ mod tests {
         assert!(!json["maneuvers"].as_array().unwrap().is_empty());
 
         // The loaded graph is reused by the second query.
-        router.route(request).await.expect("cached route succeeds");
+        router
+            .route(request.clone())
+            .await
+            .expect("cached route succeeds");
+    }
+
+    #[tokio::test]
+    async fn a_stop_on_the_way_joins_the_legs_without_repeating_it() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let router = LocalRouter::new(Some(save_synthetic_graph(&dir)));
+        let direct = router
+            .route(RouteRequest::from_query(&valid_query()).expect("valid request"))
+            .await
+            .expect("direct route");
+
+        let mut query = valid_query();
+        query.via = Some("47.002,28.01".into());
+        let with_stop = router
+            .route(RouteRequest::from_query(&query).expect("valid request"))
+            .await
+            .expect("route through the stop");
+
+        // The stop lies on the line, so the joined route is the direct route.
+        assert_eq!(with_stop.points, direct.points);
+        assert!((with_stop.distance_m - direct.distance_m).abs() < 1e-6);
+        assert!((with_stop.duration_s - direct.duration_s).abs() < 1e-6);
+        assert_eq!(with_stop.points.first(), Some(&(47.0, 28.0)));
+        assert_eq!(with_stop.points.last(), Some(&(47.004, 28.02)));
+        for maneuver in &with_stop.maneuvers {
+            assert!(
+                maneuver.point_index < with_stop.points.len(),
+                "maneuver index {} is past the {} route points",
+                maneuver.point_index,
+                with_stop.points.len()
+            );
+        }
+        assert_eq!(
+            with_stop.maneuvers.last().map(|m| m.kind.as_str()),
+            Some("arrive")
+        );
+    }
+
+    #[test]
+    fn via_parsing_accepts_pairs_and_refuses_the_rest() {
+        assert!(parse_via(None).expect("no stops").is_empty());
+        assert!(parse_via(Some("  ")).expect("blank").is_empty());
+        assert_eq!(
+            parse_via(Some("47.0,28.0;47.1,28.1")).expect("two stops"),
+            vec![(47.0, 28.0), (47.1, 28.1)]
+        );
+        assert!(parse_via(Some("47.0")).is_err(), "a stop needs lat and lon");
+        assert!(parse_via(Some("91,28")).is_err(), "latitude out of range");
+        assert!(
+            parse_via(Some("47,28,1")).is_err(),
+            "three numbers in one stop"
+        );
+        assert!(parse_via(Some("47,abc")).is_err(), "not a number");
+        let stops = |count: usize| {
+            (0..count)
+                .map(|i| format!("47.0,{}", 28.0 + i as f64 * 0.001))
+                .collect::<Vec<_>>()
+                .join(";")
+        };
+        assert_eq!(
+            parse_via(Some(&stops(MAX_VIA))).expect("six stops").len(),
+            MAX_VIA
+        );
+        assert!(parse_via(Some(&stops(MAX_VIA + 1))).is_err(), "seven stops");
     }
 
     #[test]
@@ -589,6 +738,7 @@ mod tests {
         let outside = RouteRequest {
             from: (0.0, 0.0),
             to: (47.004, 28.02),
+            via: Vec::new(),
             profile: Profile::Car,
         };
         let failure = router.route(outside).await.expect_err("outside coverage");
@@ -617,6 +767,7 @@ mod tests {
         let no_path = RouteRequest {
             from: (47.0, 28.0),
             to: (47.1, 28.1),
+            via: Vec::new(),
             profile: Profile::Car,
         };
         let failure = router.route(no_path).await.expect_err("no path");

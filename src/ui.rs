@@ -20,6 +20,7 @@ pub(crate) mod live_strip;
 pub(crate) mod map;
 pub(crate) mod messages;
 pub(crate) mod phone_tabs;
+pub(crate) mod place_watch;
 pub(crate) mod places;
 pub(crate) mod profile;
 pub(crate) mod qr;
@@ -458,6 +459,9 @@ pub struct PinpointAppUI {
     track_confirm_delete: Option<String>,
     /// Summaries kept between frames; see `track_card::TrackCache`.
     track_cache: track_card::TrackCache,
+    /// Arrival and leave state for saved places (see `ui/place_watch.rs`).
+    place_watch: crate::place_alerts::PlaceWatch,
+    place_last_check: Option<std::time::Instant>,
     track_selected: Option<String>,
     track_import_text: String,
     // Bookmarks
@@ -623,6 +627,8 @@ impl PinpointAppUI {
             track_confirm_discard: false,
             track_confirm_delete: None,
             track_cache: track_card::TrackCache::default(),
+            place_watch: crate::place_alerts::PlaceWatch::default(),
+            place_last_check: None,
             track_selected: None,
             track_import_text: String::new(),
             bookmark_name: String::new(),
@@ -2539,6 +2545,7 @@ impl eframe::App for PinpointAppUI {
         self.sync_route_results();
         self.tick_navigation();
         self.tick_track_recording(ctx);
+        self.tick_place_alerts(ctx);
         if !self.session_restore_attempted {
             self.session_restore_attempted = true;
             if self.app.has_persisted_session() && !self.app.is_backend_unavailable() {

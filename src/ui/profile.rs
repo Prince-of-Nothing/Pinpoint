@@ -118,6 +118,30 @@ impl PinpointAppUI {
         });
         ui.add_space(8.0);
         theme::card(ui, |ui| {
+            theme::card_title(ui, "Saved places");
+            let mut alerts = self.prefs.place_alerts;
+            if ui
+                .checkbox(
+                    &mut alerts,
+                    "Tell me when I arrive at or leave a saved place",
+                )
+                .changed()
+            {
+                self.prefs.place_alerts = alerts;
+                // Turning the option on starts from the current position, so
+                // opening it inside a place is not an arrival.
+                self.place_watch = crate::place_alerts::PlaceWatch::default();
+                self.place_last_check = None;
+                self.save_prefs();
+            }
+            theme::caption(
+                ui,
+                "Checked on this device about every 30 seconds while Pinpoint is open. \
+                 Nothing is sent to the server.",
+            );
+        });
+        ui.add_space(8.0);
+        theme::card(ui, |ui| {
             theme::card_title(ui, "Updates");
             let mut check_on_launch = self.prefs.update_check_on_launch;
             if ui

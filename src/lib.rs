@@ -45,6 +45,7 @@ pub mod offline_search;
 pub mod osm;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod patterns;
+pub mod place_alerts;
 pub mod platform;
 pub mod prefs;
 #[cfg(not(target_arch = "wasm32"))]

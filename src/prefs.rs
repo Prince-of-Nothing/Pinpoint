@@ -36,6 +36,10 @@ pub struct LocalPrefs {
     /// Backend URL saved by the user. Empty = the platform default.
     #[serde(default)]
     pub server_url: String,
+    /// Tell the user when they arrive at or leave a saved place. Off by default.
+    /// The check uses this device's own fix and never leaves the device.
+    #[serde(default)]
+    pub place_alerts: bool,
 }
 
 fn default_background_interval() -> u64 {
@@ -56,6 +60,7 @@ impl Default for LocalPrefs {
             biometric_unlock: false,
             background_interval_secs: 60,
             server_url: String::new(),
+            place_alerts: false,
         }
     }
 }
@@ -187,6 +192,7 @@ mod tests {
             biometric_unlock: true,
             background_interval_secs: 120,
             server_url: "https://example.test".to_string(),
+            place_alerts: true,
         };
         store.save(&prefs).expect("save");
         assert_eq!(store.load(), prefs);

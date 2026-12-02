@@ -9,6 +9,10 @@
 # APKs at the version in Cargo.toml and keeps them as the run artifact. It
 # signs with a throwaway key when release secrets are absent and releases
 # nothing.
+#
+# Each platform publishes on its own. A platform joins the draft only when its
+# build and its download check both pass; a failed platform is left out and the
+# others still publish. The draft is created only if at least one platform passed.
 name: Release
 
 on:
@@ -589,6 +593,42 @@ jobs:
           path: dist/*.ipa
           if-no-files-found: error
 
+  verify-apk:
+    name: Verify downloaded Android APK
+    needs: apk
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-apk
+          path: dist
+      - name: Install Android build-tools (aapt)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "build-tools;$ANDROID_BUILD_TOOLS" >/dev/null
+
+      - name: Verify the downloaded draft APK
+        shell: pwsh
+        run: |
+          $apk = Get-ChildItem dist/*.apk | Select-Object -First 1
+          if (-not $apk) { throw "No APK in dist/" }
+          ./scripts/check-release.ps1 -SkipHealth -Apk $apk.FullName
+
+      - name: Verify the downloaded APK signature
+        shell: bash
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
+          apk="$(ls dist/*.apk | head -n 1)"
+          certs="$("$apksigner" verify --print-certs "$apk")"
+          if [ "$GITHUB_REF_TYPE" = tag ] && grep -q "CN=Pinpoint Build" <<<"$certs"; then
+            echo "::error::$apk is still signed with the throwaway build key"
+            exit 1
+          fi
+          echo "APK signature valid: $(grep 'certificate DN' <<<"$certs")"
+
   verify-windows:
     name: Verify downloaded Windows apps
     needs: windows
@@ -699,6 +739,38 @@ jobs:
           if (Test-Path $exe) { throw "uninstall left $exe behind" }
           Write-Host "setup installs $version, runs and uninstalls cleanly"
 
+      - name: Verify downloaded Windows ZIPs
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          $desktopZip = "dist/pinpoint-desktop-windows-x64-$version.zip"
+          $serverZip = "dist/pinpoint-server-windows-x64-$version.zip"
+          if (-not (Test-Path $desktopZip)) { throw "Missing $desktopZip" }
+          if (-not (Test-Path $serverZip)) { throw "Missing $serverZip" }
+          $root = Join-Path $env:RUNNER_TEMP "windows-zips"
+          Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
+          Expand-Archive $desktopZip (Join-Path $root "desktop")
+          Expand-Archive $serverZip (Join-Path $root "server")
+          foreach ($entry in @(
+            @{ Path = "desktop/pinpoint-desktop.exe"; Label = "desktop exe" },
+            @{ Path = "desktop/README.txt"; Label = "desktop README" },
+            @{ Path = "server/pinpoint-server.exe"; Label = "server exe" },
+            @{ Path = "server/README.txt"; Label = "server README" }
+          )) {
+            if (-not (Test-Path (Join-Path $root $entry.Path))) {
+              throw "Missing $($entry.Label)"
+            }
+          }
+          $desktopReadme = Get-Content (Join-Path $root "desktop/README.txt") -Raw
+          $serverReadme = Get-Content (Join-Path $root "server/README.txt") -Raw
+          if ($desktopReadme -notmatch [regex]::Escape("Pinpoint $version")) {
+            throw "desktop README does not report $version"
+          }
+          if ($serverReadme -notmatch [regex]::Escape("Pinpoint $version")) {
+            throw "server README does not report $version"
+          }
+          Write-Host "Windows ZIPs contain the expected exes and README $version"
+
   verify-linux:
     name: Verify downloaded Linux packages
     needs: linux
@@ -773,6 +845,51 @@ jobs:
           grep -Fq "$version" <<<"$help_out"
           echo "AppImage runs and reports $version"
 
+      - name: Verify downloaded Linux ZIP
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          $zip = Get-ChildItem dist/pinpoint-desktop-linux-x64-*.zip | Select-Object -First 1
+          if (-not $zip) { throw "Missing Linux desktop ZIP" }
+          $root = Join-Path $env:RUNNER_TEMP "linux-zip"
+          Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
+          Expand-Archive $zip.FullName $root
+          if (-not (Test-Path (Join-Path $root "pinpoint-desktop"))) {
+            throw "Linux ZIP is missing pinpoint-desktop"
+          }
+          foreach ($name in @("pinpoint.desktop", "pinpoint.png", "README.txt")) {
+            if (-not (Test-Path (Join-Path $root $name))) {
+              throw "Linux ZIP is missing $name"
+            }
+          }
+          $desktop = Get-Content (Join-Path $root "pinpoint.desktop") -Raw
+          if ($desktop -notmatch 'Exec=pinpoint-desktop' -or $desktop -notmatch 'Icon=pinpoint') {
+            throw "Linux desktop entry is malformed"
+          }
+          $readme = Get-Content (Join-Path $root "README.txt") -Raw
+          if ($readme -notmatch [regex]::Escape("Pinpoint $version")) {
+            throw "Linux README does not report $version"
+          }
+          Write-Host "Linux ZIP contains binary, desktop entry, icon and README $version"
+
+      - name: Verify downloaded Linux server ZIP
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          $zip = "dist/pinpoint-server-linux-x64-$version.zip"
+          if (-not (Test-Path $zip)) { throw "Missing $zip" }
+          $root = Join-Path $env:RUNNER_TEMP "linux-server-zip"
+          Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
+          Expand-Archive $zip $root
+          if (-not (Test-Path (Join-Path $root "pinpoint-server"))) {
+            throw "Linux server ZIP is missing pinpoint-server"
+          }
+          $readme = Get-Content (Join-Path $root "README.txt") -Raw
+          if ($readme -notmatch [regex]::Escape("Pinpoint $version")) {
+            throw "Linux server README does not report $version"
+          }
+          Write-Host "Linux server ZIP contains pinpoint-server and README $version"
+
   verify-macos:
     name: Verify downloaded macOS packages
     needs: macos
@@ -835,121 +952,6 @@ jobs:
           codesign --verify --deep --strict "$mount/Pinpoint.app"
           echo "DMG mounts Pinpoint.app $version with a valid signature"
 
-  release:
-    name: GitHub Release
-    needs: [apk, windows, linux, macos, ios, verify-windows, verify-linux, verify-macos]
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-apk
-          path: dist
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-windows
-          path: dist
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-linux
-          path: dist
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-macos
-          path: dist
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-ios
-          path: dist
-
-      - name: Verify downloaded Windows ZIPs
-        shell: pwsh
-        run: |
-          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
-          $desktopZip = "dist/pinpoint-desktop-windows-x64-$version.zip"
-          $serverZip = "dist/pinpoint-server-windows-x64-$version.zip"
-          if (-not (Test-Path $desktopZip)) { throw "Missing $desktopZip" }
-          if (-not (Test-Path $serverZip)) { throw "Missing $serverZip" }
-          $root = Join-Path $env:RUNNER_TEMP "windows-zips"
-          Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
-          Expand-Archive $desktopZip (Join-Path $root "desktop")
-          Expand-Archive $serverZip (Join-Path $root "server")
-          foreach ($entry in @(
-            @{ Path = "desktop/pinpoint-desktop.exe"; Label = "desktop exe" },
-            @{ Path = "desktop/README.txt"; Label = "desktop README" },
-            @{ Path = "server/pinpoint-server.exe"; Label = "server exe" },
-            @{ Path = "server/README.txt"; Label = "server README" }
-          )) {
-            if (-not (Test-Path (Join-Path $root $entry.Path))) {
-              throw "Missing $($entry.Label)"
-            }
-          }
-          $desktopReadme = Get-Content (Join-Path $root "desktop/README.txt") -Raw
-          $serverReadme = Get-Content (Join-Path $root "server/README.txt") -Raw
-          if ($desktopReadme -notmatch [regex]::Escape("Pinpoint $version")) {
-            throw "desktop README does not report $version"
-          }
-          if ($serverReadme -notmatch [regex]::Escape("Pinpoint $version")) {
-            throw "server README does not report $version"
-          }
-          Write-Host "Windows ZIPs contain the expected exes and README $version"
-
-      - name: Verify downloaded Linux ZIP
-        shell: pwsh
-        run: |
-          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
-          $zip = Get-ChildItem dist/pinpoint-desktop-linux-x64-*.zip | Select-Object -First 1
-          if (-not $zip) { throw "Missing Linux desktop ZIP" }
-          $root = Join-Path $env:RUNNER_TEMP "linux-zip"
-          Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
-          Expand-Archive $zip.FullName $root
-          if (-not (Test-Path (Join-Path $root "pinpoint-desktop"))) {
-            throw "Linux ZIP is missing pinpoint-desktop"
-          }
-          foreach ($name in @("pinpoint.desktop", "pinpoint.png", "README.txt")) {
-            if (-not (Test-Path (Join-Path $root $name))) {
-              throw "Linux ZIP is missing $name"
-            }
-          }
-          $desktop = Get-Content (Join-Path $root "pinpoint.desktop") -Raw
-          if ($desktop -notmatch 'Exec=pinpoint-desktop' -or $desktop -notmatch 'Icon=pinpoint') {
-            throw "Linux desktop entry is malformed"
-          }
-          $readme = Get-Content (Join-Path $root "README.txt") -Raw
-          if ($readme -notmatch [regex]::Escape("Pinpoint $version")) {
-            throw "Linux README does not report $version"
-          }
-          Write-Host "Linux ZIP contains binary, desktop entry, icon and README $version"
-
-      - name: Verify downloaded Linux server ZIP
-        shell: pwsh
-        run: |
-          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
-          $zip = "dist/pinpoint-server-linux-x64-$version.zip"
-          if (-not (Test-Path $zip)) { throw "Missing $zip" }
-          $root = Join-Path $env:RUNNER_TEMP "linux-server-zip"
-          Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
-          Expand-Archive $zip $root
-          if (-not (Test-Path (Join-Path $root "pinpoint-server"))) {
-            throw "Linux server ZIP is missing pinpoint-server"
-          }
-          $readme = Get-Content (Join-Path $root "README.txt") -Raw
-          if ($readme -notmatch [regex]::Escape("Pinpoint $version")) {
-            throw "Linux server README does not report $version"
-          }
-          Write-Host "Linux server ZIP contains pinpoint-server and README $version"
-
       - name: Verify downloaded macOS ZIP
         shell: pwsh
         run: |
@@ -999,48 +1001,133 @@ jobs:
           }
           Write-Host "macOS server ZIP contains pinpoint-server and README $version"
 
-      - name: Install Android build-tools (aapt)
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "build-tools;$ANDROID_BUILD_TOOLS" >/dev/null
+  release:
+    name: GitHub Release
+    # Runs even when a platform job or check failed (but not when the run was
+    # cancelled). The "Decide which platforms publish" step decides what is
+    # included, so one failing platform never blocks the others.
+    needs: [apk, verify-apk, windows, verify-windows, linux, verify-linux, macos, verify-macos, ios]
+    if: ${{ !cancelled() && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
 
-      - name: Verify the downloaded draft APK
-        shell: pwsh
+      - name: Decide which platforms publish
+        id: gate
+        env:
+          APK: ${{ needs.apk.result }}
+          VERIFY_APK: ${{ needs.verify-apk.result }}
+          WINDOWS: ${{ needs.windows.result }}
+          VERIFY_WINDOWS: ${{ needs.verify-windows.result }}
+          LINUX: ${{ needs.linux.result }}
+          VERIFY_LINUX: ${{ needs.verify-linux.result }}
+          MACOS: ${{ needs.macos.result }}
+          VERIFY_MACOS: ${{ needs.verify-macos.result }}
+          IOS: ${{ needs.ios.result }}
         run: |
-          $apk = Get-ChildItem dist/*.apk | Select-Object -First 1
-          if (-not $apk) { throw "No APK in dist/" }
-          ./scripts/check-release.ps1 -SkipHealth -Apk $apk.FullName
-
-      - name: Verify the downloaded APK signature
-        shell: bash
-        run: |
-          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
-          apk="$(ls dist/*.apk | head -n 1)"
-          certs="$("$apksigner" verify --print-certs "$apk")"
-          if [ "$GITHUB_REF_TYPE" = tag ] && grep -q "CN=Pinpoint Build" <<<"$certs"; then
-            echo "::error::$apk is still signed with the throwaway build key"
+          publishing=0
+          decide() {
+            # decide KEY LABEL RESULT...: a platform publishes only when every
+            # job it depends on (its build, then its check) succeeded.
+            local key="$1" label="$2" ok=true result
+            shift 2
+            for result in "$@"; do
+              [ "$result" = success ] || ok=false
+            done
+            echo "$key=$ok" >>"$GITHUB_OUTPUT"
+            if [ "$ok" = true ]; then
+              publishing=$((publishing + 1))
+              echo "- $label: published" >>"$GITHUB_STEP_SUMMARY"
+            else
+              echo "- $label: not published, its build or check did not pass" >>"$GITHUB_STEP_SUMMARY"
+            fi
+          }
+          echo "### Platforms" >>"$GITHUB_STEP_SUMMARY"
+          decide apk "Android" "$APK" "$VERIFY_APK"
+          decide windows "Windows" "$WINDOWS" "$VERIFY_WINDOWS"
+          decide linux "Linux" "$LINUX" "$VERIFY_LINUX"
+          decide macos "macOS" "$MACOS" "$VERIFY_MACOS"
+          decide ios "iOS" "$IOS"
+          if [ "$publishing" -eq 0 ]; then
+            echo "::error::No platform passed its build and check, so no release was created."
             exit 1
           fi
-          echo "APK signature valid: $(grep 'certificate DN' <<<"$certs")"
+          echo "$publishing platform(s) will be published."
 
-      - name: Write SHA-256 sums for every asset
+      - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.apk == 'true'
+        with:
+          name: release-apk
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.windows == 'true'
+        with:
+          name: release-windows
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.linux == 'true'
+        with:
+          name: release-linux
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.macos == 'true'
+        with:
+          name: release-macos
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.ios == 'true'
+        with:
+          name: release-ios
+          path: dist
+
+      - name: Write SHA-256 sums for the published assets
+        env:
+          PUBLISH_APK: ${{ steps.gate.outputs.apk }}
+          PUBLISH_WINDOWS: ${{ steps.gate.outputs.windows }}
+          PUBLISH_LINUX: ${{ steps.gate.outputs.linux }}
+          PUBLISH_MACOS: ${{ steps.gate.outputs.macos }}
+          PUBLISH_IOS: ${{ steps.gate.outputs.ios }}
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
-          for name in \
-            "pinpoint-android-${version}.apk" \
-            "pinpoint-android-${version}.aab" \
-            "pinpoint-desktop-linux-amd64-${version}.deb" \
-            "pinpoint-desktop-linux-x86_64-${version}.AppImage" \
-            "pinpoint-desktop-linux-x64-${version}.zip" \
-            "pinpoint-desktop-macos-${version}.dmg" \
-            "pinpoint-desktop-macos-${version}.zip" \
-            "pinpoint-desktop-windows-x64-${version}-setup.exe" \
-            "pinpoint-desktop-windows-x64-${version}.zip" \
-            "pinpoint-ios-${version}-unsigned.ipa" \
-            "pinpoint-server-linux-x64-${version}.zip" \
-            "pinpoint-server-macos-${version}.zip" \
-            "pinpoint-server-windows-x64-${version}.zip"; do
+          expected=()
+          if [ "$PUBLISH_APK" = true ]; then
+            expected+=("pinpoint-android-${version}.apk" "pinpoint-android-${version}.aab")
+          fi
+          if [ "$PUBLISH_WINDOWS" = true ]; then
+            expected+=(
+              "pinpoint-desktop-windows-x64-${version}-setup.exe"
+              "pinpoint-desktop-windows-x64-${version}.zip"
+              "pinpoint-server-windows-x64-${version}.zip"
+            )
+          fi
+          if [ "$PUBLISH_LINUX" = true ]; then
+            expected+=(
+              "pinpoint-desktop-linux-amd64-${version}.deb"
+              "pinpoint-desktop-linux-x86_64-${version}.AppImage"
+              "pinpoint-desktop-linux-x64-${version}.zip"
+              "pinpoint-server-linux-x64-${version}.zip"
+            )
+          fi
+          if [ "$PUBLISH_MACOS" = true ]; then
+            expected+=(
+              "pinpoint-desktop-macos-${version}.dmg"
+              "pinpoint-desktop-macos-${version}.zip"
+              "pinpoint-server-macos-${version}.zip"
+            )
+          fi
+          if [ "$PUBLISH_IOS" = true ]; then
+            expected+=("pinpoint-ios-${version}-unsigned.ipa")
+          fi
+          for name in "${expected[@]}"; do
             if [ ! -f "dist/$name" ]; then
               echo "::error::dist/$name is missing, so its SHA-256 cannot be published"
               exit 1

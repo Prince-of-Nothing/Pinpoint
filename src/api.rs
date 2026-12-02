@@ -1358,7 +1358,7 @@ fn format_api_error(status: reqwest::StatusCode, body: &str, fallback: &str) -> 
 // Implements the modular backend abstraction so app/UI code can target
 // `backend::Backend` while this file remains the canonical REST v1 adapter.
 
-impl crate::backend::Backend for ApiClient {
+impl crate::backend::SessionBackend for ApiClient {
     fn backend_url(&self) -> &str {
         ApiClient::backend_url(self)
     }
@@ -1421,6 +1421,26 @@ impl crate::backend::Backend for ApiClient {
     fn logout_all(&self) -> crate::backend::BackendFuture<'_, ()> {
         Box::pin(async move { ApiClient::logout_all(self).await })
     }
+    fn change_password<'a>(
+        &'a self,
+        current_password: Option<&'a str>,
+        new_password: &'a str,
+        confirm_password: &'a str,
+    ) -> crate::backend::BackendFuture<'a, bool> {
+        Box::pin(async move {
+            ApiClient::change_password(self, current_password, new_password, confirm_password).await
+        })
+    }
+    fn delete_my_account<'a>(
+        &'a self,
+        confirm: &'a str,
+        current_password: Option<&'a str>,
+    ) -> crate::backend::BackendFuture<'a, ()> {
+        Box::pin(async move { ApiClient::delete_my_account(self, confirm, current_password).await })
+    }
+}
+
+impl crate::backend::DiagnosticsBackend for ApiClient {
     fn submit_diagnostic<'a>(
         &'a self,
         category: &'a str,
@@ -1431,6 +1451,9 @@ impl crate::backend::Backend for ApiClient {
             async move { ApiClient::submit_diagnostic(self, category, message, platform).await },
         )
     }
+}
+
+impl crate::backend::MfaBackend for ApiClient {
     fn mfa_enroll<'a>(&'a self) -> crate::backend::BackendFuture<'a, (String, String)> {
         Box::pin(async move { ApiClient::mfa_enroll(self).await })
     }
@@ -1443,6 +1466,9 @@ impl crate::backend::Backend for ApiClient {
     fn mfa_disable<'a>(&'a self, code: &'a str) -> crate::backend::BackendFuture<'a, ()> {
         Box::pin(async move { ApiClient::mfa_disable(self, code).await })
     }
+}
+
+impl crate::backend::MessagingBackend for ApiClient {
     fn publish_message_key<'a>(
         &'a self,
         bundle: &'a MessagePublicBundle,
@@ -1481,16 +1507,9 @@ impl crate::backend::Backend for ApiClient {
     fn unread_messages<'a>(&'a self) -> crate::backend::BackendFuture<'a, i64> {
         Box::pin(async move { ApiClient::unread_messages(self).await })
     }
-    fn change_password<'a>(
-        &'a self,
-        current_password: Option<&'a str>,
-        new_password: &'a str,
-        confirm_password: &'a str,
-    ) -> crate::backend::BackendFuture<'a, bool> {
-        Box::pin(async move {
-            ApiClient::change_password(self, current_password, new_password, confirm_password).await
-        })
-    }
+}
+
+impl crate::backend::FriendsBackend for ApiClient {
     fn get_friendships<'a>(
         &'a self,
     ) -> crate::backend::BackendFuture<'a, Vec<crate::models::Friendship>> {
@@ -1509,6 +1528,9 @@ impl crate::backend::Backend for ApiClient {
     fn delete_friendship<'a>(&'a self, id: i64) -> crate::backend::BackendFuture<'a, ()> {
         Box::pin(async move { ApiClient::delete_friendship(self, id).await })
     }
+}
+
+impl crate::backend::LocationBackend for ApiClient {
     fn get_location_shares<'a>(
         &'a self,
     ) -> crate::backend::BackendFuture<'a, Vec<crate::models::LocationShare>> {
@@ -1610,6 +1632,35 @@ impl crate::backend::Backend for ApiClient {
     fn delete_place_note<'a>(&'a self, id: i64) -> crate::backend::BackendFuture<'a, ()> {
         Box::pin(async move { ApiClient::delete_place_note(self, id).await })
     }
+    fn create_check_in<'a>(
+        &'a self,
+        lat: f64,
+        lon: f64,
+        note: &'a str,
+        kind: &'a str,
+    ) -> crate::backend::BackendFuture<'a, ()> {
+        Box::pin(async move { ApiClient::create_check_in(self, lat, lon, note, kind).await })
+    }
+    fn list_check_ins<'a>(
+        &'a self,
+    ) -> crate::backend::BackendFuture<'a, Vec<crate::models::CheckIn>> {
+        Box::pin(async move { ApiClient::list_check_ins(self).await })
+    }
+    fn trigger_emergency<'a>(
+        &'a self,
+        lat: f64,
+        lon: f64,
+    ) -> crate::backend::BackendFuture<'a, ()> {
+        Box::pin(async move { ApiClient::trigger_emergency(self, lat, lon).await })
+    }
+    fn list_emergencies<'a>(
+        &'a self,
+    ) -> crate::backend::BackendFuture<'a, Vec<crate::models::EmergencyAlert>> {
+        Box::pin(async move { ApiClient::list_emergencies(self).await })
+    }
+}
+
+impl crate::backend::MapBackend for ApiClient {
     fn map_capabilities(&self) -> crate::backend::BackendFuture<'_, crate::osm::MapCapabilities> {
         Box::pin(async move { ApiClient::map_capabilities(self).await })
     }
@@ -1642,6 +1693,9 @@ impl crate::backend::Backend for ApiClient {
             ApiClient::map_route(self, from, to, mode, via, avoid, alternatives).await
         })
     }
+}
+
+impl crate::backend::UsersBackend for ApiClient {
     fn list_users<'a>(&'a self) -> crate::backend::BackendFuture<'a, Vec<crate::models::User>> {
         Box::pin(async move { ApiClient::list_users(self).await })
     }
@@ -1661,13 +1715,9 @@ impl crate::backend::Backend for ApiClient {
     fn delete_user<'a>(&'a self, id: i64) -> crate::backend::BackendFuture<'a, ()> {
         Box::pin(async move { ApiClient::delete_user(self, id).await })
     }
-    fn delete_my_account<'a>(
-        &'a self,
-        confirm: &'a str,
-        current_password: Option<&'a str>,
-    ) -> crate::backend::BackendFuture<'a, ()> {
-        Box::pin(async move { ApiClient::delete_my_account(self, confirm, current_password).await })
-    }
+}
+
+impl crate::backend::AdminBackend for ApiClient {
     fn admin_overview(&self) -> crate::backend::BackendFuture<'_, serde_json::Value> {
         Box::pin(async move { ApiClient::admin_overview(self).await })
     }
@@ -1722,32 +1772,6 @@ impl crate::backend::Backend for ApiClient {
         &self,
     ) -> crate::backend::BackendFuture<'_, Vec<crate::models::AdminAuditEntry>> {
         Box::pin(async move { ApiClient::admin_audit(self).await })
-    }
-    fn create_check_in<'a>(
-        &'a self,
-        lat: f64,
-        lon: f64,
-        note: &'a str,
-        kind: &'a str,
-    ) -> crate::backend::BackendFuture<'a, ()> {
-        Box::pin(async move { ApiClient::create_check_in(self, lat, lon, note, kind).await })
-    }
-    fn list_check_ins<'a>(
-        &'a self,
-    ) -> crate::backend::BackendFuture<'a, Vec<crate::models::CheckIn>> {
-        Box::pin(async move { ApiClient::list_check_ins(self).await })
-    }
-    fn trigger_emergency<'a>(
-        &'a self,
-        lat: f64,
-        lon: f64,
-    ) -> crate::backend::BackendFuture<'a, ()> {
-        Box::pin(async move { ApiClient::trigger_emergency(self, lat, lon).await })
-    }
-    fn list_emergencies<'a>(
-        &'a self,
-    ) -> crate::backend::BackendFuture<'a, Vec<crate::models::EmergencyAlert>> {
-        Box::pin(async move { ApiClient::list_emergencies(self).await })
     }
 }
 

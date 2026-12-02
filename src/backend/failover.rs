@@ -9,7 +9,10 @@
 //!   ])?;
 //!   let user = failover.login("alice@example.com", "password").await?;
 
-use crate::backend::{Backend, BackendFuture, DynBackend};
+use crate::backend::{
+    AdminBackend, BackendFuture, DiagnosticsBackend, DynBackend, FriendsBackend, LocationBackend,
+    MapBackend, MessagingBackend, MfaBackend, SessionBackend, UsersBackend,
+};
 use crate::models::{
     AdminAuditEntry, CheckIn, DiagnosticReport, EmergencyAlert, FriendLocation, Friendship,
     LocationPoint, LocationShare, Message, MessageConversation, MessageThread, PlaceNote,
@@ -145,7 +148,7 @@ impl FailoverBackend {
 
 // ── Backend trait implementation ──────────────────────────────────────
 
-impl Backend for FailoverBackend {
+impl SessionBackend for FailoverBackend {
     fn backend_url(&self) -> &str {
         // Return the first (primary) URL for diagnostics.
         "failover://multi"
@@ -290,6 +293,42 @@ impl Backend for FailoverBackend {
         })
     }
 
+    fn change_password<'a>(
+        &'a self,
+        current_password: Option<&'a str>,
+        new_password: &'a str,
+        confirm_password: &'a str,
+    ) -> BackendFuture<'a, bool> {
+        Box::pin(async move {
+            self.try_all("change_password", |b| {
+                let b = b.clone();
+                async move {
+                    b.change_password(current_password, new_password, confirm_password)
+                        .await
+                }
+            })
+            .await
+        })
+    }
+
+    fn delete_my_account<'a>(
+        &'a self,
+        confirm: &'a str,
+        current_password: Option<&'a str>,
+    ) -> BackendFuture<'a, ()> {
+        Box::pin(async move {
+            self.try_all("delete_my_account", |b| {
+                let b = b.clone();
+                let confirm = confirm.to_string();
+                let current = current_password.map(str::to_string);
+                async move { b.delete_my_account(&confirm, current.as_deref()).await }
+            })
+            .await
+        })
+    }
+}
+
+impl DiagnosticsBackend for FailoverBackend {
     fn submit_diagnostic<'a>(
         &'a self,
         category: &'a str,
@@ -304,7 +343,9 @@ impl Backend for FailoverBackend {
             .await
         })
     }
+}
 
+impl MfaBackend for FailoverBackend {
     fn mfa_enroll<'a>(&'a self) -> BackendFuture<'a, (String, String)> {
         Box::pin(async move {
             self.try_all("mfa_enroll", |b| {
@@ -344,7 +385,9 @@ impl Backend for FailoverBackend {
             .await
         })
     }
+}
 
+impl MessagingBackend for FailoverBackend {
     fn publish_message_key<'a>(&'a self, bundle: &'a MessagePublicBundle) -> BackendFuture<'a, ()> {
         Box::pin(async move {
             self.try_all("publish_message_key", |b| {
@@ -426,25 +469,9 @@ impl Backend for FailoverBackend {
             .await
         })
     }
+}
 
-    fn change_password<'a>(
-        &'a self,
-        current_password: Option<&'a str>,
-        new_password: &'a str,
-        confirm_password: &'a str,
-    ) -> BackendFuture<'a, bool> {
-        Box::pin(async move {
-            self.try_all("change_password", |b| {
-                let b = b.clone();
-                async move {
-                    b.change_password(current_password, new_password, confirm_password)
-                        .await
-                }
-            })
-            .await
-        })
-    }
-
+impl FriendsBackend for FailoverBackend {
     fn get_friendships<'a>(&'a self) -> BackendFuture<'a, Vec<Friendship>> {
         Box::pin(async move {
             self.try_all("get_friendships", |b| {
@@ -484,7 +511,9 @@ impl Backend for FailoverBackend {
             .await
         })
     }
+}
 
+impl LocationBackend for FailoverBackend {
     fn get_location_shares<'a>(&'a self) -> BackendFuture<'a, Vec<LocationShare>> {
         Box::pin(async move {
             self.try_all("get_location_shares", |b| {
@@ -656,6 +685,54 @@ impl Backend for FailoverBackend {
         })
     }
 
+    fn create_check_in<'a>(
+        &'a self,
+        lat: f64,
+        lon: f64,
+        note: &'a str,
+        kind: &'a str,
+    ) -> BackendFuture<'a, ()> {
+        Box::pin(async move {
+            self.try_all("create_check_in", |b| {
+                let b = b.clone();
+                async move { b.create_check_in(lat, lon, note, kind).await }
+            })
+            .await
+        })
+    }
+
+    fn list_check_ins<'a>(&'a self) -> BackendFuture<'a, Vec<CheckIn>> {
+        Box::pin(async move {
+            self.try_all("list_check_ins", |b| {
+                let b = b.clone();
+                async move { b.list_check_ins().await }
+            })
+            .await
+        })
+    }
+
+    fn trigger_emergency<'a>(&'a self, lat: f64, lon: f64) -> BackendFuture<'a, ()> {
+        Box::pin(async move {
+            self.try_all("trigger_emergency", |b| {
+                let b = b.clone();
+                async move { b.trigger_emergency(lat, lon).await }
+            })
+            .await
+        })
+    }
+
+    fn list_emergencies<'a>(&'a self) -> BackendFuture<'a, Vec<EmergencyAlert>> {
+        Box::pin(async move {
+            self.try_all("list_emergencies", |b| {
+                let b = b.clone();
+                async move { b.list_emergencies().await }
+            })
+            .await
+        })
+    }
+}
+
+impl MapBackend for FailoverBackend {
     fn map_capabilities(&self) -> BackendFuture<'_, MapCapabilities> {
         Box::pin(async move {
             self.try_all("map_capabilities", |b| {
@@ -709,7 +786,9 @@ impl Backend for FailoverBackend {
             .await
         })
     }
+}
 
+impl UsersBackend for FailoverBackend {
     fn list_users<'a>(&'a self) -> BackendFuture<'a, Vec<User>> {
         Box::pin(async move {
             self.try_all("list_users", |b| {
@@ -750,23 +829,9 @@ impl Backend for FailoverBackend {
             .await
         })
     }
+}
 
-    fn delete_my_account<'a>(
-        &'a self,
-        confirm: &'a str,
-        current_password: Option<&'a str>,
-    ) -> BackendFuture<'a, ()> {
-        Box::pin(async move {
-            self.try_all("delete_my_account", |b| {
-                let b = b.clone();
-                let confirm = confirm.to_string();
-                let current = current_password.map(str::to_string);
-                async move { b.delete_my_account(&confirm, current.as_deref()).await }
-            })
-            .await
-        })
-    }
-
+impl AdminBackend for FailoverBackend {
     fn admin_overview(&self) -> BackendFuture<'_, serde_json::Value> {
         Box::pin(async move {
             self.try_all("admin_overview", |b| {
@@ -867,52 +932,6 @@ impl Backend for FailoverBackend {
             self.try_all("admin_audit", |b| {
                 let b = b.clone();
                 async move { b.admin_audit().await }
-            })
-            .await
-        })
-    }
-
-    fn create_check_in<'a>(
-        &'a self,
-        lat: f64,
-        lon: f64,
-        note: &'a str,
-        kind: &'a str,
-    ) -> BackendFuture<'a, ()> {
-        Box::pin(async move {
-            self.try_all("create_check_in", |b| {
-                let b = b.clone();
-                async move { b.create_check_in(lat, lon, note, kind).await }
-            })
-            .await
-        })
-    }
-
-    fn list_check_ins<'a>(&'a self) -> BackendFuture<'a, Vec<CheckIn>> {
-        Box::pin(async move {
-            self.try_all("list_check_ins", |b| {
-                let b = b.clone();
-                async move { b.list_check_ins().await }
-            })
-            .await
-        })
-    }
-
-    fn trigger_emergency<'a>(&'a self, lat: f64, lon: f64) -> BackendFuture<'a, ()> {
-        Box::pin(async move {
-            self.try_all("trigger_emergency", |b| {
-                let b = b.clone();
-                async move { b.trigger_emergency(lat, lon).await }
-            })
-            .await
-        })
-    }
-
-    fn list_emergencies<'a>(&'a self) -> BackendFuture<'a, Vec<EmergencyAlert>> {
-        Box::pin(async move {
-            self.try_all("list_emergencies", |b| {
-                let b = b.clone();
-                async move { b.list_emergencies().await }
             })
             .await
         })

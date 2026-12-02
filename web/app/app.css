@@ -598,6 +598,38 @@ body:has(#app-panel:not(.hidden)) #session-bar {
 }
 .icon-btn:hover { filter: brightness(1.04); }
 
+/* Icon-only map controls name themselves on pointer hover and keyboard focus.
+   Touch screens get no hover tip; those controls keep their accessible name. */
+@media (hover: hover) and (pointer: fine) {
+  [data-tip] { position: relative; }
+  [data-tip]::after {
+    content: attr(data-tip);
+    position: absolute;
+    top: calc(100% + 0.45rem);
+    left: 50%;
+    z-index: 1400;
+    padding: 0.3rem 0.6rem;
+    border-radius: 0.45rem;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+    box-shadow: var(--shadow);
+    opacity: 0;
+    transform: translate(-50%, -2px);
+    pointer-events: none;
+    transition: opacity 120ms ease, transform 120ms ease;
+  }
+  [data-tip]:hover::after,
+  [data-tip]:focus-visible::after {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    transition-delay: 300ms;
+  }
+}
+
 .search-results {
   position: absolute;
   top: auto;
@@ -870,6 +902,9 @@ body:has(#app-panel:not(.hidden)) #session-bar {
 .drawer .drawer-head { order: -2; }
 .drawer .publish-card { order: -1; }
 .drawer > .offline-map-banner { order: 90; }
+/* One install prompt at a time: while the first-run map card offers the
+   Moldova pack, the panel's banner waits. After "Not now" it shows here. */
+body:has(#map-empty-state:not(.hidden)) #offline-map-banner { display: none; }
 
 /* shortcut: the route sheet is bottom-anchored, so the old top-based drag
    would stretch it. The collapse button is the control for now; restore drag

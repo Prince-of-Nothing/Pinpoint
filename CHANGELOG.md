@@ -20,6 +20,7 @@ The per-item flagged list for this release is in
 - [FEATURE] Place: "Edit in OpenStreetMap" opens the OpenStreetMap editor at the selected place, so a person can fix its name, address or opening hours there. The existing OSM button still opens the map view.
 
 ### Changed
+- [FEATURE] Web: while the first-run map card offers the Moldova pack, the panel's offline banner waits, so there is one install prompt at a time. The locate, People, layers and account controls show a short name on hover and keyboard focus.
 - [FEATURE] Web: on screens 981 px and wider the People, Today and Chats panel is a left column and the map follows it. Share my current location leads People on every width, the offline download moves to the end of the panel, and the sign-in form comes before the brand panel on wide screens.
 
 ### Fixed

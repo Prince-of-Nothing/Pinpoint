@@ -456,8 +456,8 @@ pub struct PinpointAppUI {
     track_last_fix: Option<std::time::Instant>,
     track_confirm_discard: bool,
     track_confirm_delete: Option<String>,
-    /// `None` until the store is first read; then the tracks, or why not.
-    track_saved: Option<Result<Vec<crate::tracks::Track>, String>>,
+    /// Summaries kept between frames; see `track_card::TrackCache`.
+    track_cache: track_card::TrackCache,
     track_selected: Option<String>,
     track_import_text: String,
     // Bookmarks
@@ -622,7 +622,7 @@ impl PinpointAppUI {
             track_last_fix: None,
             track_confirm_discard: false,
             track_confirm_delete: None,
-            track_saved: None,
+            track_cache: track_card::TrackCache::default(),
             track_selected: None,
             track_import_text: String::new(),
             bookmark_name: String::new(),

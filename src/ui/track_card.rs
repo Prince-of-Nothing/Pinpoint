@@ -8,7 +8,7 @@ use super::PinpointAppUI;
 use crate::gpx::{self, TrackFileError};
 use crate::kml;
 use crate::platform::{self, LocationPermission};
-use crate::tracks::{self, FixOutcome, ProfilePoint, RecorderState, Track, TrackStore};
+use crate::tracks::{self, FixOutcome, ProfilePoint, RecorderState, Track, TrackStats, TrackStore};
 use eframe::egui::{self, Align2, FontId, RichText, Sense, Shape, Stroke, Vec2};
 use std::time::{Duration, Instant};
 
@@ -25,11 +25,43 @@ enum SavedAction {
     Export { id: String, kml: bool },
 }
 
+/// A saved track with the numbers the list shows, worked out once per load.
+pub(crate) struct SavedTrack {
+    pub(crate) track: Track,
+    pub(crate) stats: TrackStats,
+    pub(crate) started_ms: i64,
+}
+
+/// Summaries the Trips screen keeps between frames, so a frame does not re-read
+/// the store or walk a 50 000-point track again.
+#[derive(Default)]
+pub(crate) struct TrackCache {
+    /// The saved tracks, or why they could not be read. `None` until loaded.
+    pub(crate) saved: Option<Result<Vec<SavedTrack>, String>>,
+    /// The selected track's id, profile and length in metres.
+    profile: Option<(String, Vec<ProfilePoint>, f64)>,
+    /// The open track's point count, stats and profile.
+    live: Option<(usize, TrackStats, Vec<ProfilePoint>)>,
+}
+
 /// Most characters an import paste may hold (about 4 MB of text).
 const MAX_IMPORT_CHARS: usize = 4_000_000;
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
+}
+
+/// Pairs each track with the numbers the list shows. Stats are worked out here,
+/// once per load, so the list does not walk every track on every frame.
+fn summarise(loaded: Vec<Track>) -> Vec<SavedTrack> {
+    loaded
+        .into_iter()
+        .map(|track| SavedTrack {
+            stats: tracks::compute_stats(&track.points),
+            started_ms: started_ms(&track),
+            track,
+        })
+        .collect()
 }
 
 /// The first timed point, used to order saved tracks newest first.
@@ -105,6 +137,7 @@ impl PinpointAppUI {
         if self.track_recorder.start(&name, now_ms()) {
             self.track_name.clear();
             self.track_last_fix = None;
+            self.track_cache.live = None;
             self.track_confirm_discard = false;
             self.app.set_notice(Some(
                 "Recording started. Keep Pinpoint open so fixes keep coming.".to_string(),
@@ -114,7 +147,7 @@ impl PinpointAppUI {
 
     fn draw_track_live(&mut self, ui: &mut egui::Ui) {
         let recording = self.track_recorder.is_recording();
-        let stats = self.track_recorder.stats();
+        let (stats, profile) = self.live_summary();
         let points = self.track_recorder.points().len();
         let state = if recording { "Recording" } else { "Paused" };
         ui.label(RichText::new(format!("{state}: {}", self.track_recorder.name())).strong());
@@ -140,8 +173,6 @@ impl PinpointAppUI {
                 );
             }
         }
-        let profile =
-            tracks::elevation_profile(self.track_recorder.points(), tracks::PROFILE_SAMPLES);
         draw_elevation_profile(ui, &profile, stats.distance_m);
         ui.horizontal(|ui| {
             if recording {
@@ -157,6 +188,7 @@ impl PinpointAppUI {
             if self.track_confirm_discard {
                 if ui.button("Confirm discard").clicked() {
                     self.track_recorder.discard();
+                    self.track_cache.live = None;
                     self.track_confirm_discard = false;
                 }
                 if ui.button("Keep track").clicked() {
@@ -176,8 +208,9 @@ impl PinpointAppUI {
         match TrackStore::default_location().save(track) {
             Ok(()) => {
                 self.track_recorder.discard();
+                self.track_cache.live = None;
                 self.track_confirm_discard = false;
-                self.track_saved = None;
+                self.track_cache.saved = None;
                 self.app
                     .set_notice(Some(format!("Saved a track with {points} points.")));
             }
@@ -188,22 +221,18 @@ impl PinpointAppUI {
     }
 
     /// Saved tracks, newest first, with the elevation profile of the one the
-    /// owner opened. The list is read from disk once and refreshed after each
-    /// change, not on every frame.
+    /// owner opened. The list is read from disk and summarised once, then
+    /// refreshed after each change, not on every frame.
     pub(crate) fn draw_saved_tracks(&mut self, ui: &mut egui::Ui) {
-        if self.track_saved.is_none() {
-            self.track_saved = Some(
-                TrackStore::default_location()
-                    .load()
-                    .map_err(|error| error.to_string()),
-            );
+        if self.track_cache.saved.is_none() {
+            self.load_saved_tracks();
         }
+        let selected_view = self.selected_profile_view();
         let mut action: Option<SavedAction> = None;
         let confirm_delete = self.track_confirm_delete.clone();
-        let selected = self.track_selected.clone();
         theme::card(ui, |ui| {
             theme::card_title(ui, "Saved tracks");
-            match self.track_saved.as_ref() {
+            match self.track_cache.saved.as_ref() {
                 None => {}
                 Some(Err(message)) => {
                     ui.label(message.as_str());
@@ -212,10 +241,11 @@ impl PinpointAppUI {
                     theme::caption(ui, "No saved tracks yet. Record one above, then save it.");
                 }
                 Some(Ok(all)) => {
-                    let mut ordered: Vec<&Track> = all.iter().collect();
-                    ordered.sort_by_key(|t| std::cmp::Reverse(started_ms(t)));
-                    for track in &ordered {
-                        let stats = tracks::compute_stats(&track.points);
+                    let mut ordered: Vec<&SavedTrack> = all.iter().collect();
+                    ordered.sort_by_key(|saved| std::cmp::Reverse(saved.started_ms));
+                    for saved in &ordered {
+                        let track = &saved.track;
+                        let stats = saved.stats;
                         ui.label(RichText::new(&track.name).strong());
                         theme::caption(
                             ui,
@@ -255,23 +285,17 @@ impl PinpointAppUI {
                         });
                         ui.add_space(6.0);
                     }
-                    if let Some(open) = selected
-                        .as_deref()
-                        .and_then(|id| all.iter().find(|t| t.id == id))
-                    {
-                        ui.add_space(8.0);
-                        ui.label(RichText::new(format!("Elevation: {}", open.name)).strong());
-                        let profile =
-                            tracks::elevation_profile(&open.points, tracks::PROFILE_SAMPLES);
-                        let total = tracks::compute_stats(&open.points).distance_m;
-                        draw_elevation_profile(ui, &profile, total);
-                        theme::caption(
-                            ui,
-                            "Altitude is what the device reported. GPS altitude is rough, so \
-                             treat climb figures as estimates.",
-                        );
-                    }
                 }
+            }
+            if let Some((name, profile, total)) = &selected_view {
+                ui.add_space(8.0);
+                ui.label(RichText::new(format!("Elevation: {name}")).strong());
+                draw_elevation_profile(ui, profile, *total);
+                theme::caption(
+                    ui,
+                    "Altitude is what the device reported. GPS altitude is rough, so \
+                     treat climb figures as estimates.",
+                );
             }
         });
         match action {
@@ -289,6 +313,57 @@ impl PinpointAppUI {
             Some(SavedAction::CancelDelete) => self.track_confirm_delete = None,
             Some(SavedAction::Export { id, kml }) => self.export_saved_track(&id, kml),
             None => {}
+        }
+    }
+
+    /// Reads the saved tracks and works out each one's summary once.
+    fn load_saved_tracks(&mut self) {
+        self.track_cache.saved = Some(
+            TrackStore::default_location()
+                .load()
+                .map(summarise)
+                .map_err(|error| error.to_string()),
+        );
+        self.track_cache.profile = None;
+    }
+
+    /// The selected track's name, elevation profile and length. The profile is
+    /// worked out once per selection.
+    fn selected_profile_view(&mut self) -> Option<(String, Vec<ProfilePoint>, f64)> {
+        let id = self.track_selected.clone()?;
+        let saved = self.track_cache.saved.as_ref()?.as_ref().ok()?;
+        let entry = saved.iter().find(|saved| saved.track.id == id)?;
+        let cached = self
+            .track_cache
+            .profile
+            .as_ref()
+            .is_some_and(|cache| cache.0 == id);
+        if !cached {
+            let profile = tracks::elevation_profile(&entry.track.points, tracks::PROFILE_SAMPLES);
+            self.track_cache.profile = Some((id, profile, entry.stats.distance_m));
+        }
+        let (_, profile, total) = self.track_cache.profile.as_ref()?;
+        Some((entry.track.name.clone(), profile.clone(), *total))
+    }
+
+    /// The open track's stats and profile. They are worked out again only when
+    /// the point count changes, not on every frame.
+    fn live_summary(&mut self) -> (TrackStats, Vec<ProfilePoint>) {
+        let points = self.track_recorder.points().len();
+        let cached = self
+            .track_cache
+            .live
+            .as_ref()
+            .is_some_and(|cache| cache.0 == points);
+        if !cached {
+            let stats = self.track_recorder.stats();
+            let profile =
+                tracks::elevation_profile(self.track_recorder.points(), tracks::PROFILE_SAMPLES);
+            self.track_cache.live = Some((points, stats, profile));
+        }
+        match self.track_cache.live.as_ref() {
+            Some((_, stats, profile)) => (*stats, profile.clone()),
+            None => (TrackStats::default(), Vec::new()),
         }
     }
 
@@ -345,7 +420,7 @@ impl PinpointAppUI {
                 }
             }
         }
-        self.track_saved = None;
+        self.track_cache.saved = None;
         match failure {
             None => {
                 self.track_import_text.clear();
@@ -362,7 +437,7 @@ impl PinpointAppUI {
 
     fn export_saved_track(&mut self, id: &str, kml_format: bool) {
         let Some(track) = TrackStore::default_location().get(id) else {
-            self.track_saved = None;
+            self.track_cache.saved = None;
             self.app
                 .set_error(Some("That track is no longer saved.".to_string()));
             return;
@@ -387,7 +462,7 @@ impl PinpointAppUI {
                 if self.track_selected.as_deref() == Some(id) {
                     self.track_selected = None;
                 }
-                self.track_saved = None;
+                self.track_cache.saved = None;
                 if removed {
                     self.app.set_notice(Some("Track deleted.".to_string()));
                 }
@@ -500,4 +575,52 @@ fn draw_elevation_profile(ui: &mut egui::Ui, profile: &[ProfilePoint], total_m: 
         font,
         weak,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tracks::TrackPoint;
+
+    /// A track of `count` points about 7.6 m apart at 47° N, one second apart.
+    fn walk(id: &str, start_ms: i64, count: usize) -> Track {
+        Track {
+            id: id.to_string(),
+            name: id.to_string(),
+            points: (0..count)
+                .map(|i| TrackPoint {
+                    latitude: 47.0,
+                    longitude: 28.0 + i as f64 * 0.0001,
+                    altitude_m: None,
+                    time_ms: Some(start_ms + i as i64 * 1000),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn summaries_carry_the_stats_and_the_start_time() {
+        let saved = summarise(vec![walk("a", 5_000, 4), walk("b", 1_000, 2)]);
+        assert_eq!(saved.len(), 2);
+        assert_eq!(saved[0].track.id, "a");
+        assert_eq!(saved[0].started_ms, 5_000);
+        assert_eq!(saved[0].stats.duration_ms, 3_000);
+        assert!(
+            (saved[0].stats.distance_m - 22.75).abs() < 0.1,
+            "{:?}",
+            saved[0].stats
+        );
+        assert_eq!(saved[1].started_ms, 1_000);
+    }
+
+    #[test]
+    fn a_track_without_timestamps_starts_at_zero() {
+        let mut track = walk("c", 0, 2);
+        for point in &mut track.points {
+            point.time_ms = None;
+        }
+        let saved = summarise(vec![track]);
+        assert_eq!(saved[0].started_ms, 0);
+        assert_eq!(saved[0].stats.duration_ms, 0);
+    }
 }

@@ -5,7 +5,7 @@ Date: 2026-11-13
 ## Status
 
 Accepted (design target). Migration plan in
-[`docs/database/schema.md`](../database/schema.md); the current runtime still
+[`db/schema/00-target.sql`](../../db/schema/00-target.sql); the current runtime still
 uses the older normalized tables + a `pinpoint_state` JSONB snapshot and
 plaintext sensitive columns.
 
@@ -31,8 +31,7 @@ does not reveal PII/locations, even without the schema), and **modular**
 
 ## Decision
 
-Adopt the target schema in [`docs/database/schema.md`](../database/schema.md)
-and the reference DDL in [`db/schema/00-target.sql`](../../db/schema/00-target.sql):
+Adopt the target DDL in [`db/schema/00-target.sql`](../../db/schema/00-target.sql):
 
 - **Domain-owned tables:** `users`, `sessions`, `refresh_tokens`,
   `mfa_secrets`, `oauth_identities`, `passkeys`, `recovery_codes`,

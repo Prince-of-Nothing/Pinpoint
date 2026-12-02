@@ -4,7 +4,7 @@ Date: YYYY-MM-DD
 
 ## Status
 
-Proposed | Accepted | Rejected | Deprecated | Superseded by [ADR-NNNN](./NNNN-title.md)
+Proposed | Accepted | Rejected | Deprecated | Superseded by `ADR-NNNN`
 
 ## Context
 

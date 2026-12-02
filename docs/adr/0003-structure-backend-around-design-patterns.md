@@ -16,8 +16,8 @@ the four routers imported by `app/main.py` did not exist, so the application
 could not start.
 
 At the same time, the security documentation
-([Security Control Register](../../reference/security-control-register.md),
-[API Security Implementation](../../reference/api-security-implementation.md))
+([Security Control Register](../reference/security-control-register.md),
+[API Security Implementation](../reference/api-security-implementation.md))
 promised controls — complete mediation of every location read, anti-
 enumeration login, token revocation, CSRF, rate limiting — that a flat
 structure cannot express or test in isolation. The team also needs the
@@ -36,7 +36,7 @@ Requirements:
 
 We will structure the backend in four explicit layers and apply a small,
 documented set of object-oriented design patterns — recorded in
-[Design Patterns and Principles](../../reference/design-patterns.md) — with
+[Design Patterns and Principles](../reference/design-patterns.md) — with
 each pattern chosen for a security purpose:
 
 | Layer | Patterns | Purpose |
@@ -71,9 +71,9 @@ Supporting decisions:
   (inline checks) proved untestable in practice.
 - The transaction boundary moved to the service layer; repositories must
   never call `commit()` — a rule documented in
-  [Design Patterns and Principles](../../reference/design-patterns.md).
+  [Design Patterns and Principles](../reference/design-patterns.md).
 
 ---
-*See [Design Patterns and Principles](../../reference/design-patterns.md)
-for the full catalogue, and the [Security Control Register](../../reference/security-control-register.md)
+*See [Design Patterns and Principles](../reference/design-patterns.md)
+for the full catalogue, and the [Security Control Register](../reference/security-control-register.md)
 for the control-to-code mapping.*

@@ -82,7 +82,7 @@ impl Fixture {
         sqlx::query(sql)
             .execute(&self.admin)
             .await
-            .unwrap_or_else(|e| panic!("`{sql}` failed: {e}"));
+            .unwrap_or_else(|e| panic!("admin statement failed: {e}"));
     }
 
     async fn admin_in_database(&self) -> PgPool {

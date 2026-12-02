@@ -46,6 +46,7 @@ The per-item flagged list for this release is in
 - [FIX] Server: the per-request `CONVERGE` lines moved from stderr to debug level. Set `RUST_LOG=pinpoint=debug` to see them.
 
 ### Fixed
+- [FIX] Gateway: unknown `/api/` paths are rate limited at the edge like every other API route.
 - [FIX] Compose: the Docker stack now serves the web app. A `web` service runs the embedded web client (no database, no secrets) and the gateway sends it every non-API path, so `http://127.0.0.1:8000/` opens the app instead of a JSON banner; unknown `/api/` paths answer 404 at the gateway. Applies to the HTTP and HTTPS gateway configs.
 - [FIX] Database: migrations no longer fail with "must be owner of table" on every boot. Postgres checks table ownership for `CREATE INDEX` and `ALTER TABLE` before it looks at `IF NOT EXISTS`, so a service whose role did not create a table failed migrations 16 to 18 even though the objects were there. The runner now skips what already exists, leaves a statement it may not run for the table's owner to finish, keeps every other statement going, and takes an advisory lock so services booting together stop racing on the same table.
 - [FIX] Scripts: `scripts/e2e.ps1` uses the session cookie and CSRF header like the web client, SHA-1 TOTP like the server, and its own fictional accounts, which it removes afterwards.

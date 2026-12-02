@@ -73,6 +73,26 @@ function setStatus(text, isError = false) {
   el.classList.toggle("error", isError);
 }
 
+// One tap on a place records a check-in there. It is an explicit action, kept
+// on the account and listed only to its owner; nothing is tracked in the background.
+async function checkInAtPlace(place) {
+  const name = place.short_name || place.display_name || "this place";
+  try {
+    await api("/api/v1/locations/check-ins", {
+      method: "POST",
+      body: {
+        latitude: place.latitude,
+        longitude: place.longitude,
+        note: name.slice(0, 2000),
+        kind: "manual",
+      },
+    });
+    setStatus(`Checked in at ${name}. Only you can see your check-ins.`);
+  } catch (err) {
+    setStatus(err.message || "Check-in failed. Try again.", true);
+  }
+}
+
 // HTML minlength counts UTF-16 units while the server counts Unicode
 // characters; a 4-emoji password is 8 units but only 4 characters.
 function passwordTooShort(value) {
@@ -1821,6 +1841,7 @@ async function createAppMap() {
     mapApi,
     setStatus,
     getUserId: () => state.user?.id ?? "anon",
+    checkIn: checkInAtPlace,
   });
   return mapApi;
 }

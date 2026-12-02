@@ -17,7 +17,7 @@ const MIN_QUERY = 3;
 // Off-route recalculation waits this long between requests.
 const RECALC_COOLDOWN_MS = 15_000;
 
-export function initNavigation({ mapApi, setStatus, getUserId }) {
+export function initNavigation({ mapApi, setStatus, getUserId, checkIn }) {
   const form = $("search-form");
   const input = $("search-input");
   const results = $("search-results");
@@ -1251,6 +1251,16 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
   });
   $("place-magic").addEventListener("click", () => {
     if (selected) openExternal(magicPlaceUrl(selected));
+  });
+  $("place-check-in").addEventListener("click", async () => {
+    if (!selected || !checkIn) return;
+    const button = $("place-check-in");
+    button.disabled = true;
+    try {
+      await checkIn(selected);
+    } finally {
+      button.disabled = false;
+    }
   });
   $("place-save").addEventListener("click", () => {
     if (!selected) return;

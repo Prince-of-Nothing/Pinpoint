@@ -20,6 +20,7 @@ The per-item flagged list for this release is in
 - [FEATURE] Tracks: on the Trips screen you can record a GPS track on this device, pause and resume it, and see its distance, time, moving speed and climb, with an elevation profile. Fixes worse than 50 m are skipped, saved tracks stay on the device, and recording stops when the app closes. Altitude appears where the platform reports it.
 - [FEATURE] SOS: a friend who has an active share from you sees your unresolved alert on their live strip, with its own label and ring. The alert follows the same consent as your location and clears when you resolve it. There are no push notifications yet.
 - [FEATURE] Place: "Edit in OpenStreetMap" opens the OpenStreetMap editor at the selected place, so a person can fix its name, address or opening hours there. The existing OSM button still opens the map view.
+- [FEATURE] Place: "Check in here" on the place sheet records a check-in at that place with one tap. Check-ins are explicit, private to the account, and never tracked in the background.
 
 ### Changed
 - [FEATURE] Web: while the first-run map card offers the Moldova pack, the panel's offline banner waits, so there is one install prompt at a time. The locate, People, layers and account controls show a short name on hover and keyboard focus.

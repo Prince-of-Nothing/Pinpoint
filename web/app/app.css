@@ -423,6 +423,8 @@ button.danger {
   border-color: var(--danger);
   color: #fff;
 }
+/* Dark theme: the danger red is light, so its label takes the dark ink. */
+[data-theme="dark"] button.danger { color: #0e1f17; }
 
 .crash-banner {
   position: fixed;

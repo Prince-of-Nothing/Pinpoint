@@ -24,9 +24,23 @@ it cannot plan a transit trip. Road routing does not need to change for this.
 - **OpenStreetMap public transport relations.** Stops and routes, with no
   timetables. ODbL, so attribution and share-alike apply.
 
-I have not checked which Moldovan or Chișinău transit feeds exist, or their
-licences. That check is the first step, and it decides whether this plan can
-name a source.
+What was found on 2 December 2026, from public pages only (no data downloaded):
+
+- **Chișinău: `roataway/gtfs-data` on GitHub.** GTFS static files for city
+  transport, with a commit that names PUA (the bus operator). It has **no
+  licence file and no reuse terms** (LICENSE returns 404), no releases or tags,
+  and its last commit is from 30 March 2023, so the data may be stale. Without a
+  licence it cannot be bundled. The publisher would need to grant permission,
+  or the owner would need to ask PUA or the city for an open licence.
+- **Ungheni: Mobility Database feed `mdb-3046`.** A GTFS feed of 19 bus routes.
+  Its licence field points to the operator's open-data page, whose terms have
+  not been read. The two catalogues disagree on its validity dates, so the feed
+  file itself must be checked before use.
+- **No national Moldovan GTFS dataset** turned up in searches.
+
+Next step: read the Ungheni operator's terms, and ask PUA or the city about an
+open licence for Chișinău. Neither should be downloaded until the owner has
+approved it.
 
 ## Size
 

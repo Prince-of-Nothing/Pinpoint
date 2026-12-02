@@ -28,6 +28,7 @@ The per-item flagged list for this release is in
 - [FEATURE] Web: on screens 981 px and wider the People, Today and Chats panel is a left column and the map follows it. Share my current location leads People on every width, the offline download moves to the end of the panel, and the sign-in form comes before the brand panel on wide screens.
 
 ### Fixed
+- [FIX] Web: keyboard focus on the map starts at the search field and the panel controls, before the map controls and attribution links.
 - [FIX] Route: choosing Walk or Bike on a server with no router for that mode now says so in words and suggests Car, instead of showing the server's profile error. The service worker cache is `pinpoint-offline-v14`, so installed web clients refresh their shell.
 - [FIX] People: the People tab shows how many friend requests wait for your answer, so an incoming request is visible without opening the list. An empty friend list now says how to start.
 

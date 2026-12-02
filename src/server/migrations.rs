@@ -179,6 +179,16 @@ pub const MIGRATIONS: &[(u32, &str, &[&str])] = &[
             "CREATE TABLE IF NOT EXISTS pinpoint_email_changes (user_id BIGINT PRIMARY KEY, new_email TEXT NOT NULL, code_digest TEXT NOT NULL, attempts INT NOT NULL DEFAULT 0, expires_at BIGINT NOT NULL, created_at BIGINT NOT NULL)",
         ],
     ),
+    (
+        21,
+        "account_nonce",
+        &[
+            // A new account can reuse an id after a database reset. Clients
+            // namespace their local encryption keys by this value instead.
+            "ALTER TABLE pinpoint_users ADD COLUMN IF NOT EXISTS account_nonce TEXT NOT NULL DEFAULT gen_random_uuid()::text",
+            "CREATE UNIQUE INDEX IF NOT EXISTS pinpoint_users_account_nonce_key ON pinpoint_users (account_nonce) WHERE account_nonce <> ''",
+        ],
+    ),
 ];
 
 /// Serialises migration runs across every service and replica. Without it,

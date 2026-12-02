@@ -7,6 +7,12 @@
 use super::{AppState, Store};
 use crate::models::User;
 
+/// Random value for an account created without a database. With Postgres the
+/// column default in migration 21 supplies it instead.
+fn new_account_nonce() -> String {
+    format!("{:032x}", rand::random::<u128>())
+}
+
 impl AppState {
     pub(super) async fn load_users(&self, store: &mut Store) -> bool {
         let Some(pool) = &self.pg else {
@@ -53,6 +59,15 @@ impl AppState {
         .unwrap_or_default()
         .into_iter()
         .collect();
+        // The nonce column arrived in migration 21. Load it separately so a
+        // database that has not applied it yet still loads every account.
+        let nonces: std::collections::HashMap<i64, String> =
+            sqlx::query_as::<_, (i64, String)>("SELECT id, account_nonce FROM pinpoint_users")
+                .fetch_all(pool)
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .collect();
         let deleted = self
             .deleted_users
             .lock()
@@ -83,6 +98,7 @@ impl AppState {
             store.users.push(User {
                 id,
                 username: chosen.get(&id).cloned().unwrap_or_default(),
+                account_nonce: nonces.get(&id).cloned().unwrap_or_default(),
                 email,
                 full_name,
                 role,
@@ -103,6 +119,21 @@ impl AppState {
         true
     }
 
+    /// Reads the immutable nonce the database assigned to a new account.
+    /// Without a database, generates one for the caller to store in memory.
+    pub async fn account_nonce_for(&self, id: i64) -> String {
+        let Some(pool) = &self.pg else {
+            return new_account_nonce();
+        };
+        sqlx::query_scalar::<_, String>("SELECT account_nonce FROM pinpoint_users WHERE id = $1")
+            .bind(id)
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+    }
+
     pub(super) async fn persist_users(
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -112,8 +143,8 @@ impl AppState {
             return;
         }
         for u in &store.users {
-            let _ = sqlx::query("INSERT INTO pinpoint_users (id, email, full_name, role, is_active, must_change_password, password_hash, totp_secret, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key, recovery_code_hash, identity_subject) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, full_name = EXCLUDED.full_name, role = EXCLUDED.role, is_active = EXCLUDED.is_active, must_change_password = EXCLUDED.must_change_password, password_hash = EXCLUDED.password_hash, totp_secret = EXCLUDED.totp_secret, mfa_enabled = EXCLUDED.mfa_enabled, mfa_last_step = EXCLUDED.mfa_last_step, failed_login_attempts = EXCLUDED.failed_login_attempts, locked_until = EXCLUDED.locked_until, auth_method = EXCLUDED.auth_method, public_key = EXCLUDED.public_key, identity_subject = EXCLUDED.identity_subject")
-                .bind(u.id).bind(&u.email).bind(&u.full_name).bind(&u.role).bind(u.is_active).bind(u.must_change_password).bind(&u.password_hash).bind(&u.totp_secret).bind(u.mfa_enabled).bind(u.mfa_last_step as i64).bind(u.failed_login_attempts as i32).bind(&u.locked_until).bind(&u.auth_method).bind(&u.public_key).bind(&u.recovery_code_hash).bind(&u.identity_subject)
+            let _ = sqlx::query("INSERT INTO pinpoint_users (id, email, full_name, role, is_active, must_change_password, password_hash, totp_secret, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key, recovery_code_hash, identity_subject, account_nonce) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, full_name = EXCLUDED.full_name, role = EXCLUDED.role, is_active = EXCLUDED.is_active, must_change_password = EXCLUDED.must_change_password, password_hash = EXCLUDED.password_hash, totp_secret = EXCLUDED.totp_secret, mfa_enabled = EXCLUDED.mfa_enabled, mfa_last_step = EXCLUDED.mfa_last_step, failed_login_attempts = EXCLUDED.failed_login_attempts, locked_until = EXCLUDED.locked_until, auth_method = EXCLUDED.auth_method, public_key = EXCLUDED.public_key, identity_subject = EXCLUDED.identity_subject")
+                .bind(u.id).bind(&u.email).bind(&u.full_name).bind(&u.role).bind(u.is_active).bind(u.must_change_password).bind(&u.password_hash).bind(&u.totp_secret).bind(u.mfa_enabled).bind(u.mfa_last_step as i64).bind(u.failed_login_attempts as i32).bind(&u.locked_until).bind(&u.auth_method).bind(&u.public_key).bind(&u.recovery_code_hash).bind(&u.identity_subject).bind(&u.account_nonce)
                 .execute(&mut **tx).await;
         }
         // NOTE: no delete-missing for users. Two services write this table

@@ -15,6 +15,7 @@ fn seed_test_users(state: &pinpoint_desktop::server::AppState) {
     let mk = |id: i64, email: &str, name: &str, role: &str| User {
         id,
         username: String::new(),
+        account_nonce: String::new(),
         email: email.to_string(),
         full_name: name.to_string(),
         role: role.to_string(),
@@ -216,6 +217,7 @@ async fn session_list_and_revoke_flow() {
         store.users.push(User {
             id: 42,
             username: String::new(),
+            account_nonce: String::new(),
             email: "session-user@example.com".into(),
             full_name: "Session User".into(),
             role: "resident".into(),
@@ -353,6 +355,10 @@ async fn anonymous_account_creation_and_recovery() {
     assert_eq!(json["user"]["auth_method"], "anonymous");
     let handle = json["user"]["username"].as_str().expect("public handle");
     let user_id = json["user"]["id"].as_i64().expect("id");
+    let nonce = json["user"]["account_nonce"]
+        .as_str()
+        .expect("account nonce");
+    assert!(!nonce.is_empty(), "the nonce namespaces local message keys");
     assert!(
         handle.ends_with(&format!("-{user_id}")),
         "handle must carry the unique id suffix"
@@ -379,6 +385,11 @@ async fn anonymous_account_creation_and_recovery() {
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let rotated = json["recovery_code"].as_str().unwrap().to_string();
     assert_ne!(rotated, code, "recovery code must rotate on use");
+    assert_eq!(
+        json["user"]["account_nonce"].as_str(),
+        Some(nonce),
+        "the nonce must not change across sessions"
+    );
 
     // The old code is now dead.
     let body = serde_json::json!({ "recovery_code": code }).to_string();
@@ -1045,6 +1056,7 @@ async fn admin_created_user_requires_a_password_and_forces_a_change() {
         store.users.push(User {
             id: 1,
             username: String::new(),
+            account_nonce: String::new(),
             email: "admin-create@example.com".into(),
             full_name: "Administrator".into(),
             role: "administrator".into(),
@@ -1244,6 +1256,7 @@ async fn deactivating_an_account_revokes_its_sessions() {
         let mk = |id: i64, email: &str, role: &str| User {
             id,
             username: String::new(),
+            account_nonce: String::new(),
             email: email.to_string(),
             full_name: format!("User {id}"),
             role: role.to_string(),
@@ -1385,6 +1398,7 @@ async fn admin_can_issue_a_temporary_password() {
         let mk = |id: i64, email: &str, role: &str, hash: Option<String>| User {
             id,
             username: String::new(),
+            account_nonce: String::new(),
             email: email.to_string(),
             full_name: format!("User {id}"),
             role: role.to_string(),
@@ -1591,6 +1605,7 @@ async fn admin_can_force_a_password_rotation_with_patch() {
         let mk = |id: i64, email: &str, role: &str, hash: Option<String>| User {
             id,
             username: String::new(),
+            account_nonce: String::new(),
             email: email.to_string(),
             full_name: format!("User {id}"),
             role: role.to_string(),

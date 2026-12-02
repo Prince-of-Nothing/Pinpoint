@@ -141,9 +141,11 @@ pub async fn create_user(
             );
         }
     };
+    let account_nonce = state.account_nonce_for(id).await;
     let user = crate::models::User {
         id,
         username: String::new(),
+        account_nonce,
         email: email.clone(),
         full_name: full_name.clone(),
         role: role.clone(),

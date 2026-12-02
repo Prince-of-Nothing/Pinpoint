@@ -631,6 +631,7 @@ mod tests {
             User {
                 id,
                 username: String::new(),
+                account_nonce: String::new(),
                 email: format!("user{id}@example.invalid"),
                 full_name: format!("User {id}"),
                 role: "resident".into(),

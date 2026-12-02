@@ -353,6 +353,7 @@ mod postgres_impl {
                         // No column yet; the API layer derives the handle
                         // from the id when it serializes the user.
                         username: String::new(),
+                        account_nonce: String::new(),
                         email,
                         full_name,
                         role,

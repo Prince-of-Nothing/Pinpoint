@@ -128,8 +128,8 @@ pub struct PinpointApp {
     audit_logger: Arc<AuditLogger>,
     key_manager: Arc<KeyManager>,
     /// Per-account message identity (X25519 + Ed25519). The keychain entry is
-    /// namespaced by user id so two accounts on one device never share keys.
-    message_identity: Arc<Mutex<Option<(i64, MessageIdentity)>>>,
+    /// namespaced by the account key so two accounts never share keys.
+    message_identity: Arc<Mutex<Option<(String, MessageIdentity)>>>,
     message_key_published: Arc<AtomicBool>,
     /// Set when the UI swaps to a new backend; the polling thread exits.
     auto_refresh_stop: Arc<AtomicBool>,
@@ -299,42 +299,73 @@ impl PinpointApp {
     /// account deletion or a backend switch; normal logout keeps the
     /// per-account key so returning users can read their old messages.
     fn clear_message_session(&self, delete_secret: bool) {
-        let user_id = self.data.lock().unwrap().user.as_ref().map(|user| user.id);
+        let account = self
+            .data
+            .lock()
+            .unwrap()
+            .user
+            .as_ref()
+            .map(|user| (Self::account_storage_key(user), user.id));
         *self.message_identity.lock().unwrap() = None;
         self.message_key_published.store(false, Ordering::Relaxed);
-        if delete_secret {
-            if let Some(user_id) = user_id {
+        if let Some((account, id)) = account.filter(|_| delete_secret) {
+            self.key_manager
+                .delete_secret(&Self::message_identity_secret(&account));
+            self.key_manager
+                .delete_secret(&Self::message_verifications_secret(&account));
+            self.key_manager
+                .delete_secret(&Self::message_bundles_secret(&account));
+            // Identities stored before the account nonce used the bare id.
+            let legacy = id.to_string();
+            if legacy != account {
                 self.key_manager
-                    .delete_secret(&Self::message_identity_secret(user_id));
+                    .delete_secret(&Self::message_identity_secret(&legacy));
                 self.key_manager
-                    .delete_secret(&Self::message_verifications_secret(user_id));
+                    .delete_secret(&Self::message_verifications_secret(&legacy));
                 self.key_manager
-                    .delete_secret(&Self::message_bundles_secret(user_id));
+                    .delete_secret(&Self::message_bundles_secret(&legacy));
             }
         }
     }
 
-    fn message_identity_secret(user_id: i64) -> String {
-        format!("message_identity_{user_id}")
+    /// Namespace local secrets by the server-issued nonce, not the numeric id:
+    /// a reset database can give a new account an id that an old account used.
+    fn account_storage_key(user: &crate::models::User) -> String {
+        if user.account_nonce.is_empty() {
+            user.id.to_string()
+        } else {
+            format!("{}:{}", user.id, user.account_nonce)
+        }
     }
 
-    fn message_verifications_secret(user_id: i64) -> String {
-        format!("message_verified_{user_id}")
+    fn message_identity_secret(account: &str) -> String {
+        format!("message_identity_{account}")
     }
 
-    fn message_bundles_secret(user_id: i64) -> String {
-        format!("message_bundles_{user_id}")
+    fn message_verifications_secret(account: &str) -> String {
+        format!("message_verified_{account}")
+    }
+
+    fn message_bundles_secret(account: &str) -> String {
+        format!("message_bundles_{account}")
     }
 
     /// Load the account's locally verified safety numbers. Never sent to the
     /// server; a missing or corrupt entry just starts unverified.
     fn load_message_verifications(&self) {
-        let Some(user_id) = self.data.lock().unwrap().user.as_ref().map(|user| user.id) else {
+        let Some(account) = self
+            .data
+            .lock()
+            .unwrap()
+            .user
+            .as_ref()
+            .map(Self::account_storage_key)
+        else {
             return;
         };
         let verified = self
             .key_manager
-            .load_secret(&Self::message_verifications_secret(user_id))
+            .load_secret(&Self::message_verifications_secret(&account))
             .and_then(|bytes| String::from_utf8(bytes).ok())
             .and_then(|raw| serde_json::from_str(&raw).ok())
             .unwrap_or_default();
@@ -344,12 +375,19 @@ impl PinpointApp {
     /// Load the public bundles previously seen for each peer. They are public
     /// keys, kept only to verify messages signed before a peer rotated.
     fn load_message_bundles(&self) {
-        let Some(user_id) = self.data.lock().unwrap().user.as_ref().map(|user| user.id) else {
+        let Some(account) = self
+            .data
+            .lock()
+            .unwrap()
+            .user
+            .as_ref()
+            .map(Self::account_storage_key)
+        else {
             return;
         };
         let bundles = self
             .key_manager
-            .load_secret(&Self::message_bundles_secret(user_id))
+            .load_secret(&Self::message_bundles_secret(&account))
             .and_then(|bytes| String::from_utf8(bytes).ok())
             .and_then(|raw| serde_json::from_str(&raw).ok())
             .unwrap_or_default();
@@ -359,7 +397,14 @@ impl PinpointApp {
     /// Remember a peer bundle (public key only) if it is new. Persists the
     /// cache so history remains verifiable after an app restart.
     fn remember_peer_bundle(&self, friend_id: i64, bundle: &MessagePublicBundle) -> bool {
-        let Some(user_id) = self.data.lock().unwrap().user.as_ref().map(|user| user.id) else {
+        let Some(account) = self
+            .data
+            .lock()
+            .unwrap()
+            .user
+            .as_ref()
+            .map(Self::account_storage_key)
+        else {
             return false;
         };
         let raw = {
@@ -371,7 +416,7 @@ impl PinpointApp {
             serde_json::to_string(&data.message_peer_bundles).unwrap_or_default()
         };
         self.key_manager
-            .persist_secret(&Self::message_bundles_secret(user_id), raw.as_bytes());
+            .persist_secret(&Self::message_bundles_secret(&account), raw.as_bytes());
         true
     }
 
@@ -381,7 +426,14 @@ impl PinpointApp {
         if friend_id <= 0 || safety.is_empty() {
             return;
         }
-        let Some(user_id) = self.data.lock().unwrap().user.as_ref().map(|user| user.id) else {
+        let Some(account) = self
+            .data
+            .lock()
+            .unwrap()
+            .user
+            .as_ref()
+            .map(Self::account_storage_key)
+        else {
             return;
         };
         let raw = {
@@ -389,8 +441,10 @@ impl PinpointApp {
             data.message_verified.insert(friend_id, safety.to_string());
             serde_json::to_string(&data.message_verified).unwrap_or_default()
         };
-        self.key_manager
-            .persist_secret(&Self::message_verifications_secret(user_id), raw.as_bytes());
+        self.key_manager.persist_secret(
+            &Self::message_verifications_secret(&account),
+            raw.as_bytes(),
+        );
     }
 
     pub fn set_loading(&self, loading: bool) {
@@ -451,16 +505,16 @@ impl PinpointApp {
     }
 
     /// Load (or generate) the current account's message identity. The keychain
-    /// entry is per user id so two accounts on one device never share keys.
+    /// entry is per account key so two accounts on one device never share keys.
     fn ensure_message_identity(&self) -> Option<MessageIdentity> {
-        let user_id = self.data.lock().unwrap().user.as_ref()?.id;
+        let account = Self::account_storage_key(self.data.lock().unwrap().user.as_ref()?);
         let mut slot = self.message_identity.lock().unwrap();
-        if let Some((id, identity)) = slot.as_ref() {
-            if *id == user_id {
+        if let Some((cached, identity)) = slot.as_ref() {
+            if *cached == account {
                 return Some(identity.clone());
             }
         }
-        let secret_name = Self::message_identity_secret(user_id);
+        let secret_name = Self::message_identity_secret(&account);
         let identity = self
             .key_manager
             .load_secret(&secret_name)
@@ -469,7 +523,7 @@ impl PinpointApp {
             .unwrap_or_else(MessageIdentity::generate);
         self.key_manager
             .persist_secret(&secret_name, identity.secret_bundle().as_bytes());
-        *slot = Some((user_id, identity.clone()));
+        *slot = Some((account, identity.clone()));
         Some(identity)
     }
 
@@ -1989,6 +2043,29 @@ impl PinpointApp {
 #[cfg(test)]
 mod session_tests {
     use super::*;
+
+    #[test]
+    fn account_storage_key_separates_a_reused_id() {
+        let user = |nonce: &str| -> User {
+            serde_json::from_value(serde_json::json!({
+                "id": 7,
+                "account_nonce": nonce,
+                "email": "user@example.invalid",
+                "full_name": "User",
+                "role": "resident",
+                "is_active": true,
+                "must_change_password": false,
+            }))
+            .unwrap()
+        };
+        assert_eq!(PinpointApp::account_storage_key(&user("a")), "7:a");
+        assert_ne!(
+            PinpointApp::account_storage_key(&user("a")),
+            PinpointApp::account_storage_key(&user("b"))
+        );
+        // An older server sends no nonce; the id alone keeps the old behavior.
+        assert_eq!(PinpointApp::account_storage_key(&user("")), "7");
+    }
 
     #[test]
     fn unauthorized_is_detected_from_the_rendered_error() {

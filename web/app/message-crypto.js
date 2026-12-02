@@ -157,27 +157,27 @@ function openDb() {
   });
 }
 
-async function loadStored(userId) {
+async function loadStored(accountKey) {
   const db = await openDb();
   return new Promise((resolve, reject) => {
-    const request = db.transaction(DB_STORE, "readonly").objectStore(DB_STORE).get(String(userId));
+    const request = db.transaction(DB_STORE, "readonly").objectStore(DB_STORE).get(String(accountKey));
     request.onsuccess = () => resolve(request.result || null);
     request.onerror = () => reject(request.error || new Error("Could not read message key"));
   });
 }
 
-async function storeIfAbsent(userId, identity) {
+async function storeIfAbsent(accountKey, identity) {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(DB_STORE, "readwrite");
     const store = tx.objectStore(DB_STORE);
-    const request = store.get(String(userId));
+    const request = store.get(String(accountKey));
     let winner = identity;
     request.onsuccess = () => {
       if (request.result) {
         winner = request.result;
       } else {
-        store.put(identity, String(userId));
+        store.put(identity, String(accountKey));
       }
     };
     tx.oncomplete = () => resolve(winner);
@@ -186,9 +186,12 @@ async function storeIfAbsent(userId, identity) {
   });
 }
 
-/** Load or create the per-account identity. Never returns secret bytes. */
-export async function ensureIdentity(userId) {
-  const key = String(userId);
+/**
+ * Load or create the per-account identity. `accountKey` namespaces the
+ * account and must stay stable across sessions. Never returns secret bytes.
+ */
+export async function ensureIdentity(accountKey) {
+  const key = String(accountKey);
   if (cache.has(key)) return cache.get(key);
   let identity = await loadStored(key);
   if (!identity) {
@@ -202,8 +205,8 @@ export async function ensureIdentity(userId) {
 }
 
 /** Drop the per-account identity. Best effort; used on account deletion. */
-export async function deleteIdentity(userId) {
-  const key = String(userId);
+export async function deleteIdentity(accountKey) {
+  const key = String(accountKey);
   cache.delete(key);
   const db = await openDb();
   await new Promise((resolve, reject) => {

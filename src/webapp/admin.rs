@@ -142,6 +142,7 @@ mod tests {
         User {
             id: 1,
             username: String::new(),
+            account_nonce: String::new(),
             email: "admin@example.invalid".into(),
             full_name: "Admin".into(),
             role: role.into(),

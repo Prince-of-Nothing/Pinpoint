@@ -705,6 +705,7 @@ impl PinpointAppUI {
         data.user = Some(crate::models::User {
             id: 1,
             username: "demo-user".into(),
+            account_nonce: String::new(),
             email: "demo@example.invalid".into(),
             full_name: "Demo User".into(),
             role: "resident".into(),

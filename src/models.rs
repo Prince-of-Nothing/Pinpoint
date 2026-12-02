@@ -16,6 +16,10 @@ pub struct User {
     /// talking to an older server; clients display it but never compute it.
     #[serde(default)]
     pub username: String,
+    /// Immutable random value that namespaces a client's local encryption
+    /// keys. Empty when talking to an older server.
+    #[serde(default)]
+    pub account_nonce: String,
     pub email: String,
     pub full_name: String,
     pub role: String,

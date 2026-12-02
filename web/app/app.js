@@ -53,7 +53,7 @@ let authBusy = false;
 let notePhotoData = null;
 let pendingNotePoint = null;
 let messageIdentity = null;
-let messageIdentityUserId = null;
+let messageIdentityAccount = null;
 let messagePeer = null;
 let messageSafety = null;
 let messageThread = [];
@@ -163,7 +163,7 @@ function resetToLogin() {
   messageThread = [];
   messageSafety = null;
   messageIdentity = null;
-  messageIdentityUserId = null;
+  messageIdentityAccount = null;
   accountNameDirty = false;
   mapApi?.clearRoute();
   mapApi?.clearSelfLocation();
@@ -508,7 +508,9 @@ async function deleteAccount() {
     return;
   }
   if (!window.confirm("Delete your account permanently? This cannot be undone.")) return;
-  const userId = state.user?.id;
+  const accountKey = accountStorageKey();
+  // Identities stored before the account nonce used the bare user id.
+  const legacyKey = state.user?.id;
   try {
     await api("/api/v1/users/me", {
       method: "DELETE",
@@ -516,13 +518,20 @@ async function deleteAccount() {
     });
     // The account is gone server-side; drop the local message identity too.
     try {
-      await deleteIdentity(userId);
+      await deleteIdentity(accountKey);
+      if (legacyKey != null && String(legacyKey) !== accountKey) {
+        await deleteIdentity(legacyKey);
+      }
     } catch (_) {
       // Best effort: a missing key is already deleted.
     }
     try {
-      localStorage.removeItem(verifiedStorageKey(userId));
-      localStorage.removeItem(bundlesStorageKey(userId));
+      localStorage.removeItem(verifiedStorageKey(accountKey));
+      localStorage.removeItem(bundlesStorageKey(accountKey));
+      if (legacyKey != null && String(legacyKey) !== accountKey) {
+        localStorage.removeItem(verifiedStorageKey(String(legacyKey)));
+        localStorage.removeItem(bundlesStorageKey(String(legacyKey)));
+      }
     } catch (_) {
       // Storage can be unavailable in private mode.
     }
@@ -1030,20 +1039,27 @@ function renderSessions(items) {
 // End-to-end encrypted messages (ECIES; see web/app/message-crypto.js)
 // ---------------------------------------------------------------------------
 
-function verifiedStorageKey(userId) {
-  return `pinpoint-message-verified-${userId}`;
+// Namespace local keys by the server-issued nonce, not the numeric id: a
+// reset database can give a new account an id that an old account used.
+function accountStorageKey(user = state.user) {
+  if (!user) return "";
+  return user.account_nonce ? `${user.id}:${user.account_nonce}` : String(user.id);
+}
+
+function verifiedStorageKey(key = accountStorageKey()) {
+  return `pinpoint-message-verified-${key}`;
 }
 
 const MAX_PEER_BUNDLES = 8;
 
-function bundlesStorageKey(userId) {
-  return `pinpoint-message-bundles-${userId}`;
+function bundlesStorageKey(key = accountStorageKey()) {
+  return `pinpoint-message-bundles-${key}`;
 }
 
 function loadPeerBundles() {
   if (!state.user) return {};
   try {
-    return JSON.parse(localStorage.getItem(bundlesStorageKey(state.user.id))) || {};
+    return JSON.parse(localStorage.getItem(bundlesStorageKey())) || {};
   } catch (_) {
     return {};
   }
@@ -1068,7 +1084,7 @@ function savePeerBundle(peerId, bundle) {
   }
   all[key] = list;
   try {
-    localStorage.setItem(bundlesStorageKey(state.user.id), JSON.stringify(all));
+    localStorage.setItem(bundlesStorageKey(), JSON.stringify(all));
   } catch (_) {
     // Storage can be unavailable in private mode.
   }
@@ -1093,7 +1109,7 @@ function peerBundlesFor(peerId, current) {
 function loadVerifiedPeers() {
   if (!state.user) return {};
   try {
-    return JSON.parse(localStorage.getItem(verifiedStorageKey(state.user.id))) || {};
+    return JSON.parse(localStorage.getItem(verifiedStorageKey())) || {};
   } catch (_) {
     return {};
   }
@@ -1105,7 +1121,7 @@ function saveVerifiedPeer(peerId, value) {
   verified[String(peerId)] = value;
   try {
     localStorage.setItem(
-      verifiedStorageKey(state.user.id),
+      verifiedStorageKey(),
       JSON.stringify(verified),
     );
   } catch (_) {
@@ -1144,7 +1160,8 @@ function renderMessageSafety() {
 
 async function ensureMessageIdentity() {
   if (!state.user) return null;
-  if (messageIdentity && messageIdentityUserId === state.user.id) {
+  const accountKey = accountStorageKey();
+  if (messageIdentity && messageIdentityAccount === accountKey) {
     return messageIdentity;
   }
   const note = $("messages-crypto-note");
@@ -1156,8 +1173,8 @@ async function ensureMessageIdentity() {
     return null;
   }
   try {
-    messageIdentity = await ensureIdentity(state.user.id);
-    messageIdentityUserId = state.user.id;
+    messageIdentity = await ensureIdentity(accountKey);
+    messageIdentityAccount = accountKey;
     await api("/api/v1/messages/key", {
       method: "PUT",
       body: publicBundle(messageIdentity),
@@ -1166,7 +1183,7 @@ async function ensureMessageIdentity() {
     return messageIdentity;
   } catch (error) {
     messageIdentity = null;
-    messageIdentityUserId = null;
+    messageIdentityAccount = null;
     if (note) note.textContent = error?.message || "Encrypted messages are unavailable.";
     return null;
   }

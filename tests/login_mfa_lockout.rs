@@ -41,6 +41,7 @@ async fn wrong_totp_codes_lock_the_account_even_with_the_right_password() {
         store.users = vec![User {
             id: 1,
             username: String::new(),
+            account_nonce: String::new(),
             email: EMAIL.to_string(),
             full_name: "MFA Lockout".to_string(),
             role: "resident".to_string(),

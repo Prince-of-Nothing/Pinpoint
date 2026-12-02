@@ -49,14 +49,19 @@ sequenceDiagram
 
 ## Storage
 
-- Native: `message_identity_<user_id>` in the platform keychain; secrets never
-  leave the device. Previously seen peer public bundles are stored under
-  `message_bundles_<user_id>` (up to eight per peer, newest last).
-- Web: non-extractable `CryptoKey` objects in IndexedDB, keyed by user id.
-  First use is a single readwrite transaction: two tabs opening at once
-  converge on one stored identity instead of publishing two bundles. Previous
-  peer bundles live in `localStorage` under
-  `pinpoint-message-bundles-<user_id>`.
+- Both clients namespace local message secrets by an account key,
+  `<user_id>:<account_nonce>`, where the server issues the nonce once per
+  account (migration 21). The numeric id alone is reused after a database
+  reset, which would hand an old identity to a new account. Against an older
+  server that sends no nonce, the key falls back to the id.
+- Native: `message_identity_<account_key>` in the platform keychain; secrets
+  never leave the device. Previously seen peer public bundles are stored under
+  `message_bundles_<account_key>` (up to eight per peer, newest last).
+- Web: non-extractable `CryptoKey` objects in IndexedDB, keyed by
+  `account_key`. First use is a single readwrite transaction: two tabs opening
+  at once converge on one stored identity instead of publishing two bundles.
+  Previous peer bundles live in `localStorage` under
+  `pinpoint-message-bundles-<account_key>`.
 - Server: `pinpoint_message_keys` (public bundle JSON) and
   `pinpoint_messages` (opaque envelope); migration 17. Account deletion removes
   the key and both message directions.
@@ -68,7 +73,7 @@ separator, both user ids and both public bundles, ordered by user id, first 16
 bytes, colon-separated. Because the order is canonical, Alice and Bob see the
 same string when they compare in person. The user can mark it **verified**:
 
-- native stores the record under `message_verified_<user_id>` in the keychain;
+- native stores the record under `message_verified_<account_key>` in the keychain;
 - web stores it in `localStorage` per account and peer.
 
 The record never leaves the device and is not a server claim. If the peer

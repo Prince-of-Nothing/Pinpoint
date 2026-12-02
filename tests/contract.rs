@@ -35,6 +35,7 @@ fn login_ok() -> MockResponse {
             "csrf_token": "csrf-abc",
             "user": {
                 "id": 7,
+                "account_nonce": "nonce-7",
                 "email": "alice@example.com",
                 "full_name": "Alice",
                 "role": "resident",
@@ -68,6 +69,7 @@ async fn login(server: &MockServer) -> ApiClient {
         .await
         .expect("login should succeed");
     assert_eq!(user.id, 7);
+    assert_eq!(user.account_nonce, "nonce-7");
     assert_eq!(user.email, "alice@example.com");
     assert!(client.session_active());
     client

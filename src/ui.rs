@@ -28,6 +28,7 @@ pub(crate) mod share_sheet;
 pub(crate) mod sharing;
 pub(crate) mod theme;
 pub(crate) mod today;
+pub(crate) mod track_card;
 pub(crate) mod trips;
 
 use crate::app::{CurrentScreen, PinpointApp};
@@ -449,6 +450,15 @@ pub struct PinpointAppUI {
     checkin_lon: String,
     checkin_note: String,
     checkin_kind: String,
+    // Tracks: GPS recording on this device (see src/tracks.rs)
+    track_recorder: crate::tracks::TrackRecorder,
+    track_name: String,
+    track_last_fix: Option<std::time::Instant>,
+    track_confirm_discard: bool,
+    track_confirm_delete: Option<String>,
+    /// `None` until the store is first read; then the tracks, or why not.
+    track_saved: Option<Result<Vec<crate::tracks::Track>, String>>,
+    track_selected: Option<String>,
     // Bookmarks
     bookmark_name: String,
     bookmark_lat: String,
@@ -606,6 +616,13 @@ impl PinpointAppUI {
             checkin_lon: String::new(),
             checkin_note: String::new(),
             checkin_kind: "manual".to_string(),
+            track_recorder: crate::tracks::TrackRecorder::default(),
+            track_name: String::new(),
+            track_last_fix: None,
+            track_confirm_discard: false,
+            track_confirm_delete: None,
+            track_saved: None,
+            track_selected: None,
             bookmark_name: String::new(),
             bookmark_lat: String::new(),
             bookmark_lon: String::new(),
@@ -2496,6 +2513,7 @@ impl eframe::App for PinpointAppUI {
         self.maybe_open_update_dialog();
         self.sync_route_results();
         self.tick_navigation();
+        self.tick_track_recording(ctx);
         if !self.session_restore_attempted {
             self.session_restore_attempted = true;
             if self.app.has_persisted_session() && !self.app.is_backend_unavailable() {

@@ -161,10 +161,33 @@ fn home_dir() -> Option<std::path::PathBuf> {
 /// desktop fallback that reports "no fix"). Mobile backends implement
 /// this behind `cfg(target_os)`; the desktop fallback always returns
 /// `None` so `PinpointApp::publish_my_location` degrades gracefully.
+/// A GPS fix with the altitude the platform reports, when it reports one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GpsFix {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub accuracy_m: f64,
+    /// Metres above the WGS84 ellipsoid, or `None` when the platform did not
+    /// report one. Tracks use it for the elevation profile.
+    pub altitude_m: Option<f64>,
+}
+
 pub trait GpsProvider: Send + Sync {
     /// Returns `(latitude, longitude, accuracy_m)` for the current fix,
     /// or `None` when no fix is available.
     fn current_position(&self) -> Option<(f64, f64, f64)>;
+
+    /// The current fix including altitude. Providers that only know the
+    /// position keep this default, which reports no altitude.
+    fn current_fix(&self) -> Option<GpsFix> {
+        self.current_position()
+            .map(|(latitude, longitude, accuracy_m)| GpsFix {
+                latitude,
+                longitude,
+                accuracy_m,
+                altitude_m: None,
+            })
+    }
 }
 
 /// Desktop fallback: there is no GPS hardware, so no fix is ever produced.
@@ -181,11 +204,18 @@ impl GpsProvider for NoFixGps {
 /// or JSON (`{"latitude":..,"longitude":..,"accuracy":..}`) format.
 /// Validates coordinates fail-closed (`-90..=90`, `-180..=180`, accuracy `> 0`).
 pub fn parse_gps_fix(raw: &str) -> Option<(f64, f64, f64)> {
+    parse_gps_fix_detailed(raw).map(|fix| (fix.latitude, fix.longitude, fix.accuracy_m))
+}
+
+/// Like [`parse_gps_fix`], and also reads an optional altitude: the fourth CSV
+/// field, or `altitude` / `alt` in JSON. An altitude outside -1 000 m to
+/// 20 000 m is dropped; the position itself is still kept.
+pub fn parse_gps_fix_detailed(raw: &str) -> Option<GpsFix> {
     let s = raw.trim();
     if s.is_empty() {
         return None;
     }
-    let (lat, lon, acc) = if s.starts_with('{') {
+    let (lat, lon, acc, alt) = if s.starts_with('{') {
         let v: serde_json::Value = serde_json::from_str(s).ok()?;
         let lat = v
             .get("latitude")
@@ -200,10 +230,14 @@ pub fn parse_gps_fix(raw: &str) -> Option<(f64, f64, f64)> {
             .or_else(|| v.get("acc"))
             .and_then(|x| x.as_f64())
             .unwrap_or(10.0);
-        (lat, lon, acc)
+        let alt = v
+            .get("altitude")
+            .or_else(|| v.get("alt"))
+            .and_then(|x| x.as_f64());
+        (lat, lon, acc, alt)
     } else {
         let parts: Vec<&str> = s.split(',').collect();
-        if parts.len() < 2 || parts.len() > 3 {
+        if parts.len() < 2 || parts.len() > 4 {
             return None;
         }
         let lat = parts[0].trim().parse::<f64>().ok()?;
@@ -212,12 +246,19 @@ pub fn parse_gps_fix(raw: &str) -> Option<(f64, f64, f64)> {
             .get(2)
             .and_then(|p| p.trim().parse::<f64>().ok())
             .unwrap_or(10.0);
-        (lat, lon, acc)
+        let alt = parts.get(3).and_then(|p| p.trim().parse::<f64>().ok());
+        (lat, lon, acc, alt)
     };
     if !crate::security::validation::validate_location(lat, lon, Some(acc)).is_valid() {
         return None;
     }
-    Some((lat, lon, acc))
+    let altitude_m = alt.filter(|a| (-1_000.0..=20_000.0).contains(a));
+    Some(GpsFix {
+        latitude: lat,
+        longitude: lon,
+        accuracy_m: acc,
+        altitude_m,
+    })
 }
 
 /// Cross-platform GPS provider that reads a fix from:
@@ -231,14 +272,19 @@ pub struct EnvOrFileGpsProvider;
 
 impl GpsProvider for EnvOrFileGpsProvider {
     fn current_position(&self) -> Option<(f64, f64, f64)> {
+        self.current_fix()
+            .map(|fix| (fix.latitude, fix.longitude, fix.accuracy_m))
+    }
+
+    fn current_fix(&self) -> Option<GpsFix> {
         if let Ok(raw) = std::env::var("PINPOINT_GPS_FIX") {
-            if let Some(fix) = parse_gps_fix(&raw) {
+            if let Some(fix) = parse_gps_fix_detailed(&raw) {
                 return Some(fix);
             }
         }
         if let Some(dir) = app_data_dir() {
             if let Ok(raw) = std::fs::read_to_string(dir.join("gps_fix.json")) {
-                if let Some(fix) = parse_gps_fix(&raw) {
+                if let Some(fix) = parse_gps_fix_detailed(&raw) {
                     return Some(fix);
                 }
             }
@@ -795,6 +841,29 @@ mod tests {
         assert!(parse_gps_fix("120.0, 28.0").is_none());
         assert!(parse_gps_fix("47.0, 220.0").is_none());
         assert!(parse_gps_fix("garbage").is_none());
+    }
+
+    #[test]
+    fn parse_gps_fix_reads_optional_altitude() {
+        use super::parse_gps_fix_detailed;
+        let csv = parse_gps_fix_detailed("47.0105, 28.8638, 12.5, 96.4").unwrap();
+        assert_eq!(csv.altitude_m, Some(96.4));
+        assert_eq!(csv.accuracy_m, 12.5);
+        let json = parse_gps_fix_detailed(
+            r#"{"latitude":47.0105,"longitude":28.8638,"accuracy":8.0,"altitude":-12.0}"#,
+        )
+        .unwrap();
+        assert_eq!(json.altitude_m, Some(-12.0));
+        // No altitude field is fine; a nonsense altitude keeps the position.
+        assert_eq!(
+            parse_gps_fix_detailed("47.0105,28.8638")
+                .unwrap()
+                .altitude_m,
+            None
+        );
+        let bogus = parse_gps_fix_detailed("47.0105,28.8638,5,99999").unwrap();
+        assert_eq!(bogus.altitude_m, None);
+        assert!(parse_gps_fix_detailed("47.0105,28.8638,5,1,2").is_none());
     }
 
     #[test]

@@ -1,78 +1,122 @@
-# Pinpoint 3.0.1 - Release Notes
+# Pinpoint 3.1.0 - Release Notes
 
-**Version:** `3.0.1` (from `3.0.0`) - **Status:** Patch release for the unified
-desktop, mobile and web client. It has no database migration.
+**Version:** `3.1.0` (from `3.0.0`) - **Status:** Minor release for the unified
+desktop, mobile and web client. It includes everything in 3.0.1, which was merged
+to `main` but never published on its own. It adds four database migrations
+(19 to 22); read Compatibility before you deploy.
 
-**Artifacts:** `pinpoint-android-3.0.1.apk` (signed universal: `arm64-v8a` +
-`armeabi-v7a`, minSdk 26, targetSdk 35), `pinpoint-desktop-linux-x64-3.0.1.zip`
-(binary + `pinpoint.desktop` + icon), `pinpoint-desktop-macos-3.0.1.zip`
-(unsigned `Pinpoint.app`), `pinpoint-desktop-windows-x64-3.0.1.zip`,
-`pinpoint-server-linux-x64-3.0.1.zip`, `pinpoint-server-macos-3.0.1.zip` (arm64)
-and `pinpoint-server-windows-x64-3.0.1.zip`, plus `SHA256SUMS.txt` with the
-SHA-256 of every file above. Check a download with
-`sha256sum -c SHA256SUMS.txt` in the folder that holds the files.
+**Artifacts:** the signed universal Android APK (`pinpoint-android-3.1.0.apk`,
+`arm64-v8a` + `armeabi-v7a`, minSdk 26, targetSdk 35), desktop and server zips
+for Windows, Linux and macOS (`pinpoint-desktop-<os>-3.1.0.zip`,
+`pinpoint-server-<os>-3.1.0.zip`), and `SHA256SUMS.txt` with the SHA-256 of every
+file. Check a download with `sha256sum -c SHA256SUMS.txt` in the folder that holds
+the files. Each platform publishes on its own: a platform whose build or download
+check fails is left out of the draft, and the others still publish.
 
 The server zips **are** the web bundle: the web client is embedded, so run
 `pinpoint-server` (or `pinpoint-server.exe`) and open `http://127.0.0.1:8080/`.
-iOS reports `CFBundleShortVersionString` 3.0.1 / build 30001. The APK keeps
+iOS reports `CFBundleShortVersionString` 3.1.0 / build 30100. The APK keeps
 `allowBackup=0`, `usesCleartextTraffic=0` and the network security config.
 
 ## What changed since 3.0.0
 
 **Web**
 
-- Four tabs (Map, People, Today, Chats). Account moves to the avatar menu.
-  Signed in, the header gives way to one command bar on the map.
-- A "Sharing with you" strip lists the people whose location you can see now,
-  freshest first. A location updated in the last 15 minutes is marked live.
-- Place search tries the installed offline map, then the Pinpoint server, then
-  data already on the device. When the server is unreachable, search still
-  answers and says so. A failed search shows its reason and a Retry button.
-- Account, then Server, shows which server you are on and can switch to another
-  one after a confirmation. Only https is accepted, or plain http for this
-  computer.
-- Three optional online map layers (Streets, Satellite, Terrain) stay off until
-  you turn them on. The privacy page names each provider.
-- Keyboard and focus: `/` focuses search, arrow keys move through results, and
-  drawers and sheets keep focus inside until they close.
-- Visual identity: limestone surfaces, Codri-green ink and buttons, and
-  Sunflower reserved for live locations.
+- The emergency alert (SOS) is in the web app. The People screen has an
+  Emergency alert card. The first tap asks for confirmation (it gives up after 15
+  seconds or on Escape), then the alert is sent with your browser's location, or
+  with coordinates you type when there is no fix. Alerts can be marked resolved
+  and reopened.
+- Two-factor set-up is in the account panel.
+- Every account gets a generated username at sign-up. You can choose a unique one
+  later: 3 to 24 letters, numbers and single hyphens.
+- Changing your email needs your current password, your authenticator code when
+  two-factor is on, and a code sent to the new address. Nothing changes until that
+  code is entered.
+- The default basemap is the Moldova copy kept on your own server, read from disk,
+  so no tile request reaches the release host. The Docker stack serves it too.
+- Four tabs (Map, People, Today, Chats), a "Sharing with you" strip, place search
+  that falls back to data on the device, and Account → Server to switch servers
+  after a confirmation. Only https is accepted, or plain http for this computer.
 
 **Native (Android and desktop)**
 
-- Four bottom tabs in a floating bar. Chats shows an unread count.
-- Map controls use line icons. Open sheets block input to the map behind them.
-- Friends show what each one shares and how old it is. Stale pins are dimmed.
-- The safety number moves behind an info button in chats.
-- The dark palette matches the web client.
+- The map window and the Android WebView show real friends, search places, show
+  and follow your location, and guide a started route from it. The desktop Locate
+  button follows you every five seconds.
+- Guidance names the next turn and its distance, moves on as you pass each one,
+  recalculates when you leave the route, and says when you have arrived.
 
-**Fixes and hardening**
+**Security**
 
-- Latitude and longitude are range-checked before a saved place is stored.
-- Escape, drawer and share handoffs return focus where it belongs.
-- Random keys, salts and nonces are written straight into typed arrays, and
-  fixed-size keys are checked with `try_from` instead of zero-filled buffers.
+- The session cookie is `Secure` for every host except loopback. A hosted server
+  must use HTTPS (the `public` profile). Local development on `localhost` or
+  `127.0.0.1` is unchanged.
+- The idle session timeout defaults to 2 hours instead of 12. 30 minutes is the
+  recommended setting for a public host.
+- A photo note must be a real JPEG or PNG, and each account stores 200 photos and
+  500 MB by default (`PHOTO_NOTE_MAX_COUNT`, `PHOTO_NOTE_MAX_MB`).
+- The gateway rate limits API routes per client address at the edge, and the
+  public `/registry` no longer lists internal hosts. `/api/v1/admin/` answers only
+  from local networks, and every location sends `Strict-Transport-Security`.
+- Postgres, diagnostics and the admin API no longer publish host ports.
+  `docker-compose.dev-db.yml` opts native development back in, on loopback only.
+- A taken email gets the same answer as any refused sign-up. Username lookups are
+  throttled to 60 requests a minute per client.
+- Auth limits are counted in Postgres, so replicas share one allowance. Every
+  replica must use the same `DATA_ENCRYPTION_KEY`.
+- A changed safety number shows as a warning beside the chat header, and sending
+  waits until it is verified.
+- The map page's scripts are files, and its CSP allows only same-origin scripts.
+- Local message keys are namespaced by a server-issued account nonce.
 
-**Release process**
+**Included from 3.0.1**
 
-- The tag workflow writes `SHA256SUMS.txt` for every asset, checks it, and
-  attaches it to the draft release.
+- Android `pinpoint://publish` opens the map and no longer publishes your location
+  on launch.
+- The map server uses a random per-launch token, and refuses foreign origins and
+  unexpected hosts.
+- A private note is refused, not stored in plaintext, when its encryption fails.
+- Chats shows an unread count, the dark palette matches the web client, and
+  latitude and longitude are range-checked before a saved place is stored.
+- The tag workflow writes `SHA256SUMS.txt` for every asset and attaches it to the
+  draft release.
 
-The web service worker cache is now `pinpoint-offline-v11`, so installed web
-clients refresh their shell once.
+**Deployment and release**
+
+- The Docker stack serves the web app through the gateway.
+- `docker-compose.geo.yml` adds self-hosted Nominatim and OSRM; the runbook is
+  `docs/SELF_HOSTED_GEO.md`.
+- A tag builds every platform: Android AAB beside the APK, an unsigned iOS IPA, a
+  Windows setup .exe, a macOS DMG (ad-hoc signed), and Linux `.deb` and AppImage.
+  Signing still needs the credentials listed in `packaging/SIGNING.md`.
+- `scripts/clean-build.ps1` keeps build output from filling the disk.
+
+**Fixes**
+
+- Migrations skip what already exists, leave owner-only statements to the table's
+  owner, and take an advisory lock so services booting together do not race.
+- Directions start from your own location, not the map centre, and a route to
+  where you already are says so.
+- A drag that ends over the map no longer opens the place under the pointer.
 
 ## Compatibility
 
-No migration was added: `src/server/migrations.rs` and `db/` are unchanged since
-3.0.0. The API v1 contract (`tests/contract.rs`) is unchanged, and cookies,
-sessions, encrypted notes and ECIES message envelopes keep their formats.
+- **Migrations 19 to 22 run when a service starts.** They add usernames, email
+  changes, the account nonce and shared rate limits. Take a database backup before
+  the first start.
+- Email change stays off unless `PINPOINT_SMTP_*` is set (see `docker-compose.yml`).
+- Hosted servers need HTTPS. Plain HTTP to a hosted name cannot keep a session.
+- The web service worker cache is `pinpoint-offline-v12`, so installed web clients
+  refresh their shell once.
+- Cookies, sessions and encrypted message and note formats keep their earlier
+  shapes. The API v1 contract tests in `tests/contract.rs` pass.
 
 ## Verification
 
-- `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`,
-  `cargo build --locked` and `cargo test --locked` pass: **572 tests passed,
-  0 failed, 3 ignored** (the ignored ones need a running server).
-- Version fields agree: `Cargo.toml` and `Cargo.lock` say `3.0.1`; Android
-  derives versionName `3.0.1` and versionCode `30001` from `Cargo.toml`; iOS
-  reports `3.0.1` / `30001`; the privacy page names `3.0.1`; the service worker
-  cache is `pinpoint-offline-v11`.
+- On a clean export of `Beta` at the release commit, `cargo fmt --all -- --check`,
+  `cargo clippy --all-targets -- -D warnings`, `cargo build --locked` and
+  `cargo test --locked` pass: **645 tests passed, 0 failed, 3 ignored**.
+- Version fields agree: `Cargo.toml` and `Cargo.lock` say `3.1.0`; Android derives
+  versionName `3.1.0` and versionCode `30100` from `Cargo.toml`; iOS reports
+  `3.1.0` / `30100`; the service worker cache is `pinpoint-offline-v12`.

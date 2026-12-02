@@ -11,6 +11,11 @@ The per-item flagged list for this release is in
 [`RELEASE_NOTES.md`](./RELEASE_NOTES.md).
 
 ## [Unreleased]
+
+## [3.1.0] - 2026-12-02
+
+This release also carries everything in [3.0.1] below. That version was merged to `main` but never tagged or published on its own.
+
 ### Added
 - [FEATURE] Web: the emergency alert (SOS) is now in the web app. The People screen has an Emergency alert card: the first tap only asks for confirmation (it gives up after 15 seconds or on Escape), then the alert is sent with your browser's location, or with coordinates you type when there is no fix. Alerts are listed with Mark resolved and Reopen, as in the native client.
 - [INFRA] Build: `scripts/clean-build.ps1` keeps build output from filling the disk. It trims a `target/` over 8 GB (incremental caches first, then the largest build folder), removes idle stray Pinpoint cargo targets left in the temp folder, and with `-Docker` prunes the BuildKit cache and dangling images, never volumes. An opt-in `post-commit` hook (`git config pinpoint.autoclean true`, or `all` to include Docker) runs it after each commit; AGENTS.md and CONTRIBUTING.md tell contributors and agents to build inside the checkout's `target/`.
@@ -45,6 +50,7 @@ The per-item flagged list for this release is in
 
 ### Changed
 - [FIX] Server: the per-request `CONVERGE` lines moved from stderr to debug level. Set `RUST_LOG=pinpoint=debug` to see them.
+- [FIX] Web: the service worker cache is `pinpoint-offline-v12`, so installed web clients refresh their shell once.
 
 ### Fixed
 - [FIX] Auth: login, registration and the other per-client auth limits are counted in Postgres, so two auth replicas share one allowance instead of each granting the full limit; without a database the counter stays per process. The bucket key is derived from `DATA_ENCRYPTION_KEY`, so every replica must use the same value.

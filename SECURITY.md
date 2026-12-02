@@ -20,7 +20,7 @@ the working tree are not maintained.
 - Auth: Argon2id password hashes (legacy PBKDF2 hashes are re-hashed at the next sign-in), TOTP MFA with replay protection.
 - Consent: directional shares (to_friend/from_friend/mutual) with precision
   and expiry; enforced server-side; friend coords never sent to OSM services.
-- DB: per-service least-privilege roles, FKs, typed migrations v1–v18.
+- DB: per-service least-privilege roles, FKs, typed migrations v1–v22.
 - No trackers, no analytics, no advertising SDKs.
 
 ## Known limitations (design-only)

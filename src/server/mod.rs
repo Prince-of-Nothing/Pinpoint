@@ -1130,6 +1130,32 @@ pub mod map_handlers {
         2.0 * r * a.sqrt().atan2((1.0 - a).sqrt())
     }
 
+    /// Drops a result that repeats an earlier one: the same label and place type
+    /// within about 1 km. OpenStreetMap often holds a city twice (a node and a
+    /// boundary), and the list then shows the same name twice.
+    fn drop_repeated_places(results: Vec<Value>) -> Vec<Value> {
+        let mut kept: Vec<Value> = Vec::with_capacity(results.len());
+        for item in results {
+            let repeats = kept.iter().any(|seen| {
+                seen["display_name"] == item["display_name"]
+                    && seen["place_type"] == item["place_type"]
+                    && match (
+                        seen["latitude"].as_f64(),
+                        seen["longitude"].as_f64(),
+                        item["latitude"].as_f64(),
+                        item["longitude"].as_f64(),
+                    ) {
+                        (Some(a), Some(b), Some(c), Some(d)) => distance_m(a, b, c, d) < 1_000.0,
+                        _ => false,
+                    }
+            });
+            if !repeats {
+                kept.push(item);
+            }
+        }
+        kept
+    }
+
     fn place_json(place: &SearchPlace, bias: Option<(f64, f64)>) -> Value {
         let distance = bias.map(|(lat, lon)| distance_m(lat, lon, place.latitude, place.longitude));
         json!({
@@ -1224,7 +1250,8 @@ pub mod map_handlers {
         };
         match client.search(q).await {
             Ok(items) => {
-                let mut results: Vec<Value> = items.iter().map(|p| place_json(p, bias)).collect();
+                let mut results =
+                    drop_repeated_places(items.iter().map(|p| place_json(p, bias)).collect());
                 if bias.is_some() {
                     results.sort_by(|a, b| {
                         let da = a["distance_m"].as_f64().unwrap_or(f64::MAX);
@@ -1429,6 +1456,42 @@ pub mod map_handlers {
                 assert!(value.get(key).is_some(), "missing {key}");
             }
             assert!(value["distance_m"].as_f64().unwrap() > 0.0);
+        }
+
+        #[test]
+        fn a_city_listed_twice_is_shown_once() {
+            let place = |lat: f64, lon: f64, place_type: &str| {
+                place_json(
+                    &SearchPlace {
+                        display_name: "Bălți, Municipiul Bălți, Moldova".into(),
+                        short_name: "Bălți".into(),
+                        latitude: lat,
+                        longitude: lon,
+                        category: "place".into(),
+                        place_type: place_type.into(),
+                        distance_m: None,
+                    },
+                    None,
+                )
+            };
+            // The same city twice, about 250 m apart, is one result.
+            let twice = drop_repeated_places(vec![
+                place(47.7624, 27.9286, "administrative"),
+                place(47.7647, 27.9287, "administrative"),
+            ]);
+            assert_eq!(twice.len(), 1);
+            // The same label far apart is a different place and stays.
+            let apart = drop_repeated_places(vec![
+                place(47.7624, 27.9286, "administrative"),
+                place(47.9000, 28.1000, "administrative"),
+            ]);
+            assert_eq!(apart.len(), 2);
+            // The same label nearby but another kind of place stays too.
+            let kinds = drop_repeated_places(vec![
+                place(47.7624, 27.9286, "administrative"),
+                place(47.7647, 27.9287, "chemist"),
+            ]);
+            assert_eq!(kinds.len(), 2);
         }
 
         #[test]

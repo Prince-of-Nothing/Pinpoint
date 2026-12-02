@@ -5,6 +5,8 @@
 
 use super::theme;
 use super::PinpointAppUI;
+use crate::gpx::{self, TrackFileError};
+use crate::kml;
 use crate::platform::{self, LocationPermission};
 use crate::tracks::{self, FixOutcome, ProfilePoint, RecorderState, Track, TrackStore};
 use eframe::egui::{self, Align2, FontId, RichText, Sense, Shape, Stroke, Vec2};
@@ -20,7 +22,11 @@ enum SavedAction {
     Show(String),
     Delete(String),
     CancelDelete,
+    Export { id: String, kml: bool },
 }
+
+/// Most characters an import paste may hold (about 4 MB of text).
+const MAX_IMPORT_CHARS: usize = 4_000_000;
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -234,6 +240,18 @@ impl PinpointAppUI {
                             } else if ui.button("Delete").clicked() {
                                 action = Some(SavedAction::Delete(track.id.clone()));
                             }
+                            if ui.button("Export GPX").clicked() {
+                                action = Some(SavedAction::Export {
+                                    id: track.id.clone(),
+                                    kml: false,
+                                });
+                            }
+                            if ui.button("Export KML").clicked() {
+                                action = Some(SavedAction::Export {
+                                    id: track.id.clone(),
+                                    kml: true,
+                                });
+                            }
                         });
                         ui.add_space(6.0);
                     }
@@ -269,7 +287,96 @@ impl PinpointAppUI {
                 }
             }
             Some(SavedAction::CancelDelete) => self.track_confirm_delete = None,
+            Some(SavedAction::Export { id, kml }) => self.export_saved_track(&id, kml),
             None => {}
+        }
+    }
+
+    /// Paste a GPX or KML file to bring its tracks onto this device.
+    pub(crate) fn draw_track_import(&mut self, ui: &mut egui::Ui) {
+        theme::card(ui, |ui| {
+            ui.collapsing("Import a track", |ui| {
+                theme::caption(
+                    ui,
+                    "Paste the text of a GPX or KML file, up to 4 MB. Its tracks are saved on this device.",
+                );
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.track_import_text)
+                        .hint_text("<gpx ...> or <kml ...>")
+                        .char_limit(MAX_IMPORT_CHARS)
+                        .desired_rows(6)
+                        .desired_width(f32::INFINITY),
+                );
+                if theme::primary_button(ui, "Import tracks").clicked() {
+                    self.import_track_text();
+                }
+            });
+        });
+    }
+
+    fn import_track_text(&mut self) {
+        let text = self.track_import_text.clone();
+        let now = now_ms();
+        let parsed = if text.contains("<gpx") {
+            gpx::parse_gpx_tracks(&text, now)
+        } else if text.contains("<kml") {
+            kml::parse_kml_tracks(&text, now)
+        } else {
+            Err(TrackFileError::Malformed(
+                "it has no gpx or kml root element".to_string(),
+            ))
+        };
+        let found = match parsed {
+            Ok(found) => found,
+            Err(error) => {
+                self.app.set_error(Some(error.to_string()));
+                return;
+            }
+        };
+        let store = TrackStore::default_location();
+        let mut saved = 0usize;
+        let mut failure: Option<String> = None;
+        for track in found {
+            match store.save(track) {
+                Ok(()) => saved += 1,
+                Err(error) => {
+                    failure = Some(error.to_string());
+                    break;
+                }
+            }
+        }
+        self.track_saved = None;
+        match failure {
+            None => {
+                self.track_import_text.clear();
+                self.app
+                    .set_notice(Some(format!("Imported {saved} track(s).")));
+            }
+            // The paste stays, so nothing has to be pasted again after the
+            // owner frees up room.
+            Some(message) => self
+                .app
+                .set_error(Some(format!("Imported {saved} before stopping. {message}"))),
+        }
+    }
+
+    fn export_saved_track(&mut self, id: &str, kml_format: bool) {
+        let Some(track) = TrackStore::default_location().get(id) else {
+            self.track_saved = None;
+            self.app
+                .set_error(Some("That track is no longer saved.".to_string()));
+            return;
+        };
+        let (body, extension) = if kml_format {
+            (kml::track_to_kml(&track), "kml")
+        } else {
+            (gpx::track_to_gpx(&track), "gpx")
+        };
+        match write_export(&track, extension, &body) {
+            Ok(path) => self
+                .app
+                .set_notice(Some(format!("Exported to {}", path.display()))),
+            Err(message) => self.app.set_error(Some(message)),
         }
     }
 
@@ -287,6 +394,45 @@ impl PinpointAppUI {
             }
             Err(error) => self.app.set_error(Some(error.to_string())),
         }
+    }
+}
+
+/// Writes an export under the app data folder's `exports/` directory, the same
+/// folder route GPX files use. Returns the file's path.
+fn write_export(track: &Track, extension: &str, body: &str) -> Result<std::path::PathBuf, String> {
+    let dir = platform::app_data_dir()
+        .ok_or_else(|| "This device has no folder to export to.".to_string())?
+        .join("exports");
+    std::fs::create_dir_all(&dir)
+        .map_err(|error| format!("Could not create the export folder: {error}"))?;
+    let path = dir.join(format!(
+        "{}-{}.{extension}",
+        file_slug(&track.name),
+        track.id
+    ));
+    std::fs::write(&path, body).map_err(|error| format!("Could not write the export: {error}"))?;
+    Ok(path)
+}
+
+/// A file-name part from a track name: ASCII letters and digits, the rest
+/// dashes, at most 40 characters.
+fn file_slug(name: &str) -> String {
+    let slug: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .take(40)
+        .collect();
+    let trimmed = slug.trim_matches('-');
+    if trimmed.is_empty() {
+        "track".to_string()
+    } else {
+        trimmed.to_string()
     }
 }
 

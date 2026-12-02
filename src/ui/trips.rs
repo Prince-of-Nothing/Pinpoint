@@ -60,6 +60,8 @@ impl PinpointAppUI {
         ui.add_space(8.0);
         self.draw_saved_tracks(ui);
         ui.add_space(8.0);
+        self.draw_track_import(ui);
+        ui.add_space(8.0);
         theme::card(ui, |ui| {
             theme::card_title(ui, "Recent check-ins");
             let data = self.app.data();

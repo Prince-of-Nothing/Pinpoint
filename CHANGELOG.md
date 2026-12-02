@@ -13,6 +13,7 @@ The per-item flagged list for this release is in
 ## [Unreleased]
 
 ### Added
+- [FEATURE] Tracks: export any saved track as GPX or KML, and import the tracks in a pasted GPX or KML file. Imports read track points only, refuse oversized or malformed files, and never expand declared entities.
 - [FEATURE] Tracks: on the Trips screen you can record a GPS track on this device, pause and resume it, and see its distance, time, moving speed and climb, with an elevation profile. Fixes worse than 50 m are skipped, saved tracks stay on the device, and recording stops when the app closes. Altitude appears where the platform reports it.
 - [FEATURE] SOS: a friend who has an active share from you sees your unresolved alert on their live strip, with its own label and ring. The alert follows the same consent as your location and clears when you resolve it. There are no push notifications yet.
 - [FEATURE] Place: "Edit in OpenStreetMap" opens the OpenStreetMap editor at the selected place, so a person can fix its name, address or opening hours there. The existing OSM button still opens the map view.

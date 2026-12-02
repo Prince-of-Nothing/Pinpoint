@@ -86,6 +86,9 @@ tracing-subscriber = "0.3"
 url = "2.5"
 regex = "1"
 qrcode = { version = "0.14", default-features = false }
+# GPX and KML import/export for tracks. The parser reads elements and the five
+# predefined entities only: DTD entity declarations are never expanded.
+quick-xml = "0.41"
 
 # Security dependencies
 aead = "0.6"

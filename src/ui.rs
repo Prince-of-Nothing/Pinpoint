@@ -459,6 +459,7 @@ pub struct PinpointAppUI {
     /// `None` until the store is first read; then the tracks, or why not.
     track_saved: Option<Result<Vec<crate::tracks::Track>, String>>,
     track_selected: Option<String>,
+    track_import_text: String,
     // Bookmarks
     bookmark_name: String,
     bookmark_lat: String,
@@ -623,6 +624,7 @@ impl PinpointAppUI {
             track_confirm_delete: None,
             track_saved: None,
             track_selected: None,
+            track_import_text: String::new(),
             bookmark_name: String::new(),
             bookmark_lat: String::new(),
             bookmark_lon: String::new(),

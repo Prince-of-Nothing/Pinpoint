@@ -97,3 +97,58 @@ fn every_relative_link_points_at_a_file_that_exists() {
         broken.join("\n")
     );
 }
+
+/// Binary names the Cargo manifest declares, from its `[[bin]]` tables.
+fn declared_binaries(manifest: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut in_bin = false;
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_bin = line == "[[bin]]";
+        } else if in_bin {
+            if let Some(value) = line.strip_prefix("name") {
+                if let Some(name) = value.split('"').nth(1) {
+                    names.push(name.to_string());
+                }
+                in_bin = false;
+            }
+        }
+    }
+    names
+}
+
+#[test]
+fn every_binary_named_in_the_docs_exists() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest = fs::read_to_string(root.join("Cargo.toml")).expect("Cargo.toml is readable");
+    let binaries = declared_binaries(&manifest);
+    assert!(
+        binaries.len() > 5,
+        "expected the crate's binaries, found {binaries:?}"
+    );
+
+    let mut files = Vec::new();
+    markdown_files(root, &mut files);
+    let mut unknown = Vec::new();
+    for file in &files {
+        let text = fs::read_to_string(file).expect("Markdown file is readable");
+        for part in text.split("--bin ").skip(1) {
+            let name: String = part
+                .chars()
+                .take_while(|c| {
+                    c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-' || *c == '_'
+                })
+                .collect();
+            if !name.is_empty() && !binaries.contains(&name) {
+                let shown = file.strip_prefix(root).unwrap_or(file);
+                unknown.push(format!("{} -> --bin {name}", shown.display()));
+            }
+        }
+    }
+    assert!(
+        unknown.is_empty(),
+        "docs name binaries that Cargo.toml does not declare:\n{}",
+        unknown.join("\n")
+    );
+}

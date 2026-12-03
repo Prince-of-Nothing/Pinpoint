@@ -97,3 +97,16 @@ local.properties
 /web/weba/pinpoint-weba_bg.wasm
 /web/webk/pinpoint-webk.js
 /web/webk/pinpoint-webk_bg.wasm
+
+# Local backups, git bundles and merge leftovers (never committed)
+*.bundle
+*.orig
+*.rej
+*.bak
+
+# Windows and tool output that can end up in the tree
+*.pdb
+*.rlib
+node_modules/
+.cache/
+desktop.ini

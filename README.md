@@ -57,7 +57,8 @@ direction, precision and expiry. See [docs/PRIVACY.md](docs/PRIVACY.md).
   APKs come from the release workflow, and a physical AArch64 device run is
   still pending.
 - **Consent model** — directional, precision-scoped (`exact` / `approximate` /
-  `city_only`), purpose-bound, expiring, revocable; enforced server-side.
+  `city_only`), with an optional label and expiry, pausable and revocable; enforced
+  server-side.
 - **Privacy** — no trackers, no analytics, no raw IP storage, no IP/WebRTC
   geolocation; local-only web assets (no Google Fonts/CDNs); ODbL attribution
   everywhere. The only automatic non-Pinpoint request is a once-a-day,

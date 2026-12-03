@@ -41,13 +41,15 @@ impl AppState {
             Option<String>,
             Option<String>,
             Option<String>,
-        )> = sqlx::query_as(sql)
-            .fetch_all(pool)
-            .await
-            .unwrap_or_default();
-        if rows.is_empty() {
-            return false;
-        }
+        )> = match sqlx::query_as(sql).fetch_all(pool).await {
+            Ok(rows) => rows,
+            Err(error) => {
+                // A failed read keeps the last good store. An empty table is a valid state
+                // (every account erased), and the other domains must still reload from it.
+                tracing::warn!("could not load users; keeping the last good store: {error}");
+                return false;
+            }
+        };
         // Chosen usernames live in their own column and load in a separate query,
         // so a database without migration 19 (or without the column grant) still
         // loads every account. Those accounts keep their generated names.

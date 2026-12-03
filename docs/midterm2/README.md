@@ -11,13 +11,13 @@ from the live **v2.6.1** system.
 | File | What it is | Use |
 |---|---|---|
 | [`Midterm2-Report.md`](./Midterm2-Report.md) | Full report: problem, scope, architecture, consent/security, data, verification, limitations, next steps, traceability | Submit as the written documentation |
-| [`Midterm2-Report.pdf`](./Midterm2-Report.pdf) | 15-page A4 PDF of the report (faculty format) | Submit or print |
+| `Midterm2-Report.pdf` (generated from [`Midterm2-Report.md`](./Midterm2-Report.md), not in git) | 15-page A4 PDF of the report (faculty format) | Submit or print |
 | [`Demo-Script.md`](./Demo-Script.md) | Pre-flight, exact run of show, expected values, fallbacks, 3-minute cut, phone steps | Rehearse and run the live demo |
 | [`Presentation.md`](./Presentation.md) | 13-slide outline with speaker notes, timing and Q&A preparation | Rehearse the talk |
 | [`slides.html`](./slides.html) | Self-contained visual deck (dark Pinpoint theme, keyboard navigation, print to PDF) | Present or export to PDF |
-| [`Pinpoint-Midterm2.pdf`](./Pinpoint-Midterm2.pdf) | 13-slide A4 landscape deck PDF | Present or keep as backup |
+| `Pinpoint-Midterm2.pdf` (generated from [`slides.html`](./slides.html), not in git) | 13-slide A4 landscape deck PDF | Present or keep as backup |
 | [`Pinpoint-DAS.pptx`](./Pinpoint-DAS.pptx) | DAS version of the 13-slide deck in the UTM 16:9 template (blue/white, PT Serif/PT Sans, UTM background) | Present in the DAS template |
-| [`Pinpoint-DAS.pdf`](./Pinpoint-DAS.pdf) | PDF export of the DAS deck | Backup or print |
+| `Pinpoint-DAS.pdf` (exported from [`Pinpoint-DAS.pptx`](./Pinpoint-DAS.pptx), not in git) | PDF export of the DAS deck | Backup or print |
 | [`Design-Rationale.md`](./Design-Rationale.md) / `.pdf` | Why each stack choice was made, what was verified on 2 December and what is still open | Hand in with the report |
 | [`Handout.md`](./Handout.md) | Two-page printable summary of scope, security, evidence and limits | Give to the examiner |
 | [`Checklist.md`](./Checklist.md) | Pre-flight, accounts, phone, offline and evidence checklist | Tick before the defence |

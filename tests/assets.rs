@@ -290,6 +290,7 @@ async fn admin_assets_are_served() {
         "/admin/audit.js",
         "/sharing.js",
         "/appearance.js",
+        "/sos.js",
     ] {
         let resp = app
             .clone()

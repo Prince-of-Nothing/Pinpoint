@@ -7,6 +7,7 @@ import { shouldFocusSearch } from "./search-shortcut.js";
 import { initNavigation, formatDistance } from "./nav.js";
 import { lineLengthMeters } from "./measure.js";
 import { createAdminConsole } from "./admin.js";
+import { createSos } from "./sos.js";
 import {
   avatarHue,
   friendName,
@@ -99,6 +100,9 @@ function passwordTooShort(value) {
   return Array.from(value).length < 8;
 }
 
+// Emergency alert card. The flow lives in sos.js; the app supplies what it owns.
+const sosCard = createSos({ $, show, api, setStatus, refresh, fmtTime });
+
 async function api(path, { method = "GET", body } = {}) {
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -189,7 +193,7 @@ function resetToLogin() {
   accountNameDirty = false;
   mapApi?.clearRoute();
   mapApi?.clearSelfLocation();
-  resetSos();
+  sosCard.reset();
   mapApi?.clearTrail();
   mapApi?.setNoteMarkers([]);
   $("nav-banner").classList.add("hidden");
@@ -599,7 +603,7 @@ async function refresh() {
   renderLocations(state.locations);
   renderToday();
   renderNotes();
-  renderEmergencies(Array.isArray(emergencies) ? emergencies : []);
+  sosCard.render(Array.isArray(emergencies) ? emergencies : []);
   renderSessions(Array.isArray(sessions?.sessions) ? sessions.sessions : []);
   await refreshMessages();
   updateMap();
@@ -2046,194 +2050,6 @@ async function publishCurrentLocation() {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Emergency alert (SOS). Mirrors the native Emergency screen: the first tap only
-// asks for confirmation, because an alert shares your location with friends.
-// ---------------------------------------------------------------------------
-const SOS_CONFIRM_MS = 15_000;
-let sosConfirmTimer = null;
-let sosBusy = false;
-
-function sosStatus(text, isError = false) {
-  const note = $("sos-status");
-  if (!note) return;
-  note.textContent = text || "";
-  note.classList.toggle("error", isError);
-}
-
-/** Show or hide the "Send it now?" step; it also gives up on its own. */
-function setSosConfirming(on) {
-  clearTimeout(sosConfirmTimer);
-  sosConfirmTimer = null;
-  const start = $("sos-start");
-  show($("sos-confirm"), on);
-  if (start) {
-    show(start, !on);
-    start.setAttribute("aria-expanded", String(on));
-  }
-  if (on) {
-    // Focus the question, not a button: a held Enter key must not repeat onto
-    // the confirm button that has just appeared.
-    $("sos-confirm-text")?.focus();
-    sosConfirmTimer = setTimeout(() => {
-      setSosConfirming(false);
-      $("sos-start")?.focus();
-    }, SOS_CONFIRM_MS);
-  }
-}
-
-function setSosManual(on) {
-  show($("sos-manual"), on);
-  if (on) $("sos-lat")?.focus();
-}
-
-/** Back to the idle card; used on sign-out so nothing lingers. */
-function resetSos() {
-  sosBusy = false;
-  setSosConfirming(false);
-  setSosManual(false);
-  sosStatus("");
-  const list = $("sos-list");
-  if (list) list.innerHTML = "";
-  const count = $("sos-count");
-  if (count) count.textContent = "0 open";
-  const form = $("sos-manual");
-  if (form) form.reset();
-}
-
-function sosLocationError(error) {
-  if (error?.code === 1) return "Location permission is blocked for this site.";
-  if (error?.code === 3) return "Finding your location took too long.";
-  return error?.message || "Your location is unavailable.";
-}
-
-/** One fresh GPS fix straight from the browser; it does not need the map. */
-function currentFix() {
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
-      reject(new Error("This browser cannot share a location."));
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (position) =>
-        resolve({ lat: position.coords.latitude, lon: position.coords.longitude }),
-      (error) => reject(new Error(sosLocationError(error))),
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 15_000 },
-    );
-  });
-}
-
-async function postEmergency(lat, lon) {
-  await api("/api/v1/locations/emergency", {
-    method: "POST",
-    body: { latitude: lat, longitude: lon },
-  });
-  const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  sosStatus(`Emergency alert sent at ${time}. The friends you share with can see where you are.`);
-  setStatus("Emergency alert sent.");
-  setSosManual(false);
-  await refresh();
-}
-
-async function sendSos() {
-  if (sosBusy) return;
-  sosBusy = true;
-  setSosConfirming(false);
-  const send = $("sos-send");
-  if (send) send.disabled = true;
-  sosStatus("Finding your location…");
-  try {
-    let fix;
-    try {
-      fix = await currentFix();
-    } catch (error) {
-      // No fix is not a reason to leave someone without a way to raise the alert.
-      sosStatus(`${error.message} Enter your coordinates to send the alert anyway.`, true);
-      setSosManual(true);
-      return;
-    }
-    await postEmergency(fix.lat, fix.lon);
-  } catch (error) {
-    sosStatus(`The alert was not sent: ${error.message}`, true);
-    setStatus(error.message, true);
-  } finally {
-    sosBusy = false;
-    if (send) send.disabled = false;
-  }
-}
-
-async function sendSosManual(event) {
-  event.preventDefault();
-  if (sosBusy) return;
-  const lat = Number($("sos-lat").value);
-  const lon = Number($("sos-lon").value);
-  if (
-    $("sos-lat").value.trim() === "" ||
-    $("sos-lon").value.trim() === "" ||
-    !Number.isFinite(lat) ||
-    !Number.isFinite(lon) ||
-    Math.abs(lat) > 90 ||
-    Math.abs(lon) > 180
-  ) {
-    sosStatus("Enter a latitude from -90 to 90 and a longitude from -180 to 180.", true);
-    return;
-  }
-  sosBusy = true;
-  try {
-    await postEmergency(lat, lon);
-  } catch (error) {
-    sosStatus(`The alert was not sent: ${error.message}`, true);
-    setStatus(error.message, true);
-  } finally {
-    sosBusy = false;
-  }
-}
-
-function renderEmergencies(items) {
-  const list = $("sos-list");
-  if (!list) return;
-  list.innerHTML = "";
-  const open = items.filter((alert) => !alert.resolved).length;
-  const count = $("sos-count");
-  if (count) count.textContent = `${open} open`;
-  if (!items.length) {
-    list.innerHTML = '<li class="muted small">No alerts sent.</li>';
-    return;
-  }
-  for (const alert of items.slice(0, 10)) {
-    const li = document.createElement("li");
-    li.className = alert.resolved ? "sos-resolved" : "sos-open";
-    const text = document.createElement("span");
-    text.className = "person-text";
-    const title = document.createElement("strong");
-    title.textContent = alert.resolved ? "Resolved" : "Open";
-    const meta = document.createElement("span");
-    meta.className = "muted small";
-    meta.textContent = `${fmtTime(alert.created_at)} · ${Number(alert.latitude).toFixed(4)}, ${Number(alert.longitude).toFixed(4)}`;
-    text.append(title, meta);
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = "secondary";
-    toggle.textContent = alert.resolved ? "Reopen" : "Mark resolved";
-    toggle.addEventListener("click", () => setEmergencyResolved(alert.id, !alert.resolved));
-    li.append(text, toggle);
-    list.appendChild(li);
-  }
-}
-
-async function setEmergencyResolved(id, resolved) {
-  try {
-    await api(`/api/v1/locations/emergency/${id}`, {
-      method: "PATCH",
-      body: { resolved },
-    });
-    await refresh();
-  } catch (error) {
-    sosStatus(error.message, true);
-    setStatus(error.message, true);
-  }
-}
-
 async function sendFriendRequest(username) {
   const handle = String(username || "").trim().replace(/^@/, "");
   if (!handle) {
@@ -2347,9 +2163,7 @@ $("recovery-dismiss").addEventListener("click", () => {
 $("map-sos")?.addEventListener("click", () => {
   setScreen("friends");
   setDrawer(true);
-  sosStatus("");
-  setSosManual(false);
-  setSosConfirming(true);
+  sosCard.ask();
   $("sos-card")?.scrollIntoView({ block: "center" });
 });
 
@@ -2411,29 +2225,7 @@ $("publish-manual-toggle")?.addEventListener("click", (event) => {
   if (open) $("publish-lat")?.focus();
 });
 
-$("sos-start")?.addEventListener("click", () => {
-  sosStatus("");
-  setSosManual(false);
-  setSosConfirming(true);
-});
-$("sos-cancel")?.addEventListener("click", () => {
-  setSosConfirming(false);
-  $("sos-start")?.focus();
-});
-$("sos-send")?.addEventListener("click", sendSos);
-$("sos-manual")?.addEventListener("submit", sendSosManual);
-$("sos-manual-cancel")?.addEventListener("click", () => {
-  setSosManual(false);
-  sosStatus("");
-  $("sos-start")?.focus();
-});
-$("sos-card")?.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !$("sos-confirm").classList.contains("hidden")) {
-    event.preventDefault();
-    setSosConfirming(false);
-    $("sos-start")?.focus();
-  }
-});
+sosCard.bind();
 
 $("friend-form").addEventListener("submit", async (e) => {
   e.preventDefault();

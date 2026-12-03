@@ -134,6 +134,64 @@ async fn the_shutdown_signal_waits_for_a_real_stop_request() {
     );
 }
 
+fn request_id_of(response: &axum::http::Response<Body>) -> String {
+    response
+        .headers()
+        .get("x-request-id")
+        .expect("response carries x-request-id")
+        .to_str()
+        .expect("request ID is ASCII")
+        .to_string()
+}
+
+#[tokio::test]
+async fn a_safe_request_id_is_echoed_back() {
+    let request = Request::builder()
+        .uri("/ok")
+        .header("x-request-id", "client-7_abc")
+        .body(Body::empty())
+        .expect("request");
+    let response = app().oneshot(request).await.expect("router answers");
+    assert_eq!(request_id_of(&response), "client-7_abc");
+}
+
+#[tokio::test]
+async fn a_missing_request_id_is_generated() {
+    let response = app()
+        .oneshot(get_request("/ok"))
+        .await
+        .expect("router answers");
+    let id = request_id_of(&response);
+    assert_eq!(id.len(), 32, "generated ID is 32 hex digits");
+    assert!(id.bytes().all(|byte| byte.is_ascii_hexdigit()));
+}
+
+#[tokio::test]
+async fn an_unsafe_or_long_request_id_is_replaced() {
+    let hostile_ids = vec!["a.b".to_string(), "x".repeat(65)];
+    for hostile in &hostile_ids {
+        let request = Request::builder()
+            .uri("/ok")
+            .header("x-request-id", hostile.as_str())
+            .body(Body::empty())
+            .expect("request");
+        let response = app().oneshot(request).await.expect("router answers");
+        assert_ne!(&request_id_of(&response), hostile);
+    }
+}
+
+#[tokio::test]
+async fn a_panic_answer_still_carries_the_request_id() {
+    let request = Request::builder()
+        .uri("/panic")
+        .header("x-request-id", "trace-42")
+        .body(Body::empty())
+        .expect("request");
+    let response = app().oneshot(request).await.expect("router answers");
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(request_id_of(&response), "trace-42");
+}
+
 #[test]
 fn the_default_limits_are_one_mebibyte_and_thirty_seconds() {
     let defaults = RequestLimits::default();

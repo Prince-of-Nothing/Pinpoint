@@ -51,6 +51,15 @@ cargo audit
 cargo apk build --lib --target aarch64-linux-android   # Android changes
 ```
 
+The web client has Node checks that need no browser. Run each file in `web/app/test`
+that does not need Puppeteer (`route-ui.mjs` and `search-ui.mjs` do; they are not run by
+CI yet). The `web-tests` job fails if a new file is neither run there nor declared
+browser-only. [`docs/TESTING.md`](docs/TESTING.md) lists every layer.
+
+Scratch output (logs, exports, temporary directories, scratch clones) goes under `data/`,
+which is gitignored and never committed. Do not write scratch to `%TEMP%` or to a folder
+outside the checkout.
+
 Builds are big: a full `target/` is several GB. Keep build output in the
 checkout's `target/` (use `--target-dir target/<name>` for a second one, never a
 folder in `%TEMP%`), and let `scripts/clean-build.ps1` prune it. It trims a

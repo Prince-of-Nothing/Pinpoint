@@ -6,6 +6,7 @@ docs/
 downloads/
 msvc/
 target/
+data/
 tools/native-router/target/
 tools/valhalla-web/node_modules/
 tools/valhalla-web/.data/

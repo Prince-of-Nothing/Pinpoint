@@ -64,6 +64,13 @@ multiplatform section); they share `src/` via `cfg(target_os)`.
   dangling images); `-WhatIf` shows the plan. The `post-commit` hook runs it
   after each commit once the owner opts in with
   `git config pinpoint.autoclean true` (`all` adds Docker).
+- All other scratch output stays inside the checkout too, under `data/`
+  (gitignored and dockerignored): temp dirs (`data/tmp`), E2E logs and cookie
+  jars (`data/e2e`), exports and backups (`data/exports`), scratch clones and
+  worktrees (`data/work`). Do not write Pinpoint scratch to `%TEMP%`, a Claude
+  scratchpad, `D:\` or another folder outside the repo. Point `TMP`/`TEMP` at
+  `data/tmp` for a session that generates a lot (`$env:TMP = "$PWD\data\tmp"`),
+  and delete what you made when you are done. Never commit anything from `data/`.
 
 ## Branching and pull requests (Beta workflow)
 

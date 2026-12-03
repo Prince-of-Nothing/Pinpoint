@@ -679,6 +679,11 @@ pub mod map_handlers {
         attribution: &'static str,
     }
 
+    /// Attribution sent with every tile in a header. Header values must be ASCII in the
+    /// current `http` crate, so the copyright sign is written "(c)". The JSON attribution
+    /// keeps the sign.
+    const TILE_ATTRIBUTION_HEADER: &str = "(c) OpenStreetMap contributors";
+
     fn tile_cache() -> &'static Mutex<TileCacheMap> {
         TILE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
     }
@@ -763,7 +768,7 @@ pub mod map_handlers {
                 );
                 headers.insert(
                     "X-Data-Attribution",
-                    "© OpenStreetMap contributors".parse().unwrap(),
+                    TILE_ATTRIBUTION_HEADER.parse().unwrap(),
                 );
                 headers.insert("X-Tile-Source", cached.source.parse().unwrap());
                 return (StatusCode::OK, headers, cached.bytes.clone()).into_response();
@@ -832,7 +837,7 @@ pub mod map_handlers {
                                 );
                                 headers.insert(
                                     "X-Data-Attribution",
-                                    "© OpenStreetMap contributors".parse().unwrap(),
+                                    TILE_ATTRIBUTION_HEADER.parse().unwrap(),
                                 );
                                 headers.insert("X-Tile-Source", "self-hosted".parse().unwrap());
                                 return (StatusCode::OK, headers, bytes).into_response();
@@ -890,7 +895,7 @@ pub mod map_handlers {
                             );
                             headers.insert(
                                 "X-Data-Attribution",
-                                "© OpenStreetMap contributors".parse().unwrap(),
+                                TILE_ATTRIBUTION_HEADER.parse().unwrap(),
                             );
                             headers.insert(
                                 "X-Tile-Source",
@@ -1362,6 +1367,16 @@ pub mod map_handlers {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn the_tile_attribution_header_is_a_valid_header_value() {
+            assert!(
+                TILE_ATTRIBUTION_HEADER
+                    .parse::<axum::http::HeaderValue>()
+                    .is_ok(),
+                "{TILE_ATTRIBUTION_HEADER} is not a valid header value"
+            );
+        }
 
         #[test]
         fn mode_parsing_is_strict() {

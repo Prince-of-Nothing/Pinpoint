@@ -18,8 +18,8 @@
 //! user, so it cannot reintroduce a demo or seeded account.
 
 use pinpoint_desktop::server::{
-    admin_router, converge, health, security_headers, session_auth, status_routes, AppState,
-    ServiceKind,
+    admin_router, converge, guard, health, security_headers, session_auth, status_routes, AppState,
+    RequestLimits, ServiceKind,
 };
 use std::time::Duration;
 
@@ -76,8 +76,9 @@ async fn serve() -> anyhow::Result<()> {
         .layer(axum::middleware::from_fn_with_state(
             session_state,
             session_auth,
-        ))
-        .layer(axum::middleware::from_fn(security_headers));
+        ));
+    let app =
+        guard(app, RequestLimits::default()).layer(axum::middleware::from_fn(security_headers));
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),

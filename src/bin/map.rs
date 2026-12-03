@@ -1,7 +1,8 @@
 //! Map service binary (pure Rust).
 //! Run: `cargo run --bin pinpoint-map` (BIND_ADDR default 0.0.0.0:8004).
 use pinpoint_desktop::server::{
-    map_rate_limit, map_router, security_headers, status_routes, AppState, ServiceKind,
+    guard, map_rate_limit, map_router, security_headers, status_routes, AppState, RequestLimits,
+    ServiceKind,
 };
 
 #[tokio::main]
@@ -12,15 +13,12 @@ async fn main() -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     let state = AppState::for_owner(ServiceKind::MapOnly);
     let rate_state = state.clone();
+    let app = map_router().merge(status_routes()).with_state(state).layer(
+        axum::middleware::from_fn_with_state(rate_state, map_rate_limit),
+    );
     axum::serve(
         listener,
-        map_router()
-            .merge(status_routes())
-            .with_state(state)
-            .layer(axum::middleware::from_fn_with_state(
-                rate_state,
-                map_rate_limit,
-            ))
+        guard(app, RequestLimits::default())
             .layer(axum::middleware::from_fn(security_headers))
             .into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )

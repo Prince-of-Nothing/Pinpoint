@@ -145,6 +145,9 @@ which = "8.0"
 # API server (pure Rust, replaces archived Go backend). Native-only: the
 # wasm web stubs must not compile axum/sqlx/tokio/mio.
 axum = "0.7"
+# Panic guard for the HTTP services (`server::guard`). Already in the lock file through
+# the axum stack; only the `catch-panic` layer is enabled here.
+tower-http = { version = "0.6", default-features = false, features = ["catch-panic"] }
 sqlx = { version = "0.8", default-features = false, features = [
   "runtime-tokio-rustls",
   "postgres",

@@ -24,6 +24,7 @@ mod admin_handlers;
 mod auth_handlers;
 mod diagnostic_handlers;
 mod email_handlers;
+mod guards;
 mod handlers;
 mod locations_handlers;
 mod mail;
@@ -37,6 +38,7 @@ mod usernames;
 mod users_handlers;
 mod web_handlers;
 
+pub use guards::{guard, RequestLimits};
 pub use handlers::health;
 pub use handlers::sync_status;
 pub use state::{AppState, ServiceKind, Store, StoredSession};
@@ -347,7 +349,7 @@ pub fn router(state: AppState) -> Router {
     let app_state = state.clone();
     let map_state = state.clone();
     let session_state = state.clone();
-    auth_router()
+    let app = auth_router()
         .merge(users_router())
         .merge(locations_router())
         .merge(messages_router())
@@ -390,9 +392,11 @@ pub fn router(state: AppState) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             session_state,
             session_auth,
-        ))
-        // Outermost, so 401/403 shorts from the layers above still get them.
-        .layer(axum::middleware::from_fn(security_headers))
+        ));
+    // Guards sit outside the handler layers, so a panic or an oversized body below them
+    // still gets a JSON answer. Security headers are outermost, so 401/403 shorts from
+    // the layers above still get them.
+    guard(app, RequestLimits::default()).layer(axum::middleware::from_fn(security_headers))
 }
 
 /// Auth service routes (`/api/v1/auth/*`). Independently scalable.

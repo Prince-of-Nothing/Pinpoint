@@ -12,18 +12,20 @@ requirement → implementation → test).
 | Offline packs | `cargo test --lib` (region catalog, install and loopback pack serving tests) | `src/region_catalog.rs`, `src/offline_install.rs`, `src/mobile/map_server.rs` | `rust` |
 | Integration | `cargo test --test <name>` | `tests/*.rs` — contract, router_probe, location_consent, today, auth_password, account_delete, assets, map_* | `rust` |
 | Contract | recorded HTTP/1.1 mock (`tests/common`) | `tests/contract.rs` | `rust` |
+| Request guards | `cargo test --test server_guards`: panic to JSON 500, deadline to 408, body limit to 413, shutdown waits for a stop signal | `src/server/guards.rs`, `src/server/shutdown.rs` | `rust` |
 | Web client | pure Node checks | `web/app/test/*.mjs` (sharing, admin, search, offline, map) | `web-tests` |
 | Live web | headless Chromium against the served client (`/` focus and gating, drawer open/inside/Escape/map-click/focus+Tab-trap+inert/1280-900-700 layout, place/route focus handoff, share and message handoffs with stubbed data, sheet Escape with a stubbed reverse geocode, search result keyboard access) | `web/app/test/live-*.cjs` | `web-live` |
 | Wasm | wasm32 compile check of the portable core | `src/webapp`, wasm stubs | `wasm` |
 | Desktop build | release build of the native client | `src/`, `Cargo.toml` | `client-macos`, `release-windows` |
 | Map data policy | OSM compliance check | tile/search routes and attribution | Map QA |
-| Dependency audit | `cargo audit` with the accepted-advisory list | `Cargo.lock`, `.github/workflows/ci.yml` | `rust` |
+| Dependency audit | `cargo audit` with the accepted-advisory list. `tests/audit_policy.rs` keeps `audit.toml` and the CI step accepting the same advisories, each with a reason | `Cargo.lock`, `audit.toml`, `.github/workflows/ci.yml` | `rust` |
 | SAST | CodeQL (Rust) + `cargo clippy -D warnings` | `.github/workflows/codeql.yml` | CodeQL |
 | Dependency updates | Dependabot (Cargo, GitHub Actions) | `.github/dependabot.yml` | Dependabot |
 | End-to-end smoke | `scripts/smoke.ps1` against a running server | `scripts/` | manual |
 | Android device smoke | `scripts/android-smoke.ps1` (install, launch, render/focus + crash/ANR check) | `scripts/` | manual (device/emulator) |
 | Goal prompt queue | `scripts/goal.ps1 check` (prompt location, sections, size, queue cap) | `scripts/goal.ps1`, `goal/` | manual |
 | DAST | OWASP ZAP baseline against the running server | `.github/workflows/dast.yml`, reports in the run artifacts | DAST (weekly) |
+| Secret scan | gitleaks over the commits each push or pull request adds | `.github/workflows/secret-scan.yml` | Secret scan |
 | Backup crypto | `scripts/backup-db.ps1 -SelfTest` (encrypt/decrypt roundtrip), `restore-db.ps1 -SelfTest` (header + hash) | `scripts/` | manual |
 | Release consistency | Cargo, Gradle, iOS plist, web cache marker, live `/health` + `/privacy`, and APK versionName/versionCode | `scripts/check-release.ps1` | `rust` (metadata + live server) + release workflow (APK) |
 

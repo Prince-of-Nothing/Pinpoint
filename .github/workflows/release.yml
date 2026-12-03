@@ -1,11 +1,13 @@
 # Release pipeline adapted from the ArtCraft/lightcraft-android pattern.
 #
 # Pushing a version tag (v1.2.1, v1.3.0-beta, ΓÇª) builds two APKs, re-signs them
-# with the release key, then publishes a GitHub release named after the tag with
-# RELEASE_NOTES.md as the body. A push to main that carries a new version in
-# Cargo.toml tags that commit vX.Y.Z and publishes the same release on its own; a
-# version that already has a tag is skipped. Set RELEASE_DRAFT below to 'true' to
-# create drafts for review instead.
+# with the release key and creates a DRAFT GitHub release named after the tag
+# with RELEASE_NOTES.md as the body. Publish the draft when it looks right.
+#
+# A merge to main publishes on its own when the version in Cargo.toml has no tag
+# yet. It tags that commit vX.Y.Z and publishes a public release with the same
+# assets. A version that already has a tag is skipped, so a merge without a
+# version bump builds nothing.
 #
 # A manual run (Actions ΓÇ║ Release ΓÇ║ Run workflow) is a dry run: it builds the
 # APKs at the version in Cargo.toml and keeps them as the run artifact. It
@@ -39,8 +41,57 @@ env:
   ANDROID_BUILD_TOOLS: 35.0.0
 
 jobs:
+  plan:
+    name: Decide what to release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      build: ${{ steps.plan.outputs.build }}
+      release: ${{ steps.plan.outputs.release }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: plan
+        name: Decide what to build and publish
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          build=false
+          release=false
+          publish=false
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            # A version tag builds and drafts a release for review.
+            build=true
+            release=true
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            # A manual run is a dry run: it builds, but releases nothing.
+            build=true
+          elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            # A merge to main publishes, but only for a version that has no tag yet.
+            if ! tags="$(git ls-remote --tags origin "refs/tags/v$version")"; then
+              echo "::error::could not read the tags on origin"
+              exit 1
+            fi
+            if [ -n "$tags" ]; then
+              echo "v$version already has a tag, so this merge publishes nothing"
+            else
+              echo "v$version is new, so this merge builds and publishes it"
+              build=true
+              release=true
+              publish=true
+            fi
+          fi
+          {
+            echo "version=$version"
+            echo "build=$build"
+            echo "release=$release"
+            echo "publish=$publish"
+          } >>"$GITHUB_OUTPUT"
+
   apk:
     name: APK
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -92,7 +143,7 @@ jobs:
       - name: Prepare signing keys
         id: keys
         env:
-          RELEASE_BUILD: ${{ github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+          RELEASE_BUILD: ${{ needs.plan.outputs.release }}
           KEYSTORE_BASE64: ${{ secrets.PINPOINT_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.PINPOINT_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.PINPOINT_KEY_ALIAS }}
@@ -179,7 +230,7 @@ jobs:
 
       - name: Verify APKs
         env:
-          RELEASE_BUILD: ${{ github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+          RELEASE_BUILD: ${{ needs.plan.outputs.release }}
         run: |
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
           echo >>"$GITHUB_STEP_SUMMARY"
@@ -227,6 +278,8 @@ jobs:
 
   windows:
     name: Windows desktop and server
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -333,6 +386,8 @@ jobs:
 
   linux:
     name: Linux desktop and server
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -442,6 +497,8 @@ jobs:
 
   macos:
     name: macOS desktop and server
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -562,6 +619,8 @@ jobs:
     # Unsigned arm64 IPA for iOS. It installs only after signing with an Apple
     # distribution identity and provisioning profile (packaging/SIGNING.md).
     name: iOS (unsigned IPA)
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -602,8 +661,8 @@ jobs:
 
   verify-apk:
     name: Verify downloaded Android APK
-    needs: apk
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    needs: [plan, apk]
+    if: needs.plan.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -627,7 +686,7 @@ jobs:
       - name: Verify the downloaded APK signature
         shell: bash
         env:
-          RELEASE_BUILD: ${{ github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+          RELEASE_BUILD: ${{ needs.plan.outputs.release }}
         run: |
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
           apk="$(ls dist/*.apk | head -n 1)"
@@ -640,8 +699,8 @@ jobs:
 
   verify-windows:
     name: Verify downloaded Windows apps
-    needs: windows
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    needs: [plan, windows]
+    if: needs.plan.outputs.build == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -782,8 +841,8 @@ jobs:
 
   verify-linux:
     name: Verify downloaded Linux packages
-    needs: linux
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    needs: [plan, linux]
+    if: needs.plan.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -901,8 +960,8 @@ jobs:
 
   verify-macos:
     name: Verify downloaded macOS packages
-    needs: macos
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    needs: [plan, macos]
+    if: needs.plan.outputs.build == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -1015,8 +1074,8 @@ jobs:
     # Runs even when a platform job or check failed (but not when the run was
     # cancelled). The "Decide which platforms publish" step decides what is
     # included, so one failing platform never blocks the others.
-    needs: [apk, verify-apk, windows, verify-windows, linux, verify-linux, macos, verify-macos, ios]
-    if: ${{ !cancelled() && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+    needs: [plan, apk, verify-apk, windows, verify-windows, linux, verify-linux, macos, verify-macos, ios]
+    if: ${{ !cancelled() && needs.plan.outputs.build == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1167,3 +1226,20 @@ jobs:
             --notes-file RELEASE_NOTES.md \
             -- dist/*
           echo "Draft **$GITHUB_REF_NAME** is ready: review the notes and publish it." >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the release for a new version on main
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          prerelease=()
+          case "$VERSION" in
+            *-*) prerelease=(--prerelease) ;;
+          esac
+          gh release create "v$VERSION" \
+            --target "$GITHUB_SHA" \
+            --title "v$VERSION" \
+            --notes-file RELEASE_NOTES.md \
+            "${prerelease[@]}" \
+            -- dist/*
+          echo "Published **v$VERSION** from ${GITHUB_SHA}." >>"$GITHUB_STEP_SUMMARY"

@@ -1,3 +1,13 @@
+# Map fixtures
+
+## balti-search.sqlite (search fixture)
+
+A small on-device place index for the offline search tests. Checked on 2026-12-03 by
+reading the file read-only: two `city` rows, `Bălți` and `Кишинёв`, with no addresses,
+contacts or personal data. The source of the names is not recorded in this repository.
+If the names come from OpenStreetMap, they are ODbL data and need the attribution
+line from [`/docs/OSM_POLICY.md`](../../../docs/OSM_POLICY.md) wherever they are shown.
+
 # Monaco PMTiles fixture
 
 `monaco.pmtiles` is a small OpenMapTiles-schema vector basemap used by the map

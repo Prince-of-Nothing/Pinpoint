@@ -10,9 +10,7 @@ use super::admin_handlers::{record_admin_action, require_admin};
 use super::auth_handlers::append_clear_cookies;
 use super::handlers::{not_found, require_current_user, user_json};
 use super::state::AppState;
-use super::usernames::{
-    effective, find_user_by_username, public_json, username_for, validate_chosen, SaveError,
-};
+use super::usernames::{effective, find_user_by_username, public_json, validate_chosen, SaveError};
 use super::{error_envelope, error_with_status, CurrentUser, IntoResponse};
 
 /// Friend-visible profile: the real name is revealed only after the
@@ -142,9 +140,10 @@ pub async fn create_user(
         }
     };
     let account_nonce = state.account_nonce_for(id).await;
+    let username = state.new_account_handle(id).await;
     let user = crate::models::User {
         id,
-        username: String::new(),
+        username,
         account_nonce,
         email: email.clone(),
         full_name: full_name.clone(),
@@ -174,7 +173,7 @@ pub async fn create_user(
         admin_id,
         "user.create",
         &format!("user:{id}"),
-        Some(&format!("@{} created", username_for(id))),
+        Some(&format!("@{} created", effective(&user))),
     )
     .await;
     (

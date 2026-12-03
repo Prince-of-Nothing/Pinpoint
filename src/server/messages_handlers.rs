@@ -344,6 +344,16 @@ mod tests {
     }
 
     async fn register(app: &axum::Router, email: &str, name: &str) -> (String, String, i64) {
+        let (cookie, csrf, id, _) = register_with_handle(app, email, name).await;
+        (cookie, csrf, id)
+    }
+
+    /// Like `register`, and also returns the handle the server gave the account.
+    async fn register_with_handle(
+        app: &axum::Router,
+        email: &str,
+        name: &str,
+    ) -> (String, String, i64, String) {
         let response = request_json(
             app,
             "POST",
@@ -364,6 +374,7 @@ mod tests {
             cookie,
             body["csrf_token"].as_str().unwrap().to_string(),
             body["user"]["id"].as_i64().unwrap(),
+            body["user"]["username"].as_str().unwrap().to_string(),
         )
     }
 
@@ -385,7 +396,8 @@ mod tests {
         let app = crate::server::router(AppState::new());
         let (alice_cookie, alice_csrf, alice_id) =
             register(&app, "alice-msg@example.com", "Alice").await;
-        let (bob_cookie, bob_csrf, bob_id) = register(&app, "bob-msg@example.com", "Bob").await;
+        let (bob_cookie, bob_csrf, bob_id, bob_handle) =
+            register_with_handle(&app, "bob-msg@example.com", "Bob").await;
         let (carol_cookie, carol_csrf, carol_id) =
             register(&app, "carol-msg@example.com", "Carol").await;
 
@@ -397,7 +409,7 @@ mod tests {
             &alice_cookie,
             &alice_csrf,
             Some(serde_json::json!({
-                "receiver_username": crate::server::usernames::username_for(bob_id)
+                "receiver_username": bob_handle
             })),
         )
         .await;
@@ -557,8 +569,8 @@ mod tests {
         let app = crate::server::router(AppState::new());
         let (alice_cookie, alice_csrf, _alice_id) =
             register(&app, "alice-handle@example.com", "Alice").await;
-        let (bob_cookie, bob_csrf, bob_id) = register(&app, "bob-handle@example.com", "Bob").await;
-        let bob_handle = crate::server::usernames::username_for(bob_id);
+        let (bob_cookie, bob_csrf, bob_id, bob_handle) =
+            register_with_handle(&app, "bob-handle@example.com", "Bob").await;
 
         // An email address is no longer a way to send a friend request.
         let response = request_json(
@@ -623,7 +635,8 @@ mod tests {
         let app = crate::server::router(AppState::new());
         let (alice_cookie, alice_csrf, alice_id) =
             register(&app, "alice-replay@example.com", "Alice").await;
-        let (bob_cookie, bob_csrf, bob_id) = register(&app, "bob-replay@example.com", "Bob").await;
+        let (bob_cookie, bob_csrf, bob_id, bob_handle) =
+            register_with_handle(&app, "bob-replay@example.com", "Bob").await;
         let response = request_json(
             &app,
             "POST",
@@ -631,7 +644,7 @@ mod tests {
             &alice_cookie,
             &alice_csrf,
             Some(serde_json::json!({
-                "receiver_username": crate::server::usernames::username_for(bob_id)
+                "receiver_username": bob_handle
             })),
         )
         .await;

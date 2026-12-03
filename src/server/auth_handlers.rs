@@ -366,9 +366,10 @@ pub async fn register(
         }
     };
     let account_nonce = state.account_nonce_for(id).await;
+    let username = state.new_account_handle(id).await;
     let user = crate::models::User {
         id,
-        username: String::new(),
+        username,
         account_nonce,
         email: email.clone(),
         full_name: full_name.clone(),
@@ -931,9 +932,10 @@ pub async fn anonymous(
         }
     };
     let account_nonce = state.account_nonce_for(id).await;
+    let username = state.new_account_handle(id).await;
     let user = crate::models::User {
         id,
-        username: String::new(),
+        username,
         account_nonce,
         // Unroutable by design: an anonymous account has no email inbox.
         email: format!("anon-{id}@device.pinpoint.invalid"),

@@ -70,6 +70,7 @@ The per-item flagged list for this release is in
 
 ### Fixed
 - [FIX] SOS: the copy no longer says an alert turns on every share. It goes to the friends you share with, paused shares stay paused, and Pinpoint is not an emergency service.
+- [SECURITY] Accounts: a new account gets a random handle, such as `calm-otter-4829173`, instead of one that counts up with its id. Existing handles do not change.
 - [SECURITY] Deployment: the gateway no longer sends an `X-Upstream` header, which named the replica that served each request.
 - [SECURITY] Server: every route has a 1 MiB body limit and a 30-second deadline, and a handler that panics returns a JSON 500 instead of dropping the connection. A request that is too large gets 413, and one that is too slow gets 408 with a JSON error. The combined server and each split service apply the same guards.
 - [FIX] People: the panel's order is set in the markup, so Tab follows what is on screen: Live now, Share my location, Friends, then the rest. The offline download sits at the end of the panel.

@@ -359,9 +359,15 @@ async fn anonymous_account_creation_and_recovery() {
         .as_str()
         .expect("account nonce");
     assert!(!nonce.is_empty(), "the nonce namespaces local message keys");
+    // A new account gets a random handle, not one that counts up with its id.
     assert!(
-        handle.ends_with(&format!("-{user_id}")),
-        "handle must carry the unique id suffix"
+        !handle.ends_with(&format!("-{user_id}")),
+        "a new handle must not be derived from the account id"
+    );
+    assert_eq!(
+        handle.rsplit('-').next().map(str::len),
+        Some(7),
+        "a new handle ends in seven random digits"
     );
 
     // Recover with the code: a fresh session + a rotated code.

@@ -191,9 +191,10 @@ async fn complete_sign_in(
         }
     };
     let account_nonce = state.account_nonce_for(id).await;
+    let username = state.new_account_handle(id).await;
     let user = User {
         id,
-        username: String::new(),
+        username,
         account_nonce,
         email,
         full_name,

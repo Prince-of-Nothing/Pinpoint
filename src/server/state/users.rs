@@ -379,6 +379,40 @@ impl AppState {
         }
     }
 
+    /// Gives a new account its random handle and stores it. The unique index on
+    /// the username column settles races between replicas, and a candidate that
+    /// is already taken in memory is skipped. Returns "" when no handle could be
+    /// stored; the account then keeps the name derived from its id, as before.
+    pub async fn new_account_handle(&self, id: i64) -> String {
+        let taken: std::collections::HashSet<String> = {
+            let store = self
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            store
+                .users
+                .iter()
+                .map(|u| crate::server::usernames::effective(u).to_ascii_lowercase())
+                .collect()
+        };
+        for _ in 0..8 {
+            let candidate = crate::server::usernames::new_handle();
+            if taken.contains(&candidate) {
+                continue;
+            }
+            match self.sql_set_username(id, &candidate).await {
+                Ok(()) => return candidate,
+                Err(crate::server::usernames::SaveError::Taken) => continue,
+                Err(crate::server::usernames::SaveError::Unavailable) => break,
+            }
+        }
+        tracing::warn!(
+            account = id,
+            "no random handle could be stored; the account keeps its generated name"
+        );
+        String::new()
+    }
+
     /// Direct user update; no-op when DB unreachable/in-memory mode.
     pub async fn sql_update_user(
         &self,

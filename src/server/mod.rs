@@ -32,6 +32,7 @@ mod messages_handlers;
 mod migrations;
 mod oauth_handlers;
 mod offline_handlers;
+mod shutdown;
 mod state;
 mod status;
 mod usernames;
@@ -41,6 +42,7 @@ mod web_handlers;
 pub use guards::{guard, RequestLimits};
 pub use handlers::health;
 pub use handlers::sync_status;
+pub use shutdown::shutdown_signal;
 pub use state::{AppState, ServiceKind, Store, StoredSession};
 pub use status::routes as status_routes;
 

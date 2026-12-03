@@ -119,6 +119,21 @@ async fn a_body_within_the_limit_is_read() {
     assert_eq!(body, b"small");
 }
 
+#[tokio::test]
+async fn the_shutdown_signal_waits_for_a_real_stop_request() {
+    // Without a Ctrl-C or SIGTERM the future must stay pending; a future that resolved
+    // at once would stop every service the moment it started serving.
+    let waited = tokio::time::timeout(
+        Duration::from_millis(50),
+        pinpoint_desktop::server::shutdown_signal(),
+    )
+    .await;
+    assert!(
+        waited.is_err(),
+        "shutdown_signal resolved without a stop request"
+    );
+}
+
 #[test]
 fn the_default_limits_are_one_mebibyte_and_thirty_seconds() {
     let defaults = RequestLimits::default();

@@ -22,6 +22,7 @@ async fn main() -> anyhow::Result<()> {
             .layer(axum::middleware::from_fn(security_headers))
             .into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
+    .with_graceful_shutdown(pinpoint_desktop::server::shutdown_signal())
     .await?;
     Ok(())
 }

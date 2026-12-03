@@ -32,6 +32,7 @@ The per-item flagged list for this release is in
 - [FEATURE] Places: a saved place can be started from Today with Leave now. It routes from your location and starts guidance once the route is ready; without a located start, the route opens and nothing starts. Saved places sit under their category headings when all categories show.
 
 ### Changed
+- [INFRA] Server: Ctrl-C and SIGTERM stop the API services gracefully. Requests already in flight finish before the process exits, so a restart does not cut off a sign-in or a save.
 - [FEATURE] Safety: the map has a persistent SOS control. It opens the Emergency alert card in People with its two-step confirm; nothing is sent from the map itself.
 - [FEATURE] Safety: the recovery code is a blocking, centred dialog. Copy comes first, and "I saved it" stays off until the tick box confirms the code is stored.
 - [FEATURE] Web: the empty map shows a welcome card. It says nothing is shared until you turn it on, and points to People and the map choice.

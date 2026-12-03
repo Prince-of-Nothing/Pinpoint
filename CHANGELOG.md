@@ -15,6 +15,7 @@ The per-item flagged list for this release is in
 ### Added
 - [FEATURE] Tracks: the Trips screen names your next distance milestone (10 km, 50 km, 100 km and so on) and how far there is to go.
 - [FEATURE] Route: when the offline route is recalculated after leaving the route, stops you have already passed are dropped, so it no longer doubles back to them.
+- [INFRA] Web tests: the CI web-tests job runs the four static map and offline checks it was missing, and fails when a `web/app/test/*.mjs` file is neither run there nor declared browser-only.
 - [INFRA] Repository: a secret scan (gitleaks) checks each pushed or pull-request commit for credentials and private keys, and fails the check when it finds one.
 - [INFRA] Dependency audit: a test keeps `audit.toml` and the CI audit step accepting the same advisories, and fails when an accepted advisory has no reason on its line.
 - [DOCS] Platforms: `docs/client-platforms.md` is the capability matrix for desktop, web, Android and iOS, checked against the code. ADR 0029 records how the remaining persistence moves behind AppState, one module at a time.

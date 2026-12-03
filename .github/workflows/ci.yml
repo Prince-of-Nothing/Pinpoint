@@ -131,6 +131,29 @@ jobs:
         run: node web/app/test/search-shortcut.mjs
       - name: OAuth UI checks
         run: node web/app/test/oauth-ui.mjs
+      - name: Map adapter checks (static)
+        run: node web/app/test/map-adapter.mjs
+      - name: Offline search mapping checks
+        run: node web/app/test/offline-search.mjs
+      - name: Offline pack checks (static)
+        run: node web/app/test/offline-smoke.mjs
+      - name: Online map checks (static)
+        run: node web/app/test/online-map.mjs
+      - name: Every web test file is run here or declared browser-only
+        run: |
+          # These two need Puppeteer, which this job does not install; they are not
+          # run by any job yet (see docs/TESTING.md).
+          browser_only="route-ui.mjs search-ui.mjs"
+          status=0
+          for file in web/app/test/*.mjs; do
+            name="$(basename "$file")"
+            case " $browser_only " in *" $name "*) continue ;; esac
+            if ! grep -q "web/app/test/$name" .github/workflows/ci.yml; then
+              echo "::error file=$file::$name is not run by the web-tests job"
+              status=1
+            fi
+          done
+          exit $status
 
   web-live:
     # Headless Chromium against the served web client: the "/" shortcut must

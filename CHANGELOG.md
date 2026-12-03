@@ -19,6 +19,7 @@ The per-item flagged list for this release is in
 - [DOCS] Reference: the two Go and FastAPI-era API designs that were never built (`api-contract-reference.md`, `api-security-implementation.md`) moved to `docs/archive/`, with a note at the top of each. The implemented API is in `docs/reference/api-contract.md`.
 - [SECURITY] Deployment: the compose stack ends an idle session after 30 minutes instead of 120. Set `PINPOINT_SESSION_IDLE_MINUTES` in `.env` to change it. The server run on its own still defaults to 120.
 - [FIX] Server: when `DATABASE_URL` is set and Postgres does not answer, the server retries five times over about 25 seconds and then stops with a clear message. It used to start in memory, so writes were lost at the next restart while users saw them succeed. Unset `DATABASE_URL` to run without persistence.
+- [FEATURE] Sharing on Android: the background location service records the battery level in `battery.json` when it starts and at each fix, so the battery saver's 20% rule applies while sharing runs. It compiles against the Android 35 platform; it has not yet run on a device.
 - [SECURITY] Messages: a test flips every byte of a sealed message's ciphertext in turn and requires each change to fail authentication.
 - [INFRA] Rate limits: tests pin the window edges: a burst is refused until the oldest request leaves the window, the wait reported is exactly that time, and a lowered limit never underflows.
 - [INFRA] Docs: a test fails when a document names a `--bin` that `Cargo.toml` does not declare.

@@ -31,7 +31,7 @@ either is found at release time, not on the pull request that caused it.
 | Sign in, sessions, MFA | Yes | Yes | Yes | Yes |
 | Share my location (one fix) | Yes (`request_single_fix`) | Yes (browser geolocation) | Yes | Not verified |
 | Background location sharing | Not applicable | Not applicable | Yes: foreground service started by `android_start_background_location` | **Stub**: `background location is Android-only`. The iOS purpose string exists in `ios/Info.plist`, but no background mode is declared and nothing starts background updates |
-| Battery saver for background sharing | Not applicable | Not applicable | Partial: reads `battery.json` only after the Android bridge writes it. The bridge is not built, so the 20% rule never fires | No: no battery reading, so the 20% rule never fires |
+| Battery saver for background sharing | Not applicable | Not applicable | Partial: the background service writes `battery.json` when it starts and at each fix. It compiles against the Android 35 platform jar; it has not run on a device | No: no battery reading, so the 20% rule never fires |
 | Place arrival and leave alerts | Partial: checked while the app is open | Not verified | Partial: checked while the app is open | Not verified |
 | Saved bookmarks | Partial: on-device JSON in the app data folder | Not verified | Partial: same module as desktop | Partial: `app_data_dir()` is `None` on iOS, so bookmarks are kept in memory and lost at quit |
 | Secret storage | Partial: the `keyring` crate uses the OS keychain on native backends, and an encrypted file is the fallback when none is available (`src/security/keychain.rs`). Each OS backend needs a device check | Not applicable | Partial: same module | Not verified |
@@ -53,8 +53,8 @@ either is found at release time, not on the pull request that caused it.
    the background option on iOS. Needs a Mac to verify.
 2. **iOS data folder.** `platform::app_data_dir()` returns `None`, so bookmarks are not
    kept across launches. Needs an app-sandbox directory and a test on a Mac.
-3. **Android battery level.** The bridge that writes `battery.json` is not built, so the
-   battery saver's 20% rule does nothing on Android.
+3. **Android battery level.** The background service writes `battery.json`, so the 20%
+   rule applies while sharing runs. Check it on a device.
 4. **Android and iOS builds on pull requests.** Neither compiles on a normal pull
    request. Add a check so a broken build is found when it is introduced.
 5. **Secret storage docs.** The root `SECURITY.md` still says OS keychain integration is

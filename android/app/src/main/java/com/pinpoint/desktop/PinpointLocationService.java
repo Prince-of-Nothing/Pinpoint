@@ -6,14 +6,20 @@ import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.Looper;
 import android.util.Log;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 /**
  * User-started foreground service that publishes the current location on a
@@ -65,6 +71,7 @@ public class PinpointLocationService extends Service implements LocationListener
             intervalSeconds = Math.max(15, intent.getIntExtra("interval_secs", 60));
         }
         startForeground(NOTIFICATION_ID, buildNotification());
+        writeBatteryLevel();
         startUpdates();
         running = true;
         return START_STICKY;
@@ -95,6 +102,7 @@ public class PinpointLocationService extends Service implements LocationListener
         if (location == null) {
             return;
         }
+        writeBatteryLevel();
         try {
             nativePublishLocation(
                 location.getLatitude(),
@@ -139,6 +147,37 @@ public class PinpointLocationService extends Service implements LocationListener
             } catch (Throwable error) {
                 Log.w("PinpointService", "provider " + provider + " unavailable", error);
             }
+        }
+    }
+
+    /**
+     * Writes the battery level to {@code battery.json} in the app's files directory, the
+     * file {@code platform::battery_percent} reads for the battery saver. The write goes to
+     * a temporary file first, so a reader never sees a half-written value. Failures are
+     * logged and never stop location sharing.
+     */
+    private void writeBatteryLevel() {
+        Intent status = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (status == null) {
+            return;
+        }
+        int level = status.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        int scale = status.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+        if (level < 0 || scale <= 0) {
+            return;
+        }
+        int percent = Math.min(100, Math.max(0, Math.round(level * 100f / scale)));
+        File directory = getFilesDir();
+        File temporary = new File(directory, "battery.json.tmp");
+        File target = new File(directory, "battery.json");
+        try (FileOutputStream out = new FileOutputStream(temporary)) {
+            out.write(("{\"percent\":" + percent + "}").getBytes(StandardCharsets.UTF_8));
+        } catch (IOException error) {
+            Log.w("PinpointService", "battery level not written", error);
+            return;
+        }
+        if (!temporary.renameTo(target)) {
+            Log.w("PinpointService", "battery level not replaced");
         }
     }
 

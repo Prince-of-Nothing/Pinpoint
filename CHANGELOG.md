@@ -19,6 +19,7 @@ The per-item flagged list for this release is in
 - [DOCS] Reference: the two Go and FastAPI-era API designs that were never built (`api-contract-reference.md`, `api-security-implementation.md`) moved to `docs/archive/`, with a note at the top of each. The implemented API is in `docs/reference/api-contract.md`.
 - [SECURITY] Deployment: the compose stack ends an idle session after 30 minutes instead of 120. Set `PINPOINT_SESSION_IDLE_MINUTES` in `.env` to change it. The server run on its own still defaults to 120.
 - [FIX] Server: when `DATABASE_URL` is set and Postgres does not answer, the server retries five times over about 25 seconds and then stops with a clear message. It used to start in memory, so writes were lost at the next restart while users saw them succeed. Unset `DATABASE_URL` to run without persistence.
+- [INFRA] Rate limits: tests pin the window edges: a burst is refused until the oldest request leaves the window, the wait reported is exactly that time, and a lowered limit never underflows.
 - [INFRA] Docs: a test fails when a document names a `--bin` that `Cargo.toml` does not declare.
 - [INFRA] CI: the iOS target is compiled on every pull request on a macOS runner. Until now only the release workflow built it, so an iOS break appeared at release time.
 - [INFRA] API reference: a test fails when a route the server registers is missing from `docs/reference/openapi.json`, or the reference lists a route that no longer exists.

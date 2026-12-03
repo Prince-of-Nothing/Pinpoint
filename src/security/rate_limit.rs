@@ -269,3 +269,69 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod window_tests {
+    use super::RequestWindow;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_burst_is_limited_and_the_window_frees_one_slot_at_a_time() {
+        let t0 = Instant::now();
+        let mut window = RequestWindow::new(60);
+        for offset in [0, 1, 2] {
+            let at = t0 + Duration::from_secs(offset);
+            assert!(window.can_add(at, 3));
+            window.add(at);
+        }
+        assert!(
+            !window.can_add(t0 + Duration::from_secs(3), 3),
+            "a fourth request inside the window is refused"
+        );
+        // The first request leaves the window at t0 + 60 s. Only its slot frees up.
+        let freed = t0 + Duration::from_secs(60);
+        assert!(window.can_add(freed, 3));
+        window.add(freed);
+        assert!(
+            !window.can_add(freed, 3),
+            "the other two requests still count"
+        );
+    }
+
+    #[test]
+    fn retry_after_is_the_time_until_the_oldest_request_leaves_the_window() {
+        let t0 = Instant::now();
+        let mut window = RequestWindow::new(60);
+        window.add(t0);
+        window.add(t0 + Duration::from_secs(20));
+        assert_eq!(
+            window.retry_after(t0 + Duration::from_secs(10)),
+            Some(Duration::from_secs(50))
+        );
+        // At t0 + 61 s the second request still counts, so the wait is its 19 s.
+        assert_eq!(
+            window.retry_after(t0 + Duration::from_secs(61)),
+            Some(Duration::from_secs(19))
+        );
+        assert_eq!(window.retry_after(t0 + Duration::from_secs(90)), None);
+    }
+
+    #[test]
+    fn an_empty_window_allows_and_reports_no_wait() {
+        let now = Instant::now();
+        let mut window = RequestWindow::new(60);
+        assert!(window.can_add(now, 1));
+        assert_eq!(window.retry_after(now), None);
+        assert_eq!(window.remaining(now, 5), 5);
+    }
+
+    #[test]
+    fn remaining_does_not_underflow_when_the_limit_is_lowered() {
+        let now = Instant::now();
+        let mut window = RequestWindow::new(60);
+        for _ in 0..4 {
+            window.add(now);
+        }
+        assert_eq!(window.remaining(now, 2), 0);
+    }
+}

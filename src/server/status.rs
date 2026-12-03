@@ -74,7 +74,7 @@ pub fn payload(state: &AppState) -> Value {
     json!({
         "version": env!("CARGO_PKG_VERSION"),
         "service": state.owner.label(),
-        "database": if state.pg.is_some() { "postgres" } else { "in-memory" },
+        "database": state.storage_mode(),
         "components": {
             "auth": "/api/v1/auth",
             "users": "/api/v1/users",

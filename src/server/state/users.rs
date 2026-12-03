@@ -417,9 +417,26 @@ impl AppState {
         }
     }
 
+    /// Whether an account may keep using a session: its cached row when this
+    /// replica has one, otherwise Postgres (an account created moments ago by
+    /// another service is not in this replica's periodic snapshot yet). An
+    /// unknown or unreadable account fails closed.
+    pub async fn account_is_active(&self, id: i64) -> bool {
+        let cached = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .find_user_by_id(id)
+            .map(|u| u.is_active);
+        match cached {
+            Some(active) => active,
+            None => self.sql_user_is_active(id).await.unwrap_or(false),
+        }
+    }
+
     /// Whether the account is active, read from Postgres. `None` without a
     /// database, when there is no such row, or when the read fails.
-    pub async fn sql_user_is_active(&self, id: i64) -> Option<bool> {
+    async fn sql_user_is_active(&self, id: i64) -> Option<bool> {
         let pool = self.pg.as_ref()?;
         sqlx::query_scalar::<_, bool>("SELECT is_active FROM pinpoint_users WHERE id=$1")
             .bind(id)
@@ -596,5 +613,144 @@ impl AppState {
             Ok(None) => {}
             Err(error) => eprintln!("delete user {id}: verification failed: {error}"),
         }
+    }
+
+    /// Erase an account everywhere: the in-memory rows ([`Store::erase_users`]),
+    /// every session, and the Postgres rows ([`AppState::sql_delete_user`]).
+    /// Admin removal and self-service deletion both end here, so an erased
+    /// account leaves the same things behind however it was deleted.
+    ///
+    /// Returns the account's public handle for the admin audit trail (never its
+    /// email or legal name), or `None` when no such account exists.
+    pub async fn erase_account(&self, id: i64) -> Option<String> {
+        let handle = {
+            let mut store = self
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let handle = crate::server::usernames::effective(store.find_user_by_id(id)?);
+            store.erase_users(&std::collections::HashSet::from([id]));
+            handle
+        };
+        self.delete_user_sessions(id).await;
+        self.sql_delete_user(id).await;
+        Some(handle)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user(id: i64, username: &str) -> User {
+        User {
+            id,
+            username: username.into(),
+            account_nonce: String::new(),
+            email: format!("user{id}@example.invalid"),
+            full_name: format!("User {id}"),
+            role: "resident".into(),
+            is_active: true,
+            must_change_password: false,
+            password_hash: None,
+            totp_secret: None,
+            mfa_enabled: false,
+            mfa_last_step: 0,
+            failed_login_attempts: 0,
+            locked_until: None,
+            auth_method: "email".into(),
+            public_key: None,
+            recovery_code_hash: None,
+            identity_subject: None,
+        }
+    }
+
+    #[test]
+    fn erasing_an_account_revokes_its_sessions_and_tombstones_the_id() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let state = AppState::new();
+            state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .users = vec![user(1, ""), user(2, "river-fox")];
+            let (gone, _) = state.create_session(2, "email", false).await;
+            let (kept, _) = state.create_session(1, "email", false).await;
+
+            let handle = state.erase_account(2).await;
+
+            assert_eq!(
+                handle.as_deref(),
+                Some("river-fox"),
+                "the audit trail gets the handle, never the email or name"
+            );
+            assert!(state.get_session(&gone).await.is_none());
+            assert!(
+                state.get_session(&kept).await.is_some(),
+                "other accounts keep their sessions"
+            );
+            assert!(state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .find_user_by_id(2)
+                .is_none());
+            assert!(
+                state
+                    .deleted_users
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .contains(&2),
+                "a stale snapshot must not write the account back"
+            );
+        });
+    }
+
+    #[test]
+    fn erasing_an_account_that_does_not_exist_changes_nothing() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let state = AppState::new();
+            state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .users = vec![user(1, "")];
+            let (sid, _) = state.create_session(1, "email", false).await;
+
+            assert_eq!(state.erase_account(99).await, None);
+
+            assert!(state.get_session(&sid).await.is_some());
+            assert!(state
+                .deleted_users
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_empty());
+        });
+    }
+
+    #[test]
+    fn an_unknown_account_is_not_active() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let state = AppState::new();
+            {
+                let mut store = state
+                    .store
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                store.users = vec![user(1, "")];
+                let mut off = user(2, "");
+                off.is_active = false;
+                store.users.push(off);
+            }
+            assert!(state.account_is_active(1).await);
+            assert!(!state.account_is_active(2).await, "deactivated");
+            assert!(
+                !state.account_is_active(3).await,
+                "an account no replica knows fails closed"
+            );
+        });
     }
 }

@@ -126,18 +126,7 @@ pub async fn session_auth(
     // address is never stored.
     if let Some(limit) = state::auth_limit(req.uri().path()) {
         let ip = rate_limit_client(&req, state.trust_proxy);
-        // With Postgres the counter is shared, so two auth replicas cannot
-        // each grant the full allowance. Without it, keep the local window.
-        let wait = match &state.pg {
-            Some(pool) => {
-                state
-                    .auth_rate
-                    .allow_shared(pool, req.uri().path(), &ip, limit)
-                    .await
-            }
-            None => state.auth_rate.allow(req.uri().path(), &ip, limit),
-        };
-        if let Some(wait) = wait {
+        if let Some(wait) = state.throttle_auth(req.uri().path(), &ip, limit).await {
             return rate_limited(wait, "Too many attempts. Try again later.");
         }
     }
@@ -148,23 +137,7 @@ pub async fn session_auth(
             // A deactivated or deleted account must not keep using an old
             // session. Admin deactivation also revokes sessions; this check
             // covers stale caches and other replicas.
-            // A account created moments ago by another service is not in this
-            // replica's periodic snapshot yet, so ask Postgres when the cache misses.
-            let cached = {
-                let store = state
-                    .store
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                store.find_user_by_id(session.user_id).map(|u| u.is_active)
-            };
-            let active = match cached {
-                Some(active) => active,
-                None => state
-                    .sql_user_is_active(session.user_id)
-                    .await
-                    .unwrap_or(false),
-            };
-            if !active {
+            if !state.account_is_active(session.user_id).await {
                 return next.run(req).await;
             }
             // A sign-in, registration, recovery or provider callback starts a new

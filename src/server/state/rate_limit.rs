@@ -282,6 +282,23 @@ impl AuthRateLimiter {
     }
 }
 
+impl super::AppState {
+    /// Record one attempt against an auth bucket and return the seconds to wait
+    /// when it is over `limit`. With Postgres the counter is shared, so two auth
+    /// replicas cannot each grant the full allowance; without it the local
+    /// window applies.
+    pub async fn throttle_auth(&self, bucket: &str, client: &str, limit: AuthLimit) -> Option<u64> {
+        match &self.pg {
+            Some(pool) => {
+                self.auth_rate
+                    .allow_shared(pool, bucket, client, limit)
+                    .await
+            }
+            None => self.auth_rate.allow(bucket, client, limit),
+        }
+    }
+}
+
 fn random_key() -> [u8; 32] {
     let mut key = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut key);

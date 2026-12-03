@@ -205,7 +205,28 @@ impl AppState {
             .await;
     }
 
-    pub async fn sql_delete_share(&self, id: i64) {
+    /// Revoke one of the caller's own shares for good. `false` when there is no
+    /// such share, or it belongs to someone else.
+    pub async fn revoke_share(&self, id: i64, owner_id: i64) -> bool {
+        {
+            let mut store = self
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(pos) = store
+                .shares
+                .iter()
+                .position(|s| s.id == id && s.owner_id == owner_id)
+            else {
+                return false;
+            };
+            store.shares.remove(pos);
+        }
+        self.sql_delete_share(id).await;
+        true
+    }
+
+    async fn sql_delete_share(&self, id: i64) {
         let Some(pool) = &self.pg else { return };
         let _ = sqlx::query("DELETE FROM pinpoint_shares WHERE id=$1")
             .bind(id)
@@ -213,7 +234,28 @@ impl AppState {
             .await;
     }
 
-    pub async fn sql_delete_check_in(&self, id: i64) {
+    /// Delete one of the caller's own check-ins. `false` when there is no such
+    /// check-in, or it belongs to someone else.
+    pub async fn delete_check_in(&self, id: i64, user_id: i64) -> bool {
+        {
+            let mut store = self
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(pos) = store
+                .check_ins
+                .iter()
+                .position(|c| c.id == id && c.user_id == user_id)
+            else {
+                return false;
+            };
+            store.check_ins.remove(pos);
+        }
+        self.sql_delete_check_in(id).await;
+        true
+    }
+
+    async fn sql_delete_check_in(&self, id: i64) {
         let Some(pool) = &self.pg else { return };
         let _ = sqlx::query("DELETE FROM pinpoint_checkins WHERE id=$1")
             .bind(id)
@@ -344,20 +386,74 @@ impl AppState {
         Some((row.0 as usize, row.1 as usize))
     }
 
-    pub async fn sql_insert_note(&self, note: &PlaceNote) -> Option<i64> {
+    /// The account's own trail since `cutoff` (an RFC 3339 instant), oldest
+    /// first. Reads Postgres when it is configured, the in-memory window
+    /// otherwise, so a handler does not need to know where the trail lives.
+    pub async fn location_trail_since(&self, user_id: i64, cutoff: &str) -> Vec<LocationPoint> {
+        if let Some(pool) = &self.pg {
+            let rows: Vec<HistoryRow> = sqlx::query_as(
+                "SELECT id, user_id, latitude, longitude, accuracy, recorded_at FROM pinpoint_location_history WHERE user_id=$1 AND recorded_at >= $2 ORDER BY recorded_at",
+            )
+            .bind(user_id)
+            .bind(cutoff)
+            .fetch_all(pool)
+            .await
+            .unwrap_or_default();
+            return rows
+                .into_iter()
+                .map(
+                    |(id, user_id, latitude, longitude, accuracy, recorded_at)| LocationPoint {
+                        id,
+                        user_id,
+                        latitude,
+                        longitude,
+                        accuracy,
+                        recorded_at,
+                    },
+                )
+                .collect();
+        }
+        let store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        store
+            .location_history
+            .iter()
+            .filter(|p| p.user_id == user_id)
+            .filter(|p| {
+                chrono::DateTime::parse_from_rfc3339(&p.recorded_at)
+                    .map(|at| at.with_timezone(&chrono::Utc).to_rfc3339().as_str() >= cutoff)
+                    .unwrap_or(false)
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Keep an already-encrypted private note and return its durable id. With
+    /// Postgres the database assigns the id; without it the in-memory store
+    /// keeps the note under the id it was given. `None` when the database
+    /// refused the write.
+    pub async fn save_note(&self, stored: PlaceNote) -> Option<i64> {
         let Some(pool) = &self.pg else {
-            return Some(note.id);
+            let id = stored.id;
+            self.store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .place_notes
+                .push(stored);
+            return Some(id);
         };
         let row: Option<(i64,)> = sqlx::query_as(
             "INSERT INTO pinpoint_place_notes (user_id, latitude, longitude, label, message, photo, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id",
         )
-        .bind(note.user_id)
-        .bind(note.latitude)
-        .bind(note.longitude)
-        .bind(&note.label)
-        .bind(&note.message)
-        .bind(&note.photo)
-        .bind(&note.created_at)
+        .bind(stored.user_id)
+        .bind(stored.latitude)
+        .bind(stored.longitude)
+        .bind(&stored.label)
+        .bind(&stored.message)
+        .bind(&stored.photo)
+        .bind(&stored.created_at)
         .fetch_optional(pool)
         .await
         .ok()
@@ -365,15 +461,80 @@ impl AppState {
         row.map(|(id,)| id)
     }
 
-    pub async fn sql_delete_place_note(&self, id: i64, user_id: i64) {
-        let Some(pool) = &self.pg else { return };
-        let _ = sqlx::query("DELETE FROM pinpoint_place_notes WHERE id=$1 AND user_id=$2")
-            .bind(id)
+    /// The account's own private notes, decrypted for their owner, oldest
+    /// first.
+    pub async fn notes_of(&self, user_id: i64) -> Vec<PlaceNote> {
+        if let Some(pool) = &self.pg {
+            let rows: Vec<NoteRow> = sqlx::query_as(
+                "SELECT id, user_id, latitude, longitude, label, message, photo, created_at FROM pinpoint_place_notes WHERE user_id=$1 ORDER BY created_at",
+            )
             .bind(user_id)
-            .execute(pool)
-            .await;
+            .fetch_all(pool)
+            .await
+            .unwrap_or_default();
+            return rows
+                .into_iter()
+                .map(
+                    |(id, user_id, latitude, longitude, label, message, photo, created_at)| {
+                        self.decrypt_note(&PlaceNote {
+                            id,
+                            user_id,
+                            latitude,
+                            longitude,
+                            label,
+                            message,
+                            photo,
+                            created_at,
+                        })
+                    },
+                )
+                .collect();
+        }
+        let store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        store
+            .place_notes
+            .iter()
+            .filter(|n| n.user_id == user_id)
+            .map(|note| self.decrypt_note(note))
+            .collect()
+    }
+
+    /// Delete one of the account's own private notes. `false` when there is no
+    /// such note, or it belongs to someone else.
+    pub async fn delete_note(&self, id: i64, user_id: i64) -> bool {
+        if let Some(pool) = &self.pg {
+            return matches!(
+                sqlx::query("DELETE FROM pinpoint_place_notes WHERE id=$1 AND user_id=$2")
+                    .bind(id)
+                    .bind(user_id)
+                    .execute(pool)
+                    .await,
+                Ok(result) if result.rows_affected() > 0
+            );
+        }
+        let mut store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match store
+            .place_notes
+            .iter()
+            .position(|n| n.id == id && n.user_id == user_id)
+        {
+            Some(pos) => {
+                store.place_notes.remove(pos);
+                true
+            }
+            None => false,
+        }
     }
 }
+
+type HistoryRow = (i64, i64, f64, f64, Option<f64>, String);
+type NoteRow = (i64, i64, f64, f64, String, String, Option<String>, String);
 
 #[cfg(test)]
 mod tests {
@@ -404,6 +565,144 @@ mod tests {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             assert_eq!(store.location_history.len(), 1);
             assert_eq!(store.location_history[0].id, 2);
+        });
+    }
+
+    fn note(id: i64, user_id: i64) -> PlaceNote {
+        PlaceNote {
+            id,
+            user_id,
+            latitude: 47.0,
+            longitude: 28.8,
+            label: "Home".into(),
+            message: "private".into(),
+            photo: None,
+            created_at: "2026-01-01T00:00:00Z".into(),
+        }
+    }
+
+    #[test]
+    fn notes_are_saved_listed_and_deleted_only_by_their_owner() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let state = AppState::new();
+            assert_eq!(state.save_note(note(1, 10)).await, Some(1));
+            assert_eq!(state.save_note(note(2, 20)).await, Some(2));
+
+            let mine = state.notes_of(10).await;
+            assert_eq!(mine.len(), 1);
+            assert_eq!(mine[0].message, "private");
+
+            assert!(!state.delete_note(1, 20).await, "someone else's note");
+            assert!(!state.delete_note(99, 10).await, "no such note");
+            assert_eq!(state.notes_of(10).await.len(), 1, "still there");
+
+            assert!(state.delete_note(1, 10).await);
+            assert!(state.notes_of(10).await.is_empty());
+            assert_eq!(
+                state.notes_of(20).await.len(),
+                1,
+                "the other account's note"
+            );
+        });
+    }
+
+    #[test]
+    fn a_share_can_only_be_revoked_by_its_owner() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let state = AppState::new();
+            let share = |id: i64, owner_id: i64| LocationShare {
+                id,
+                friendship_id: 1,
+                owner_id,
+                direction: "to_friend".into(),
+                precision_level: "exact".into(),
+                is_active: true,
+                last_location_update_at: None,
+                expires_at: None,
+                label: None,
+            };
+            state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .shares = vec![share(1, 10), share(2, 20)];
+
+            assert!(!state.revoke_share(1, 20).await, "not their share");
+            assert!(!state.revoke_share(99, 10).await, "no such share");
+            assert_eq!(
+                state.store.lock().unwrap().shares.len(),
+                2,
+                "a refused revoke removes nothing"
+            );
+
+            assert!(state.revoke_share(1, 10).await);
+            let store = state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            assert_eq!(store.shares.len(), 1);
+            assert_eq!(store.shares[0].id, 2);
+        });
+    }
+
+    #[test]
+    fn a_check_in_can_only_be_deleted_by_its_owner() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let state = AppState::new();
+            let check_in = |id: i64, user_id: i64| CheckIn {
+                id,
+                user_id,
+                user_name: format!("User {user_id}"),
+                latitude: 47.0,
+                longitude: 28.8,
+                note: String::new(),
+                kind: "manual".into(),
+                created_at: "2026-01-01T00:00:00Z".into(),
+            };
+            state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .check_ins = vec![check_in(1, 10), check_in(2, 20)];
+
+            assert!(!state.delete_check_in(1, 20).await, "not their check-in");
+            assert!(!state.delete_check_in(99, 10).await, "no such check-in");
+            assert!(state.delete_check_in(1, 10).await);
+            let store = state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            assert_eq!(store.check_ins.len(), 1);
+            assert_eq!(store.check_ins[0].id, 2);
+        });
+    }
+
+    #[test]
+    fn the_trail_holds_only_the_owners_points_since_the_cutoff() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let state = AppState::new();
+            state.record_location(10, 47.0, 28.8, None).await;
+            state.record_location(20, 46.0, 29.0, Some(5.0)).await;
+            state.record_location(10, 47.1, 28.9, None).await;
+
+            let an_hour_ago = (chrono::Utc::now() - chrono::Duration::hours(1)).to_rfc3339();
+            let trail = state.location_trail_since(10, &an_hour_ago).await;
+            assert_eq!(trail.len(), 2);
+            assert!(trail.iter().all(|p| p.user_id == 10));
+            assert!(trail[0].recorded_at <= trail[1].recorded_at, "oldest first");
+
+            let an_hour_ahead = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
+            assert!(
+                state
+                    .location_trail_since(10, &an_hour_ahead)
+                    .await
+                    .is_empty(),
+                "points before the cutoff are left out"
+            );
         });
     }
 }

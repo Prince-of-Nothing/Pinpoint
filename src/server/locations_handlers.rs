@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use super::handlers::{require_current_user, share_json};
 use super::state::{AppState, Store};
 use super::{error_envelope, CurrentUser, IntoResponse};
-use crate::models::{LocationPoint, LocationShare, PlaceNote};
+use crate::models::{LocationShare, PlaceNote};
 
 /// Longest share the native and web UIs offer: seven days.
 const MAX_SHARE_HOURS: i64 = 168;
@@ -339,21 +339,9 @@ pub async fn delete_share(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    {
-        let mut store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let pos = match store.shares.iter().position(|s| s.id == id) {
-            Some(p) => p,
-            None => return error_envelope("SHARE_NOT_FOUND", "Share not found."),
-        };
-        if store.shares[pos].owner_id != cu.user_id {
-            return error_envelope("SHARE_NOT_FOUND", "Share not found.");
-        }
-        store.shares.remove(pos);
+    if !state.revoke_share(id, cu.user_id).await {
+        return error_envelope("SHARE_NOT_FOUND", "Share not found.");
     }
-    state.sql_delete_share(id).await;
     (StatusCode::OK, Json(json!({"message": "Share deleted."}))).into_response()
 }
 
@@ -436,51 +424,11 @@ pub async fn list_history(
         Err(resp) => return resp,
     };
     let cutoff = (chrono::Utc::now() - chrono::Duration::hours(24)).to_rfc3339();
-    if let Some(pool) = &state.pg {
-        let rows: Vec<HistoryRow> = sqlx::query_as(
-            "SELECT id, user_id, latitude, longitude, accuracy, recorded_at FROM pinpoint_location_history WHERE user_id=$1 AND recorded_at >= $2 ORDER BY recorded_at",
-        )
-        .bind(cu.user_id)
-        .bind(&cutoff)
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default();
-        let points: Vec<LocationPoint> = rows
-            .into_iter()
-            .map(
-                |(id, user_id, latitude, longitude, accuracy, recorded_at)| LocationPoint {
-                    id,
-                    user_id,
-                    latitude,
-                    longitude,
-                    accuracy,
-                    recorded_at,
-                },
-            )
-            .collect();
-        return (StatusCode::OK, Json(points)).into_response();
-    }
-    let store = state
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let points: Vec<LocationPoint> = store
-        .location_history
-        .iter()
-        .filter(|p| p.user_id == cu.user_id)
-        .filter(|p| {
-            chrono::DateTime::parse_from_rfc3339(&p.recorded_at)
-                .map(|at| at.with_timezone(&chrono::Utc).to_rfc3339() >= cutoff)
-                .unwrap_or(false)
-        })
-        .cloned()
-        .collect();
+    let points = state.location_trail_since(cu.user_id, &cutoff).await;
     (StatusCode::OK, Json(points)).into_response()
 }
 
 const MAX_PHOTO_CHARS: usize = 900_000;
-type HistoryRow = (i64, i64, f64, f64, Option<f64>, String);
-type NoteRow = (i64, i64, f64, f64, String, String, Option<String>, String);
 
 /// A photo note is a data URL of a JPEG or PNG. The payload must be real
 /// base64 and begin with the file signature of the declared type, so arbitrary
@@ -680,17 +628,10 @@ pub async fn create_note(
                 .into_response();
         }
     }
-    let Some(id) = state.sql_insert_note(&stored).await else {
+    let Some(id) = state.save_note(stored).await else {
         return error_envelope("NOTE_SAVE_FAILED", "Could not save the note.");
     };
     let saved = PlaceNote { id, ..plaintext };
-    if state.pg.is_none() {
-        let mut store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        store.place_notes.push(PlaceNote { id, ..stored });
-    }
     (StatusCode::CREATED, Json(saved)).into_response()
 }
 
@@ -718,43 +659,7 @@ pub async fn list_notes(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    if let Some(pool) = &state.pg {
-        let rows: Vec<NoteRow> = sqlx::query_as(
-            "SELECT id, user_id, latitude, longitude, label, message, photo, created_at FROM pinpoint_place_notes WHERE user_id=$1 ORDER BY created_at",
-        )
-        .bind(cu.user_id)
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default();
-        let notes: Vec<PlaceNote> = rows
-            .into_iter()
-            .map(
-                |(id, user_id, latitude, longitude, label, message, photo, created_at)| {
-                    state.decrypt_note(&PlaceNote {
-                        id,
-                        user_id,
-                        latitude,
-                        longitude,
-                        label,
-                        message,
-                        photo,
-                        created_at,
-                    })
-                },
-            )
-            .collect();
-        return (StatusCode::OK, Json(notes)).into_response();
-    }
-    let store = state
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let notes: Vec<PlaceNote> = store
-        .place_notes
-        .iter()
-        .filter(|n| n.user_id == cu.user_id)
-        .map(|note| state.decrypt_note(note))
-        .collect();
+    let notes = state.notes_of(cu.user_id).await;
     (StatusCode::OK, Json(notes)).into_response()
 }
 
@@ -768,35 +673,9 @@ pub async fn delete_note(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    if let Some(pool) = &state.pg {
-        return match sqlx::query("DELETE FROM pinpoint_place_notes WHERE id=$1 AND user_id=$2")
-            .bind(id)
-            .bind(cu.user_id)
-            .execute(pool)
-            .await
-        {
-            Ok(result) if result.rows_affected() > 0 => {
-                (StatusCode::OK, Json(json!({"message": "Note deleted."}))).into_response()
-            }
-            _ => error_envelope("NOTE_NOT_FOUND", "Note not found."),
-        };
+    if !state.delete_note(id, cu.user_id).await {
+        return error_envelope("NOTE_NOT_FOUND", "Note not found.");
     }
-    {
-        let mut store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let pos = match store
-            .place_notes
-            .iter()
-            .position(|n| n.id == id && n.user_id == cu.user_id)
-        {
-            Some(pos) => pos,
-            None => return error_envelope("NOTE_NOT_FOUND", "Note not found."),
-        };
-        store.place_notes.remove(pos);
-    }
-    state.sql_delete_place_note(id, cu.user_id).await;
     (StatusCode::OK, Json(json!({"message": "Note deleted."}))).into_response()
 }
 
@@ -987,18 +866,9 @@ pub async fn delete_check_in(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    {
-        let mut store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let pos = match store.check_ins.iter().position(|c| c.id == id) {
-            Some(p) if store.check_ins[p].user_id == cu.user_id => p,
-            _ => return error_envelope("CHECK_IN_NOT_FOUND", "Check-in not found."),
-        };
-        store.check_ins.remove(pos);
+    if !state.delete_check_in(id, cu.user_id).await {
+        return error_envelope("CHECK_IN_NOT_FOUND", "Check-in not found.");
     }
-    state.sql_delete_check_in(id).await;
     (
         StatusCode::OK,
         Json(json!({"message": "Check-in deleted."})),

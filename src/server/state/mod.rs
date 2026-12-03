@@ -35,42 +35,20 @@ use std::time::SystemTime;
 ///
 /// A concurrent persist can snapshot the store just before a delete commits
 /// and upsert it just after. Tombstoning the ids and filtering every clone
-/// before it reaches Postgres makes resurrection impossible.
+/// before it reaches Postgres makes resurrection impossible. What counts as
+/// "tied to an account" is defined once, by [`Store::erase_users`].
 fn strip_deleted_users(store: &mut Store, deleted: &HashSet<i64>) {
-    if deleted.is_empty() {
-        return;
-    }
-    let deleted_friendships: HashSet<i64> = store
-        .friendships
-        .iter()
-        .filter(|f| deleted.contains(&f.requester_id) || deleted.contains(&f.receiver_id))
-        .map(|f| f.id)
-        .collect();
-    store.users.retain(|u| !deleted.contains(&u.id));
-    store
-        .friendships
-        .retain(|f| !deleted.contains(&f.requester_id) && !deleted.contains(&f.receiver_id));
-    store.shares.retain(|s| {
-        !deleted.contains(&s.owner_id) && !deleted_friendships.contains(&s.friendship_id)
-    });
-    store.locations.retain(|l| !deleted.contains(&l.user_id));
-    store.check_ins.retain(|c| !deleted.contains(&c.user_id));
-    store.emergencies.retain(|e| !deleted.contains(&e.user_id));
-    store
-        .diagnostic_reports
-        .retain(|r| r.user_id.is_none_or(|id| !deleted.contains(&id)));
-    store.admin_audit.retain(|a| !deleted.contains(&a.actor_id));
-    store.message_keys.retain(|id, _| !deleted.contains(id));
-    store
-        .messages
-        .retain(|m| !deleted.contains(&m.sender_id) && !deleted.contains(&m.recipient_id));
+    store.erase_users(deleted);
 }
 
 /// Application state shared between handlers.
 #[derive(Debug, Clone)]
 pub struct AppState {
     pub store: Arc<Mutex<Store>>,
-    pub pg: Option<sqlx::PgPool>,
+    /// The database pool. Private on purpose: only this module and its children
+    /// talk to Postgres, so a handler cannot run SQL. It asks `AppState` for an
+    /// operation instead (see ADR 0028).
+    pg: Option<sqlx::PgPool>,
     /// Which service owns this instance — scopes `persist()` to owned tables
     /// only, so services never clobber each other's rows.
     pub owner: ServiceKind,
@@ -487,6 +465,34 @@ impl AppState {
     pub async fn refresh_from_db(&self) {
         let Some(_) = &self.pg else { return };
         self.load_normalized().await;
+    }
+
+    /// Whether a database is configured, as opposed to the in-memory demo mode.
+    pub fn uses_postgres(&self) -> bool {
+        self.pg.is_some()
+    }
+
+    /// How this instance keeps its data, for the health, status and sync
+    /// reports.
+    pub fn storage_mode(&self) -> &'static str {
+        if self.uses_postgres() {
+            "postgres"
+        } else {
+            "in-memory"
+        }
+    }
+
+    /// Probe the database with a trivial query. `None` when no database is
+    /// configured; `Some(Err(reason))` when one is but does not answer.
+    pub async fn probe_database(&self) -> Option<Result<(), String>> {
+        let pool = self.pg.as_ref()?;
+        Some(
+            sqlx::query("SELECT 1")
+                .fetch_one(pool)
+                .await
+                .map(|_| ())
+                .map_err(|error| error.to_string()),
+        )
     }
 
     pub async fn persist(&self) {

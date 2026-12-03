@@ -365,28 +365,10 @@ pub async fn delete_user(
             "Cannot delete your own account from the admin console.",
         );
     }
-    let handle = {
-        let mut store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(user) = store.users.iter().find(|u| u.id == id) else {
-            return error_envelope("USER_NOT_FOUND", "User not found.");
-        };
-        // Handles only in the audit trail — no email or legal name.
-        let handle = super::usernames::effective(user);
-        store.users.retain(|u| u.id != id);
-        store
-            .friendships
-            .retain(|f| f.requester_id != id && f.receiver_id != id);
-        store.shares.retain(|s| s.owner_id != id);
-        store.locations.retain(|l| l.user_id != id);
-        store.check_ins.retain(|c| c.user_id != id);
-        store.emergencies.retain(|e| e.user_id != id);
-        handle
+    // Handles only in the audit trail: no email or legal name.
+    let Some(handle) = state.erase_account(id).await else {
+        return error_envelope("USER_NOT_FOUND", "User not found.");
     };
-    state.delete_user_sessions(id).await;
-    state.sql_delete_user(id).await;
     state.persist().await;
     record_admin_action(
         &state,

@@ -13,7 +13,7 @@ async fn main() -> anyhow::Result<()> {
 
     let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8000".to_string());
     let state = AppState::from_env().await;
-    if state.pg.is_some() {
+    if state.uses_postgres() {
         println!("Postgres persistence enabled (DATABASE_URL set)");
     } else {
         println!("Running in-memory mode (no DATABASE_URL; data is not persisted)");

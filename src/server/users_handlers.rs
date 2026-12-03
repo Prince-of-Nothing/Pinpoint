@@ -441,37 +441,6 @@ pub async fn update_user(
     (StatusCode::OK, Json(view)).into_response()
 }
 
-/// Remove a user and every row owned by them. Returns the public handle when
-/// the user existed. Sessions are revoked before the row is deleted.
-async fn purge_user(state: &AppState, id: i64) -> Option<String> {
-    let handle = {
-        let mut store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let pos = store.users.iter().position(|u| u.id == id)?;
-        let handle = effective(&store.users[pos]);
-        store.users.remove(pos);
-        store
-            .friendships
-            .retain(|f| f.requester_id != id && f.receiver_id != id);
-        store.shares.retain(|s| s.owner_id != id);
-        store.locations.retain(|l| l.user_id != id);
-        store.check_ins.retain(|c| c.user_id != id);
-        store.emergencies.retain(|e| e.user_id != id);
-        store.location_history.retain(|p| p.user_id != id);
-        store.place_notes.retain(|n| n.user_id != id);
-        store.message_keys.remove(&id);
-        store
-            .messages
-            .retain(|m| m.sender_id != id && m.recipient_id != id);
-        handle
-    };
-    state.delete_user_sessions(id).await;
-    state.sql_delete_user(id).await;
-    Some(handle)
-}
-
 /// `DELETE /users/{id}` - admin removal (cascades friendships/shares/locations).
 pub async fn delete_user(
     State(state): State<AppState>,
@@ -488,7 +457,7 @@ pub async fn delete_user(
             "Use the self-service account deletion endpoint.",
         );
     }
-    let Some(handle) = purge_user(&state, id).await else {
+    let Some(handle) = state.erase_account(id).await else {
         return error_envelope("USER_NOT_FOUND", "User not found.");
     };
     record_admin_action(
@@ -544,7 +513,7 @@ pub async fn delete_me(
     // Do not write a new audit row after erasure: the append-only audit table
     // can reject the cleanup DELETE, so a row written here would outlive the
     // account. Admin-initiated deletions are still audited under the admin.
-    if purge_user(&state, cu.user_id).await.is_none() {
+    if state.erase_account(cu.user_id).await.is_none() {
         return error_envelope("USER_NOT_FOUND", "User not found.");
     }
     let mut resp = (StatusCode::OK, Json(json!({"message": "Account deleted."}))).into_response();

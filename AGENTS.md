@@ -86,8 +86,10 @@ updated only by a release PR.
   the release type flag (for example `[RELEASE] v3.0.1`), and its body lists the
   changes it brings and links them with `Refs #N`, or carries the
   `skip-issue-link` label. Merge it with a merge commit, not a squash, so `Beta`
-  and `main` keep shared history. Then tag the release commit on `main` as
-  `vX.Y.Z`.
+  and `main` keep shared history. Bump `version` in `Cargo.toml` in that release
+  commit: merging a version with no tag yet publishes it. The workflow builds every
+  platform, tags the merge commit `vX.Y.Z` and publishes the release. Do not tag by
+  hand (see `COMMIT_RULES.md`).
 - Never commit or push directly to `main`; only the release PR updates it.
 - Run the full gate before every commit to `Beta`, and never push a red tree.
 - Every issue carries a native type (Bug/Feature/Task), a `PREFIX-n` title ID
@@ -132,7 +134,7 @@ Prefix every subject with a type flag so history is scannable:
 
 Keep commits small and single-purpose. Do not mix a release commit with
 feature work, and do not leave a completed feature uncommitted. The release
-commit is the only one tagged `vX.Y.Z`.
+commit is the only one tagged `vX.Y.Z`, and the release workflow tags it.
 
 
 ## Module map (AI-friendly)

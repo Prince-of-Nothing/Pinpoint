@@ -42,7 +42,7 @@ enum Command {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt::init();
+    pinpoint_desktop::server::init_logs();
     match parse_args(std::env::args().skip(1))? {
         Command::Serve => serve().await,
         Command::Promote(email) => promote(&email).await,

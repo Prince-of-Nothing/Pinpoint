@@ -7,7 +7,7 @@ use pinpoint_desktop::server::{
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt::init();
+    pinpoint_desktop::server::init_logs();
     let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8004".to_string());
     println!("pinpoint-map listening on http://{addr}/");
     let listener = tokio::net::TcpListener::bind(&addr).await?;

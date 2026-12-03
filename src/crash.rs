@@ -351,6 +351,8 @@ pub fn capture_startup_error(error: &str) {
 
 #[cfg(unix)]
 fn page_size() -> Option<usize> {
+    // SAFETY: `sysconf` reads a constant name and touches no caller memory. A failure
+    // returns -1, which the next line rejects.
     let value = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
     (value > 0).then_some(value as usize)
 }

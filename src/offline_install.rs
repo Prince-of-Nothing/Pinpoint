@@ -1896,6 +1896,9 @@ fn free_space_for(path: &Path) -> Option<u64> {
         .chain(std::iter::once(0))
         .collect::<Vec<_>>();
     let mut available = 0_u64;
+    // SAFETY: `wide` is NUL-terminated and lives across the call. `available` is a live
+    // u64 that the call writes through. The two optional out-parameters are null, which
+    // the API accepts.
     let ok = unsafe {
         GetDiskFreeSpaceExW(
             wide.as_ptr(),
@@ -1914,6 +1917,9 @@ fn free_space_for(path: &Path) -> Option<u64> {
 
     let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
     let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: `path` is a NUL-terminated C string that lives across the call, and
+    // `stats` points to writable storage. `statvfs` initialises `stats` only when it
+    // returns 0, and `assume_init` below is reached only on that path.
     if unsafe { libc::statvfs(path.as_ptr(), stats.as_mut_ptr()) } != 0 {
         return None;
     }

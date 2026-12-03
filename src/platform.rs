@@ -1137,9 +1137,15 @@ mod android_intent {
             tracing::warn!("android: cannot register activity without a JVM");
             return;
         }
+        // SAFETY: ndk-context hands out the JavaVM that the Android runtime created for
+        // this process. The pointer is non-null (checked above) and lives as long as the
+        // process.
         let vm = unsafe { jni::JavaVM::from_raw(ctx.vm() as _) };
         let result = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
             let raw = ptr as jni::sys::jobject;
+            // SAFETY: `ptr` is the NativeActivity object the runtime passed in. The local
+            // reference is used only inside this closure, and it is promoted to a global
+            // reference before the closure returns.
             let local = unsafe { JObject::from_raw(&*env, raw) };
             let global = env.new_global_ref(&local)?;
             *ACTIVITY.lock().unwrap() = Some(global);
@@ -1533,6 +1539,8 @@ mod android_intent {
         if ctx.vm().is_null() {
             anyhow::bail!("Android JVM is not available");
         }
+        // SAFETY: the same JavaVM contract as `set_activity`: non-null (checked above)
+        // and valid for the process lifetime.
         let vm = unsafe { jni::JavaVM::from_raw(ctx.vm() as _) };
         vm.attach_current_thread(|env| -> anyhow::Result<T> {
             let guard = ACTIVITY
@@ -1542,6 +1550,9 @@ mod android_intent {
                 anyhow::bail!("Android Activity is not registered");
             };
             let raw = global.as_raw();
+            // SAFETY: `raw` is the live global reference held in ACTIVITY, which the
+            // lock guard above keeps alive for this call. The jni crate checks the cast
+            // against the Java class before the reference is used.
             let activity = unsafe { env.as_cast_raw::<Global<AActivity>>(&raw) }
                 .map_err(|error| anyhow!("activity: {error}"))?;
             let activity: &AActivity = &activity;

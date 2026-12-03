@@ -15,6 +15,9 @@ The per-item flagged list for this release is in
 ### Added
 - [FEATURE] Tracks: the Trips screen names your next distance milestone (10 km, 50 km, 100 km and so on) and how far there is to go.
 - [FEATURE] Route: when the offline route is recalculated after leaving the route, stops you have already passed are dropped, so it no longer doubles back to them.
+- [INFRA] Repository: a secret scan (gitleaks) checks each pushed or pull-request commit for credentials and private keys, and fails the check when it finds one.
+- [INFRA] Dependency audit: a test keeps `audit.toml` and the CI audit step accepting the same advisories, and fails when an accepted advisory has no reason on its line.
+- [DOCS] Platforms: `docs/client-platforms.md` is the capability matrix for desktop, web, Android and iOS, checked against the code. ADR 0029 records how the remaining persistence moves behind AppState, one module at a time.
 - [FEATURE] Sharing: a battery saver for background location. Turn it on under Background sharing in Profile, and sharing happens at most every five minutes. It also applies on its own when the battery is at 20% or lower, once the platform reports the level. Pinpoint never shares more often than the interval you chose.
 - [FEATURE] Friends: give a friend a nickname that only you see, on this device. Their avatar shows initials on a colour that stays the same for them. Nicknames are never sent to the server or to the friend.
 - [FEATURE] Places: arrival and leave alerts for saved places, checked on this device about every 30 seconds while the app is open. It is off by default; turn it on under Saved places in Profile. A place counts as left only once you are clearly past its edge, so GPS jitter does not cause repeated alerts.

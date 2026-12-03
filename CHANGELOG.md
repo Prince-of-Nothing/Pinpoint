@@ -16,6 +16,7 @@ The per-item flagged list for this release is in
 - [FEATURE] Tracks: the Trips screen names your next distance milestone (10 km, 50 km, 100 km and so on) and how far there is to go.
 - [FEATURE] Route: when the offline route is recalculated after leaving the route, stops you have already passed are dropped, so it no longer doubles back to them.
 - [DOCS] Privacy: the public policy at `/privacy` now lists emergency alerts, check-ins, private notes, two-step sign-in, Google and GitHub sign-in, and the places, tracks and nicknames kept only on the device. It also says that sharing uses only the latest location, and that the private trail is the one history kept.
+- [SECURITY] Logging: a test fails when a log call in the server, the security modules or the service binaries names a password, token, session ID, recovery code or one-time code. Today none does.
 - [INFRA] Docs: a test fails when a relative link in any Markdown file points at a file that does not exist. The 375 links in the repository all resolve today.
 - [INFRA] Server: account-deletion and migration diagnostics go through the tracing logger, with levels, instead of raw stderr lines.
 - [INFRA] Server: every response carries an `x-request-id`. A safe ID from the caller is echoed back; otherwise the server makes one, so a report can be matched to a request.

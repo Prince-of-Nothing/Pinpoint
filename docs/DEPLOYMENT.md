@@ -31,7 +31,7 @@ cargo run --bin pinpoint-server
 - With Compose, Postgres has no host port by default. To run the server natively against the Compose database, start it with `docker compose -f docker-compose.yml -f docker-compose.dev-db.yml up -d db`, which publishes it on `127.0.0.1:5432` only.
 - Migrations v1-22 are applied at startup, by each service as its own role. A role that does not own a table skips the statements whose index or column already exists and leaves the rest to the table's owner; a migration stays unrecorded, with a log line, until that owner's service has finished it.
 - Sessions become PostgreSQL-authoritative: every authenticated `/api/` request reads the session row, so a revocation on another replica takes effect on the next request.
-- Session lifetime: `PINPOINT_SESSION_IDLE_MINUTES` (default 120 = 2 h) and `PINPOINT_SESSION_MAX_DAYS` (default 30).
+- Session lifetime: `PINPOINT_SESSION_IDLE_MINUTES` and `PINPOINT_SESSION_MAX_DAYS` (default 30). The compose stack sets the idle limit to 30 minutes unless `.env` says otherwise; the server on its own defaults to 120 minutes.
 - The private trail is pruned hourly after 7 days.
 
 ## 3. Full stack with Docker Compose
@@ -92,7 +92,7 @@ The restore script checks the `PGDMP` archive header and runs `pg_restore --clea
 
 - Use the `public` profile above (Caddy terminates TLS and the gateway trusts only its forwarding headers) and enable HSTS at the proxy. HTTPS sessions use `__Host-pinpoint_session` with `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/` and no `Domain`.
 - Set `DATABASE_URL` to a managed Postgres instance; enable backups and monitoring. The server applies migrations.
-- Set `PINPOINT_SESSION_IDLE_MINUTES=30` for a public host; the 2 h default suits daily use. Keep `PINPOINT_SESSION_MAX_DAYS=30`.
+- Keep `PINPOINT_SESSION_IDLE_MINUTES=30` for a public host. The compose services already default to it; check `.env` does not raise it. Keep `PINPOINT_SESSION_MAX_DAYS=30`.
 - Set `PINPOINT_TILE_URL` to a self-hosted ODbL tile source. Never use `tile.openstreetmap.org`; the bundled fallback is demo-only.
 - Promote the first administrator deliberately; no demo accounts are seeded:
 

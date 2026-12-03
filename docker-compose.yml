@@ -116,6 +116,7 @@ services:
     environment:
       TRUST_PROXY: "1"   # behind the bundled gateway, which overwrites X-Forwarded-For
       BIND_ADDR: 0.0.0.0:8001
+      PINPOINT_SESSION_IDLE_MINUTES: ${PINPOINT_SESSION_IDLE_MINUTES:-30}
       INTERNAL_PORT: "8001"
       DATABASE_URL: postgresql://pinpoint_auth:${AUTH_DB_PWD:?Set AUTH_DB_PWD in .env}@db:5432/pinpoint
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
@@ -161,6 +162,7 @@ services:
     environment:
       TRUST_PROXY: "1"   # behind the bundled gateway, which overwrites X-Forwarded-For
       BIND_ADDR: 0.0.0.0:8002
+      PINPOINT_SESSION_IDLE_MINUTES: ${PINPOINT_SESSION_IDLE_MINUTES:-30}
       INTERNAL_PORT: "8002"
       DATABASE_URL: postgresql://pinpoint_users:${USERS_DB_PWD:?Set USERS_DB_PWD in .env}@db:5432/pinpoint
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
@@ -195,6 +197,7 @@ services:
     environment:
       TRUST_PROXY: "1"   # behind the bundled gateway, which overwrites X-Forwarded-For
       BIND_ADDR: 0.0.0.0:8003
+      PINPOINT_SESSION_IDLE_MINUTES: ${PINPOINT_SESSION_IDLE_MINUTES:-30}
       INTERNAL_PORT: "8003"
       DATABASE_URL: postgresql://pinpoint_locations:${LOCATIONS_DB_PWD:?Set LOCATIONS_DB_PWD in .env}@db:5432/pinpoint
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
@@ -232,6 +235,7 @@ services:
     environment:
       TRUST_PROXY: "1"   # behind the bundled gateway, which overwrites X-Forwarded-For
       BIND_ADDR: 0.0.0.0:8007
+      PINPOINT_SESSION_IDLE_MINUTES: ${PINPOINT_SESSION_IDLE_MINUTES:-30}
       INTERNAL_PORT: "8007"
       DATABASE_URL: postgresql://pinpoint_messages:${MESSAGES_DB_PWD:?Set MESSAGES_DB_PWD in .env}@db:5432/pinpoint
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
@@ -297,6 +301,7 @@ services:
     environment:
       TRUST_PROXY: "1"   # behind the bundled gateway, which overwrites X-Forwarded-For
       BIND_ADDR: 0.0.0.0:8005
+      PINPOINT_SESSION_IDLE_MINUTES: ${PINPOINT_SESSION_IDLE_MINUTES:-30}
       INTERNAL_PORT: "8005"
       DATABASE_URL: postgresql://pinpoint_diag:${DIAG_DB_PWD:?Set DIAG_DB_PWD in .env}@db:5432/pinpoint
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
@@ -327,6 +332,7 @@ services:
     environment:
       TRUST_PROXY: "1"   # behind the bundled gateway, which overwrites X-Forwarded-For
       BIND_ADDR: 0.0.0.0:8006
+      PINPOINT_SESSION_IDLE_MINUTES: ${PINPOINT_SESSION_IDLE_MINUTES:-30}
       INTERNAL_PORT: "8006"
       DATABASE_URL: postgresql://pinpoint_users:${USERS_DB_PWD:?Set USERS_DB_PWD in .env}@db:5432/pinpoint
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}

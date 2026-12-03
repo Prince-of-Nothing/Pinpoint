@@ -113,7 +113,7 @@ project without a paid bug-bounty; credit in the thesis acknowledgments is offer
 ## Hardening checklist before any public deployment
 - [x] No demo accounts are seeded; register real accounts and promote an admin deliberately
 - [x] HTTPS-only cookies (HSTS, `Secure`, `__Host-` prefix); the app is same-origin, so no CORS allowlist is exposed
-- [ ] Set `PINPOINT_SESSION_IDLE_MINUTES` (30) in the deployment profile; the absolute lifetime is enforced (`PINPOINT_SESSION_MAX_DAYS`, 30 days)
+- [x] Set `PINPOINT_SESSION_IDLE_MINUTES` (30) in the deployment profile: the compose services default it to 30 (`docker-compose.yml`), and `.env.example` says so; the absolute lifetime is enforced (`PINPOINT_SESSION_MAX_DAYS`, 30 days)
 - [x] Per-client keyed-HMAC throttles on login, registration, `/auth/anonymous` and recovery
 - [x] PostgreSQL persistence for users, friendships, locations, messages, sessions, diagnostics and the admin audit log
 - [ ] Add WAF/CDN, backups, and monitoring/alerting

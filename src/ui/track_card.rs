@@ -247,6 +247,7 @@ impl PinpointAppUI {
                         ui,
                         format!("Your trips: {}", tracks::format_totals(&totals)),
                     );
+                    theme::caption(ui, tracks::milestone_line(totals.distance_m));
                     let mut ordered: Vec<&SavedTrack> = all.iter().collect();
                     ordered.sort_by_key(|saved| std::cmp::Reverse(saved.started_ms));
                     for saved in &ordered {

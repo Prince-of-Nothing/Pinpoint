@@ -13,6 +13,7 @@ The per-item flagged list for this release is in
 ## [Unreleased]
 
 ### Added
+- [FEATURE] Tracks: the Trips screen names your next distance milestone (10 km, 50 km, 100 km and so on) and how far there is to go.
 - [FEATURE] Route: when the offline route is recalculated after leaving the route, stops you have already passed are dropped, so it no longer doubles back to them.
 - [FEATURE] Sharing: a battery saver for background location. Turn it on under Background sharing in Profile, and sharing happens at most every five minutes. It also applies on its own when the battery is at 20% or lower, once the platform reports the level. Pinpoint never shares more often than the interval you chose.
 - [FEATURE] Friends: give a friend a nickname that only you see, on this device. Their avatar shows initials on a colour that stays the same for them. Nicknames are never sent to the server or to the friend.

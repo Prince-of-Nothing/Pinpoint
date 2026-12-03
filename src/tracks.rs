@@ -953,3 +953,51 @@ mod totals_tests {
         );
     }
 }
+
+/// Distance milestones, in kilometres, for the trips line.
+pub const MILESTONES_KM: [f64; 8] = [10.0, 50.0, 100.0, 250.0, 500.0, 1_000.0, 5_000.0, 10_000.0];
+
+/// `Next milestone: 250 km, 70 km to go.` for the distance travelled, or a note
+/// when every milestone has been passed.
+pub fn milestone_line(total_m: f64) -> String {
+    let total_km = total_m.max(0.0) / 1000.0;
+    match MILESTONES_KM.iter().find(|km| **km > total_km) {
+        Some(next) => format!(
+            "Next milestone: {next:.0} km, {:.0} km to go.",
+            next - total_km
+        ),
+        None => "Past every milestone. Keep going.".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod milestone_tests {
+    use super::*;
+
+    #[test]
+    fn names_the_next_milestone_and_the_distance_to_it() {
+        assert_eq!(milestone_line(0.0), "Next milestone: 10 km, 10 km to go.");
+        assert_eq!(
+            milestone_line(180_000.0),
+            "Next milestone: 250 km, 70 km to go."
+        );
+        assert_eq!(
+            milestone_line(10_000.0),
+            "Next milestone: 50 km, 40 km to go.",
+            "exactly on 10 km has passed it"
+        );
+    }
+
+    #[test]
+    fn past_every_milestone_says_so() {
+        assert_eq!(
+            milestone_line(10_000_001.0),
+            "Past every milestone. Keep going."
+        );
+        assert_eq!(
+            milestone_line(-5.0),
+            "Next milestone: 10 km, 10 km to go.",
+            "negative totals count as none"
+        );
+    }
+}

@@ -34,7 +34,7 @@ either is found at release time, not on the pull request that caused it.
 | Battery saver for background sharing | Not applicable | Not applicable | Partial: reads `battery.json` only after the Android bridge writes it. The bridge is not built, so the 20% rule never fires | No: no battery reading, so the 20% rule never fires |
 | Place arrival and leave alerts | Partial: checked while the app is open | Not verified | Partial: checked while the app is open | Not verified |
 | Saved bookmarks | Partial: on-device JSON in the app data folder | Not verified | Partial: same module as desktop | Partial: `app_data_dir()` is `None` on iOS, so bookmarks are kept in memory and lost at quit |
-| Secret storage | Partial: encrypted files. `SECURITY.md` says OS keychain integration is pending; `docs/SECURITY.md` says it is implemented. The docs disagree | Not applicable | Partial: same module | Not verified |
+| Secret storage | Partial: the `keyring` crate uses the OS keychain on native backends, and an encrypted file is the fallback when none is available (`src/security/keychain.rs`). Each OS backend needs a device check | Not applicable | Partial: same module | Not verified |
 | Share text in | Not verified | Not verified | Yes (`android_shared_text`) | Not verified |
 | Open an external link | Yes (`open_url`) | Not verified | Yes (`android_launch_uri`) | Not verified |
 | Biometric unlock | No | No | Yes (`android_start_biometric`) | **Stub**: `biometric_supported` is Android-only |
@@ -57,8 +57,9 @@ either is found at release time, not on the pull request that caused it.
    battery saver's 20% rule does nothing on Android.
 4. **Android and iOS builds on pull requests.** Neither compiles on a normal pull
    request. Add a check so a broken build is found when it is introduced.
-5. **Secret storage docs.** `SECURITY.md` and `docs/SECURITY.md` disagree about whether
-   OS keychain integration is done. Decide, then make both say the same thing.
+5. **Secret storage docs.** The root `SECURITY.md` still says OS keychain integration is
+   pending. The `keyring` crate is in use (`src/security/keychain.rs`), so that note is out
+   of date. Correct it, and check each OS backend on a device.
 6. **Accessibility.** The native clients do not meet WCAG 2.1 AA. The gaps and the
    order of fixes are in [`ACCESSIBILITY.md`](../ACCESSIBILITY.md).
 

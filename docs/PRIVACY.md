@@ -12,6 +12,12 @@
 | **Private trail (owner-only)** | Your Today list and map line | 7 days retained, last 24 hours returned; deleted with the account |
 | Share permissions           | The consent records themselves        | Until revoked/expired      |
 | Friendship relations        | Precondition for any share            | Until removed              |
+| Emergency alert (SOS)       | Tells friends with an active share you need help; location and time, sent only when confirmed | Until resolved, or account deletion |
+| Check-ins                   | A place and time you record yourself; never in the background | Until deleted, or account deletion |
+| Private notes               | Your own notes, encrypted on the server (ADR-0025) | Until deleted, or account deletion |
+| Two-step sign-in            | Authenticator secret and hashed recovery code | Until turned off, or account deletion |
+| Google / GitHub sign-in     | Provider account ID, email and name, only where the server is configured (ADR-0024) | Until account deletion |
+| Saved places, GPS tracks, nicknames | On the device only; never sent to the server or friends | Until deleted in the app or app data cleared |
 
 ## What we do NOT do
 - No advertising, no profiling, no third-party analytics, no data sales. Ever.

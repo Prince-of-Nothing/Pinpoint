@@ -16,6 +16,7 @@ The per-item flagged list for this release is in
 - [FEATURE] Tracks: the Trips screen names your next distance milestone (10 km, 50 km, 100 km and so on) and how far there is to go.
 - [FEATURE] Route: when the offline route is recalculated after leaving the route, stops you have already passed are dropped, so it no longer doubles back to them.
 - [DOCS] Privacy: the public policy at `/privacy` now lists emergency alerts, check-ins, private notes, two-step sign-in, Google and GitHub sign-in, and the places, tracks and nicknames kept only on the device. It also says that sharing uses only the latest location, and that the private trail is the one history kept.
+- [FIX] Server: when `DATABASE_URL` is set and Postgres does not answer, the server retries five times over about 25 seconds and then stops with a clear message. It used to start in memory, so writes were lost at the next restart while users saw them succeed. Unset `DATABASE_URL` to run without persistence.
 - [INFRA] Docs: a test fails when a document names a `--bin` that `Cargo.toml` does not declare.
 - [INFRA] CI: the iOS target is compiled on every pull request on a macOS runner. Until now only the release workflow built it, so an iOS break appeared at release time.
 - [INFRA] API reference: a test fails when a route the server registers is missing from `docs/reference/openapi.json`, or the reference lists a route that no longer exists.

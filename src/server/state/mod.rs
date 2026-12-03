@@ -211,6 +211,35 @@ fn trust_proxy_from_env() -> bool {
 }
 
 /// Private notes are encrypted at rest, so a database-backed server refuses to start without a key.
+/// How many times the server tries to reach the database named by `DATABASE_URL`.
+const DATABASE_CONNECT_ATTEMPTS: u32 = 5;
+
+/// Connect to the database, pausing 1, 2, 4 and 8 seconds between attempts.
+///
+/// When it still cannot connect, the process stops. Running in memory instead would
+/// accept writes, lose them at the next restart, and show every user a success. Unsetting
+/// `DATABASE_URL` is the deliberate way to run without persistence.
+async fn connect_or_refuse(database_url: &str) -> sqlx::PgPool {
+    let mut attempt = 1;
+    loop {
+        let options =
+            sqlx::postgres::PgPoolOptions::new().acquire_timeout(std::time::Duration::from_secs(5));
+        match options.connect(database_url).await {
+            Ok(pool) => return pool,
+            Err(error) if attempt < DATABASE_CONNECT_ATTEMPTS => {
+                tracing::warn!(
+                    "Postgres did not answer (attempt {attempt} of {DATABASE_CONNECT_ATTEMPTS}): {error}. Retrying."
+                );
+                tokio::time::sleep(std::time::Duration::from_secs(1u64 << (attempt - 1))).await;
+                attempt += 1;
+            }
+            Err(error) => panic!(
+                "DATABASE_URL is set, but Postgres did not answer after {DATABASE_CONNECT_ATTEMPTS} attempts: {error}. Refusing to run in memory, because writes would be lost at the next restart. Fix the database, or unset DATABASE_URL to run without persistence."
+            ),
+        }
+    }
+}
+
 fn check_data_key(key: Option<&str>) -> Result<(), String> {
     match key.map(str::trim) {
         Some(value) if !value.is_empty() => Ok(()),
@@ -374,35 +403,26 @@ impl AppState {
         if let Err(message) = check_data_key(std::env::var("DATA_ENCRYPTION_KEY").ok().as_deref()) {
             panic!("{message}");
         }
-        match sqlx::PgPool::connect(&database_url).await {
-            Ok(pool) => {
-                let (oauth_clients, oauth_secrets, provider_endpoints) = default_oauth_clients();
-                let app = AppState {
-                    store: Arc::new(Mutex::new(Store::new())),
-                    pg: Some(pool),
-                    owner,
-                    last_persist_at: Arc::new(Mutex::new(None)),
-                    sessions: Arc::new(Mutex::new(HashMap::new())),
-                    deleted_users: Arc::new(Mutex::new(HashSet::new())),
-                    auth_rate: Arc::new(AuthRateLimiter::new()),
-                    oauth_clients: Arc::new(Mutex::new(oauth_clients)),
-                    oauth_secrets: Arc::new(Mutex::new(oauth_secrets)),
-                    provider_endpoints: Arc::new(Mutex::new(provider_endpoints)),
-                    oauth_pending: Arc::new(Mutex::new(HashMap::new())),
-                    data_cipher: data_cipher_from_env(),
-                    trust_proxy: trust_proxy_from_env(),
-                };
-                app.init_postgres().await;
-                app.encrypt_legacy_place_notes().await;
-                app
-            }
-            Err(e) => {
-                tracing::warn!(
-                    "warning: Postgres unavailable ({e}); running in-memory mode (data is not persisted)"
-                );
-                Self::for_owner(owner)
-            }
-        }
+        let pool = connect_or_refuse(&database_url).await;
+        let (oauth_clients, oauth_secrets, provider_endpoints) = default_oauth_clients();
+        let app = AppState {
+            store: Arc::new(Mutex::new(Store::new())),
+            pg: Some(pool),
+            owner,
+            last_persist_at: Arc::new(Mutex::new(None)),
+            sessions: Arc::new(Mutex::new(HashMap::new())),
+            deleted_users: Arc::new(Mutex::new(HashSet::new())),
+            auth_rate: Arc::new(AuthRateLimiter::new()),
+            oauth_clients: Arc::new(Mutex::new(oauth_clients)),
+            oauth_secrets: Arc::new(Mutex::new(oauth_secrets)),
+            provider_endpoints: Arc::new(Mutex::new(provider_endpoints)),
+            oauth_pending: Arc::new(Mutex::new(HashMap::new())),
+            data_cipher: data_cipher_from_env(),
+            trust_proxy: trust_proxy_from_env(),
+        };
+        app.init_postgres().await;
+        app.encrypt_legacy_place_notes().await;
+        app
     }
 
     async fn init_postgres(&self) {

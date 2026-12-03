@@ -1,8 +1,10 @@
+> **Archived.** This page describes the Go and FastAPI-era design, which was never built as written. The implemented API is in [API Contract (as built)](../reference/api-contract.md).
+
 # API Security Implementation Guide
 
 > **Status: target design.** This page describes the planned OIDC/PKCE and
 > WebSocket API. The implemented MVP API is documented in
-> [API Contract (as built)](./api-contract.md); see
+> [API Contract (as built)](../reference/api-contract.md); see
 > [ADR 0003](../adr/password-auth-with-rotating-refresh-tokens.md) for why
 > authentication differs in the MVP.
 
@@ -747,6 +749,6 @@ All errors follow RFC 7807 (Problem Details for HTTP APIs):
 
 *Related documents:*
 - *[Security Architecture and Data Protection](https://github.com/Prince-of-Nothing/Pinpoint/wiki)*
-- *[Security Control Register](./security-control-register.md)*
+- *[Security Control Register](../reference/security-control-register.md)*
 - *[Security Threats and Controls](https://github.com/Prince-of-Nothing/Pinpoint/wiki)*
-- *[Domain Data Model](./domain-data-model.md)*
+- *[Domain Data Model](../reference/domain-data-model.md)*

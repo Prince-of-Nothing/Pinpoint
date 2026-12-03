@@ -1,8 +1,10 @@
+> **Archived.** This page describes the Go and FastAPI-era design, which was never built as written. The implemented API is in [API Contract (as built)](../reference/api-contract.md).
+
 # API Contract Reference
 
 > **Status: target design.** This page describes the planned OIDC/PKCE and
 > WebSocket API. The implemented MVP API is documented in
-> [API Contract (as built)](./api-contract.md); see
+> [API Contract (as built)](../reference/api-contract.md); see
 > [ADR 0003](../adr/password-auth-with-rotating-refresh-tokens.md) for why
 > authentication differs in the MVP.
 
@@ -638,4 +640,4 @@ X-RateLimit-Reset: 1699900800
 ---
 
 *For security implementation details, see [API Security Implementation](./api-security-implementation.md).*  
-*For data model definitions, see [Domain Data Model](./domain-data-model.md).*
+*For data model definitions, see [Domain Data Model](../reference/domain-data-model.md).*

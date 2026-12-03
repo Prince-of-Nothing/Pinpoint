@@ -16,6 +16,7 @@ The per-item flagged list for this release is in
 - [FEATURE] Tracks: the Trips screen names your next distance milestone (10 km, 50 km, 100 km and so on) and how far there is to go.
 - [FEATURE] Route: when the offline route is recalculated after leaving the route, stops you have already passed are dropped, so it no longer doubles back to them.
 - [DOCS] Privacy: the public policy at `/privacy` now lists emergency alerts, check-ins, private notes, two-step sign-in, Google and GitHub sign-in, and the places, tracks and nicknames kept only on the device. It also says that sharing uses only the latest location, and that the private trail is the one history kept.
+- [DOCS] Reference: the two Go and FastAPI-era API designs that were never built (`api-contract-reference.md`, `api-security-implementation.md`) moved to `docs/archive/`, with a note at the top of each. The implemented API is in `docs/reference/api-contract.md`.
 - [SECURITY] Deployment: the compose stack ends an idle session after 30 minutes instead of 120. Set `PINPOINT_SESSION_IDLE_MINUTES` in `.env` to change it. The server run on its own still defaults to 120.
 - [FIX] Server: when `DATABASE_URL` is set and Postgres does not answer, the server retries five times over about 25 seconds and then stops with a clear message. It used to start in memory, so writes were lost at the next restart while users saw them succeed. Unset `DATABASE_URL` to run without persistence.
 - [INFRA] Docs: a test fails when a document names a `--bin` that `Cargo.toml` does not declare.

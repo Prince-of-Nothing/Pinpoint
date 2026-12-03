@@ -278,6 +278,19 @@ jobs:
           path: target/release/pinpoint-desktop
           if-no-files-found: warn
 
+  docker-images:
+    # The server and service images must still build. A broken Dockerfile or a missing
+    # build input fails here, on the pull request, rather than at deploy time.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the combined server image
+        run: docker build -f Dockerfile.server -t pinpoint-server:ci .
+      - name: Build the split service image
+        run: docker build -f Dockerfile.service -t pinpoint-service:ci .
+
   client-ios:
     # The iOS target compiles on a macOS runner. The release workflow builds the unsigned
     # IPA; this job reports a break on the pull request that causes it.

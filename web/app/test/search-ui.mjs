@@ -10,8 +10,8 @@
  * fails the run.
  *
  * Usage (PowerShell):
- *   $env:NODE_PATH="C:\Users\<user>\AppData\Local\Temp\opencode\node_modules"
- *   $env:PINPOINT_SCREENSHOT="C:\Users\<user>\AppData\Local\Temp\opencode\search-ui.png"
+ *   $env:NODE_PATH="$env:TEMP\opencode\node_modules"
+ *   $env:PINPOINT_SCREENSHOT="$env:TEMP\opencode\search-ui.png"
  *   node web/app/test/search-ui.mjs
  *
  * Static-only fallback (explicitly does not run the browser):

@@ -10,10 +10,10 @@ wording-precision corrections are suggested; no value needs changing.
 
 - `gh` CLI against `Prince-of-Nothing/Pinpoint`.
 - Android SDK build-tools **36.0.0** at
-  `C:\Users\<user>\AppData\Local\Android\Sdk\build-tools\36.0.0`
+  `<android-sdk>\build-tools\36.0.0`
   (`aapt`, `apksigner`).
 - APK under test:
-  `C:\Users\<user>\AppData\Local\Temp\opencode\pinpoint-android-2.6.1.apk`
+  `%TEMP%\opencode\pinpoint-android-2.6.1.apk`
   (pre-existing, not re-downloaded here).
 
 ## Release identity

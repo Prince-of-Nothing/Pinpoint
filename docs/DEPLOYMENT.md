@@ -73,7 +73,7 @@ Dumps made before encryption was added are plaintext `.sql` files in the `db-bac
 
 ```powershell
 $env:PINPOINT_BACKUP_PASSPHRASE = "a long passphrase kept outside the repository"
-powershell -ExecutionPolicy Bypass -File scripts/backup-db.ps1 -OutDir D:\pinpoint-backups
+powershell -ExecutionPolicy Bypass -File scripts/backup-db.ps1 -OutDir <backup-dir>
 ```
 
 It streams `pg_dump --format=custom` from the db container, encrypts with AES-256-CBC + PBKDF2 (200,000 iterations) through openssl, decrypts the result and compares SHA-256 hashes, and only then deletes the plaintext temporary file. Without `PINPOINT_BACKUP_PASSPHRASE` it refuses to run; it never writes an unencrypted backup. `-SelfTest` checks the crypto path without Docker.
@@ -83,7 +83,7 @@ Restore into the running stack:
 ```powershell
 $env:PINPOINT_BACKUP_PASSPHRASE = "the same passphrase"
 powershell -ExecutionPolicy Bypass -File scripts/restore-db.ps1 `
-  -File D:\pinpoint-backups\pinpoint-20260101T120000.dump.enc -ConfirmRestore
+  -File <backup-dir>\pinpoint-20260101T120000.dump.enc -ConfirmRestore
 ```
 
 The restore script checks the `PGDMP` archive header and runs `pg_restore --clean --if-exists --no-owner`, which **replaces the current objects**. Stop the application services first, rehearse on a disposable database, and keep the passphrase stored separately from the backups. The restore script also accepts a `.dump.enc` file copied out of the `db-backup` volume.

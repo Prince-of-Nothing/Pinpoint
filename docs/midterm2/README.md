@@ -62,7 +62,7 @@ users, demo pins or shared passwords in the repository.
 
 The screenshots in `assets/` were captured from the live web app and the native
 map harness on 18 November 2026. The UI checks live in
-`C:\Users\<user>\AppData\Local\Temp\opencode\today-ui-check.mjs` and
+`%TEMP%\opencode\today-ui-check.mjs` and
 `today-ui-live.mjs` on the author's machine; they are not committed because
 they use a temporary Chrome profile and test accounts. The 9/9 and 7/7 numbers
 are therefore reported manual runs, not reproducible from this repository.

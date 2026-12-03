@@ -235,8 +235,8 @@ Static checks plus a headless Chromium smoke test (Puppeteer is expected to be
 available through `NODE_PATH` in this environment):
 
 ```powershell
-$env:NODE_PATH="C:\Users\<user>\AppData\Local\Temp\opencode\node_modules"
-$env:PINPOINT_SCREENSHOT="C:\Users\<user>\AppData\Local\Temp\opencode\web-route-ui.png"
+$env:NODE_PATH="$env:TEMP\opencode\node_modules"
+$env:PINPOINT_SCREENSHOT="$env:TEMP\opencode\web-route-ui.png"
 node web/app/test/route-ui.mjs
 ```
 

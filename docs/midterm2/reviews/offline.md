@@ -42,12 +42,12 @@ Tested on 18 November 2026 against `https://pinpoint-uj4y.onrender.com`
 The profile and screenshots are temporary artifacts, not committed:
 
 - Run directory:
-  `C:\Users\<user>\AppData\Local\Temp\opencode\pinpoint-verify\offline-review-20261118-105116`
+  `%TEMP%\opencode\pinpoint-verify\offline-review-20261118-105116`
 - Profile copy (reused OPFS pack):
   `...\offline-review-20261118-105116\profile`
-- Main script: `C:\Users\<user>\AppData\Local\Temp\opencode\offline-review.mjs`
-- Timing script: `C:\Users\<user>\AppData\Local\Temp\opencode\offline-timing.mjs`
-- Cleanup script: `C:\Users\<user>\AppData\Local\Temp\opencode\offline-cleanup.mjs`
+- Main script: `%TEMP%\opencode\offline-review.mjs`
+- Timing script: `%TEMP%\opencode\offline-timing.mjs`
+- Cleanup script: `%TEMP%\opencode\offline-cleanup.mjs`
 - Machine-readable evidence: `report.json`, `cleanup.json`, `timings.json`,
   `module-check.json`, `warm-final.json` in the run directory.
 
@@ -133,8 +133,8 @@ All steps used Puppeteer 25.16 with Chrome for Testing 156.0.8078.47, headless,
 viewport 1440 × 1000. The profile was copied from the prior offline run.
 
 ```powershell
-$env:NODE_PATH="C:\Users\<user>\AppData\Local\Temp\opencode\node_modules"
-node C:\Users\<user>\AppData\Local\Temp\opencode\offline-review.mjs <run-dir>
+$env:NODE_PATH="$env:TEMP\opencode\node_modules"
+node %TEMP%\opencode\offline-review.mjs <run-dir>
 ```
 
 The warm-page check and the timing check are separate scripts in the same
@@ -274,7 +274,7 @@ earlier run that reused the field submitted `BaltiBalti` and returned
 ## 5. Screenshots
 
 All paths are under
-`C:\Users\<user>\AppData\Local\Temp\opencode\pinpoint-verify\offline-review-20261118-105116\shots\`.
+`%TEMP%\opencode\pinpoint-verify\offline-review-20261118-105116\shots\`.
 
 | File | What it shows |
 |---|---|

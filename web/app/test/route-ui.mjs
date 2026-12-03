@@ -7,8 +7,8 @@
  * captures a screenshot and fails on any page/console/network error.
  *
  * Usage (PowerShell):
- *   $env:NODE_PATH="C:\Users\<user>\AppData\Local\Temp\opencode\node_modules"
- *   $env:PINPOINT_SCREENSHOT="C:\Users\<user>\AppData\Local\Temp\opencode\web-route-ui.png"
+ *   $env:NODE_PATH="$env:TEMP\opencode\node_modules"
+ *   $env:PINPOINT_SCREENSHOT="$env:TEMP\opencode\web-route-ui.png"
  *   node web/app/test/route-ui.mjs
  *
  * Static checks only (explicitly not a browser pass):

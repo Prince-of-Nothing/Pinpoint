@@ -1,5 +1,5 @@
 // Emergency alert (SOS). Mirrors the native Emergency screen: the first tap only
-// asks for confirmation, because an alert shares your location with friends.
+// asks for confirmation, because an alert sends your location to the friends you share with.
 //
 // The app hands in what it owns (the DOM lookup, the API, the status line and a
 // refresh). This module owns the confirm, manual-coordinates and send flow and the
@@ -118,7 +118,7 @@ export function createSos({
       body: { latitude: lat, longitude: lon },
     });
     const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    sosStatus(`Emergency alert sent at ${time}. The friends you share with can see where you are.`);
+    sosStatus(`Emergency alert sent at ${time}. Only friends with an active share from you can see it.`);
     setStatus("Emergency alert sent.");
     setManual(false);
     await refresh();

@@ -294,7 +294,7 @@ pub struct CheckIn {
     pub created_at: String,
 }
 
-/// A panic/emergency alert: activates all shares and publishes the location.
+/// A panic/emergency alert. It publishes the location as the latest point; paused shares stay paused.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EmergencyAlert {
     pub id: i64,

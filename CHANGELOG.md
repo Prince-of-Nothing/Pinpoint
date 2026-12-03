@@ -68,6 +68,7 @@ The per-item flagged list for this release is in
 - [FEATURE] Web: on screens 981 px and wider the People, Today and Chats panel is a left column and the map follows it. Share my current location leads People on every width, the offline download moves to the end of the panel, and the sign-in form comes before the brand panel on wide screens.
 
 ### Fixed
+- [FIX] SOS: the copy no longer says an alert turns on every share. It goes to the friends you share with, paused shares stay paused, and Pinpoint is not an emergency service.
 - [SECURITY] Server: every route has a 1 MiB body limit and a 30-second deadline, and a handler that panics returns a JSON 500 instead of dropping the connection. A request that is too large gets 413, and one that is too slow gets 408 with a JSON error. The combined server and each split service apply the same guards.
 - [FIX] People: the panel's order is set in the markup, so Tab follows what is on screen: Live now, Share my location, Friends, then the rest. The offline download sits at the end of the panel.
 - [FIX] Web: the SOS button keeps a readable label in dark theme.

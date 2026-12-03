@@ -1988,7 +1988,7 @@ impl PinpointApp {
                 self.audit_logger
                     .log_event("emergency", "trigger", None, "success");
                 self.set_notice(Some(
-                    "Emergency alert sent — all shares activated.".to_string(),
+                    "Emergency alert sent. Paused shares stay paused.".to_string(),
                 ));
                 self.refresh_emergencies().await?;
                 self.refresh_shares().await

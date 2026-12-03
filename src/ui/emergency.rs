@@ -14,14 +14,24 @@ impl PinpointAppUI {
     fn draw_emergency_body(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.heading("Emergency");
         ui.add_space(4.0);
-        theme::caption(ui, "Alerts are visible to every accepted friend.");
+        theme::caption(
+            ui,
+            "Only friends with an active share from you can see an alert.",
+        );
         ui.add_space(10.0);
         theme::card(ui, |ui| {
             theme::card_title(ui, "Send alert");
             ui.colored_label(
                 theme::DANGER,
-                RichText::new("Notifies all accepted friends and activates every share.")
-                    .size(13.0),
+                RichText::new(
+                    "Sends an alert and your location to the friends you share with. \
+                     Paused shares stay paused.",
+                )
+                .size(13.0),
+            );
+            theme::caption(
+                ui,
+                "Pinpoint is not an emergency service. In an emergency, call your local emergency number.",
             );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
@@ -44,9 +54,9 @@ impl PinpointAppUI {
             )
             .fill(theme::DANGER)
             .stroke(egui::Stroke::NONE);
-            // The first tap only asks for confirmation. An alert notifies every
-            // accepted friend and turns on every share, so it must not fire on
-            // a single accidental tap.
+            // The first tap only asks for confirmation. An alert goes to the
+            // friends you share with and publishes your location, so it must not
+            // fire on a single accidental tap.
             let confirm_id = egui::Id::new("emergency_confirming");
             let confirming = ui.data(|d| d.get_temp::<bool>(confirm_id).unwrap_or(false));
             if !confirming {
@@ -56,7 +66,7 @@ impl PinpointAppUI {
             } else {
                 ui.label(
                     RichText::new(
-                        "Send it now? This notifies every accepted friend and turns on every share.",
+                        "Send it now? This sends your location to the friends you share with. Paused shares stay paused.",
                     )
                     .size(13.0)
                     .color(theme::DANGER),

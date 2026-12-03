@@ -149,4 +149,21 @@ assert.equal(g.osmEditUrl("47.5", "28.25", 16), "https://www.openstreetmap.org/e
 assert.equal(g.osmEditUrl(Number.NaN, 28.8), null);
 assert.equal(g.osmEditUrl(47.0, undefined), null);
 
-console.log("PASS  guidance: projection, steps, off-route, arrival, same-place, mode-unavailable and OSM edit checks");
+// Stops already passed are dropped from a re-route; the rest keep their order.
+{
+  const pts = [
+    [47.0, 28.8],
+    [47.0, 28.81],
+    [47.0, 28.82],
+  ];
+  const first = { lat: 47.0, lon: 28.805 }; // about a third of the way
+  const second = { lat: 47.0, lon: 28.815 }; // about two thirds
+  const past = { lat: 47.0, lon: 28.812 }; // beyond the first stop, before the second
+  assert.deepEqual(g.remainingStops(pts, past, [first, second]), [second]);
+  assert.deepEqual(g.remainingStops(pts, { lat: 47.0, lon: 28.8 }, [first, second]), [first, second]);
+  assert.deepEqual(g.remainingStops(pts, { lat: 47.0, lon: 28.82 }, [first, second]), []);
+  assert.deepEqual(g.remainingStops(pts, past, []), []);
+  assert.deepEqual(g.remainingStops([], past, [first]), [first], "no route to measure against keeps every stop");
+}
+
+console.log("PASS  guidance: projection, steps, off-route, arrival, same-place, mode-unavailable, OSM edit and remaining-stop checks");

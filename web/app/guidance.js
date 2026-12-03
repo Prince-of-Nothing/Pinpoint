@@ -180,3 +180,28 @@ export function osmEditUrl(latitude, longitude, zoom = 18) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   return `https://www.openstreetmap.org/edit#map=${zoom}/${lat.toFixed(7)}/${lon.toFixed(7)}`;
 }
+
+/** A stop this far behind the current position, along the route, counts as passed. */
+export const PASSED_STOP_SLACK_M = 30;
+
+/**
+ * The stops still ahead on a route, in travel order. A stop is passed when it
+ * sits at least `PASSED_STOP_SLACK_M` behind the current position along the
+ * route, so a re-route from here does not double back to it. With no route to
+ * measure against, every stop is kept.
+ *
+ * @param {Array<[number, number]>} points Route points, [lat, lon].
+ * @param {{lat: number, lon: number}} fix Current position.
+ * @param {Array<{lat: number, lon: number}>} stops Stops in travel order.
+ * @returns {Array<{lat: number, lon: number}>}
+ */
+export function remainingStops(points, fix, stops) {
+  const list = Array.isArray(stops) ? stops : [];
+  const line = Array.isArray(points) ? points : [];
+  if (line.length < 2 || list.length === 0) return [...list];
+  const cum = cumulativeLengths(line);
+  const here = projectOntoRoute(line, cum, fix).alongM;
+  return list.filter(
+    (stop) => projectOntoRoute(line, cum, stop).alongM > here - PASSED_STOP_SLACK_M,
+  );
+}

@@ -2,7 +2,7 @@
 // can drop 'unsafe-inline' from script-src.
     import { createMap } from "./map.js";
     import { createRouteUI, formatViaParam } from "../app/route-ui.js";
-    import { guide } from "../app/guidance.js";
+    import { guide, remainingStops } from "../app/guidance.js";
     import { createVoiceGuide } from "../app/voice-guidance.js";
 
     // The native shell passes a random per-launch token in the URL fragment.
@@ -1339,9 +1339,14 @@
         guidanceState = { ...state, offCount: 0 };
         setGuidanceNote("Off route. Recalculating from your position…");
         const from = { lat: fix.lat, lon: fix.lon };
-        // Stops are kept on a re-route. Stops already passed are not tracked
-        // offline, so a re-route from far along the way can double back.
-        const next = { from, to: request.to, via: request.via || [], profile: request.profile };
+        // Only the stops still ahead go into the re-route, so it does not double
+        // back to a stop that has already been passed.
+        const next = {
+          from,
+          to: request.to,
+          via: remainingStops(route.points, fix, request.via || []),
+          profile: request.profile,
+        };
         requestLocalRoute(next)
           .then((fresh) => routeUI.setRoute(fresh, next))
           .catch((error) => setGuidanceNote(error.message));

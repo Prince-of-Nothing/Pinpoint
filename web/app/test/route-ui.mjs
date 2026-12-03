@@ -215,7 +215,10 @@ const mapPageSource = read("web/map/map-page.js");
 check(routeSource.includes('"Add stop"') && routeSource.includes("Remove stop"), "route UI labels its stop controls");
 check(routeSource.includes("via: requestValue.via"), "route UI sends the stops with each route request");
 check(mapPageSource.includes("formatViaParam(via)"), "offline map page sends the stops as the via parameter");
-check(mapPageSource.includes("via: request.via"), "offline re-route keeps the stops");
+check(
+  mapPageSource.includes("remainingStops(route.points, fix, request.via"),
+  "offline re-route sends only the stops still ahead",
+);
 check(routeSource.includes("voiceGuidance") && routeSource.includes('"Voice'), "route UI has a Voice toggle");
 check(mapPageSource.includes("createVoiceGuide(") && mapPageSource.includes("voiceGuide.update(state)"), "offline map page speaks guidance states");
 

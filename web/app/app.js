@@ -20,6 +20,8 @@ import {
   liveStripModel,
   shareRowModel,
   shareSentence,
+  visibleToCount,
+  visibleToText,
 } from "./sharing.js";
 import { initAppearance } from "./appearance.js";
 import { normalizeServerUrl, rememberServer } from "./server-address.js";
@@ -789,6 +791,14 @@ async function removeFriendship(id, confirmation, message) {
 
 function renderShares(items, friendships = []) {
   const ul = $("shares-list");
+  // The quiet line says how many people can see my location right now. The
+  // publish flow reaches this through refresh(), so it stays current with it.
+  const visible = visibleToCount(items, friendships);
+  const visibleLine = $("shares-now");
+  if (visibleLine) {
+    visibleLine.textContent = visibleToText(visible);
+    visibleLine.classList.toggle("hidden", !visible);
+  }
   ul.innerHTML = "";
   const rows = items
     .map((share) => ({ share, model: shareRowModel(share) }))

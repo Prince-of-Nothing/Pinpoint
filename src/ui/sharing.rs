@@ -1,7 +1,49 @@
 //! Sharing screen
 use super::theme;
 use super::{PendingAction, PinpointAppUI};
+use crate::models::LocationShare;
+use chrono::{DateTime, Utc};
 use eframe::egui::{self};
+
+/// How many people can see my location right now. The server shows a share
+/// only while it is active and unexpired, on an accepted friendship, so this
+/// counts one per such friendship. Shares a friend holds on me do not count.
+pub(crate) fn people_who_can_see(
+    shares: &[LocationShare],
+    accepted_friendship_ids: &[i64],
+    now: DateTime<Utc>,
+) -> usize {
+    let mut people: Vec<i64> = shares
+        .iter()
+        .filter(|share| share.direction != "from_friend")
+        .filter(|share| accepted_friendship_ids.contains(&share.friendship_id))
+        .filter(|share| share.is_active && not_expired(share, now))
+        .map(|share| share.friendship_id)
+        .collect();
+    people.sort_unstable();
+    people.dedup();
+    people.len()
+}
+
+/// Mirrors the server: no expiry means the share stays on, and an expiry that
+/// does not parse counts as already over.
+fn not_expired(share: &LocationShare, now: DateTime<Utc>) -> bool {
+    match share.expires_at.as_deref() {
+        None => true,
+        Some(raw) => DateTime::parse_from_rfc3339(raw)
+            .map(|expiry| expiry.with_timezone(&Utc) > now)
+            .unwrap_or(false),
+    }
+}
+
+/// The quiet line under the sharing heading. Empty when nobody can see me.
+pub(crate) fn visibility_line(count: usize) -> String {
+    match count {
+        0 => String::new(),
+        1 => "1 person can see your location now.".to_string(),
+        n => format!("{n} people can see your location now."),
+    }
+}
 
 impl PinpointAppUI {
     pub fn draw_sharing_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -15,6 +57,20 @@ impl PinpointAppUI {
         ui.heading("Location Sharing");
         ui.add_space(4.0);
         theme::caption(ui, "Choose who sees your location, and how precisely");
+        let visible = {
+            let binding = self.app.data();
+            let data = binding.lock().unwrap();
+            let accepted: Vec<i64> = data
+                .friendships
+                .iter()
+                .filter(|f| f.status == "accepted")
+                .map(|f| f.id)
+                .collect();
+            people_who_can_see(&data.shares, &accepted, Utc::now())
+        };
+        if visible > 0 {
+            theme::caption(ui, visibility_line(visible));
+        }
         ui.add_space(10.0);
 
         // Create new share targeting a selected accepted friendship.
@@ -186,5 +242,62 @@ impl PinpointAppUI {
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    fn share(
+        friendship_id: i64,
+        direction: &str,
+        is_active: bool,
+        expires_at: Option<&str>,
+    ) -> LocationShare {
+        LocationShare {
+            id: friendship_id * 10,
+            friendship_id,
+            owner_id: 9,
+            direction: direction.to_string(),
+            precision_level: "exact".to_string(),
+            is_active,
+            last_location_update_at: None,
+            expires_at: expires_at.map(str::to_string),
+            label: None,
+        }
+    }
+
+    fn noon() -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 12, 3, 12, 0, 0).unwrap()
+    }
+
+    #[test]
+    fn counts_one_person_per_accepted_friend_with_a_live_share() {
+        let shares = vec![
+            share(1, "to_friend", true, None),
+            share(1, "mutual", true, None),
+            share(2, "to_friend", false, None),
+            share(3, "mutual", true, Some("2026-12-03T11:00:00Z")),
+            share(4, "to_friend", true, None),
+            share(2, "from_friend", true, None),
+        ];
+        assert_eq!(people_who_can_see(&shares, &[1, 2, 3], noon()), 1);
+    }
+
+    #[test]
+    fn a_share_that_has_not_expired_yet_counts() {
+        let later = vec![share(3, "to_friend", true, Some("2026-12-03T13:00:00Z"))];
+        assert_eq!(people_who_can_see(&later, &[3], noon()), 1);
+        let unreadable = vec![share(3, "to_friend", true, Some("tomorrow"))];
+        assert_eq!(people_who_can_see(&unreadable, &[3], noon()), 0);
+    }
+
+    #[test]
+    fn the_line_is_empty_for_nobody_and_names_the_count_otherwise() {
+        assert_eq!(visibility_line(0), "");
+        assert_eq!(visibility_line(1), "1 person can see your location now.");
+        assert_eq!(visibility_line(3), "3 people can see your location now.");
     }
 }

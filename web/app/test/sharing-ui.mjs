@@ -28,6 +28,8 @@ const {
   shareRowModel,
   shareStatus,
   shareWidens,
+  visibleToCount,
+  visibleToText,
 } = await import(sharingUrl);
 const sharingSource = await readFile(path.join(root, "web/app/sharing.js"), "utf8");
 const appSource = await readFile(path.join(root, "web/app/app.js"), "utf8");
@@ -556,6 +558,43 @@ await check("the Sharing with you strip lists live friends first and pulses only
   assert.equal(incomingRequestCount([], 9), 0, "an empty list has no requests");
   assert.match(appSource, /setPeopleLabel\(incomingRequestCount\(items, state\.user\?\.id\)\);/, "the People tab shows the incoming count");
   assert.match(pageSource, /<span id="friends-label">People<\/span>/, "the People tab label can carry the count");
+});
+
+await check("the quiet line counts people who can see my location now", () => {
+  const now = Date.parse("2026-12-03T12:00:00Z");
+  const friendships = [
+    { id: 1, status: "accepted", requester_id: 9, receiver_id: 2 },
+    { id: 2, status: "accepted", requester_id: 9, receiver_id: 3 },
+    { id: 3, status: "accepted", requester_id: 9, receiver_id: 4 },
+    { id: 4, status: "pending", requester_id: 9, receiver_id: 5 },
+  ];
+  const live = { friendship_id: 1, direction: "to_friend", is_active: true, expires_at: null };
+  const shares = [
+    live,
+    { friendship_id: 2, direction: "to_friend", is_active: false, expires_at: null },
+    { friendship_id: 3, direction: "mutual", is_active: true, expires_at: "2026-12-03T11:00:00Z" },
+    { friendship_id: 1, direction: "mutual", is_active: true, expires_at: null },
+    { friendship_id: 4, direction: "to_friend", is_active: true, expires_at: null },
+    { friendship_id: 2, direction: "from_friend", is_active: true, expires_at: null },
+  ];
+  assert.equal(visibleToCount(shares, friendships, now), 1, "one active, unexpired, accepted friend; paused, expired, pending and friend-to-me shares do not count");
+  assert.equal(visibleToCount([], friendships, now), 0, "no shares, no one can see");
+  assert.equal(
+    visibleToCount([{ ...live, friendship_id: 3, expires_at: "2026-12-03T13:00:00Z" }], friendships, now),
+    1,
+    "a share that has not expired yet counts",
+  );
+  assert.equal(visibleToText(0), "", "no line when nobody can see my location");
+  assert.equal(visibleToText(1), "1 person can see your location now.");
+  assert.equal(visibleToText(3), "3 people can see your location now.");
+  assert.ok(
+    pageSource.includes('<p id="shares-now" class="muted small hidden"></p>'),
+    "the line starts hidden under Who can see me",
+  );
+  assert.ok(
+    appSource.includes('visibleLine.classList.toggle("hidden", !visible);'),
+    "renderShares shows and hides the line",
+  );
 });
 
 console.log(`sharing UI checks passed: ${passed}`);

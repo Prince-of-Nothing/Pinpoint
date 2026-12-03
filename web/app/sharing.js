@@ -53,6 +53,35 @@ export function expiryText(share, now = Date.now()) {
   return `${expiry.getTime() <= at ? "expired" : "expires"} ${expiry.toLocaleString()}`;
 }
 
+/**
+ * How many people can see my location right now: one per accepted friendship
+ * that has an active, unexpired share of mine. The server shows a share only
+ * while it is active, so paused, expired and friend-to-me shares do not count.
+ */
+export function visibleToCount(shares = [], friendships = [], now = Date.now()) {
+  const accepted = new Set(
+    (Array.isArray(friendships) ? friendships : [])
+      .filter((f) => f && f.status === "accepted")
+      .map((f) => f.id),
+  );
+  const people = new Set();
+  for (const share of Array.isArray(shares) ? shares : []) {
+    if (!share || share.direction === "from_friend") continue;
+    if (!accepted.has(share.friendship_id)) continue;
+    if (shareStatus(share, now) !== "active") continue;
+    people.add(share.friendship_id);
+  }
+  return people.size;
+}
+
+/** The quiet sharing line, or "" when no one can see my location. */
+export function visibleToText(count) {
+  if (!count) return "";
+  return count === 1
+    ? "1 person can see your location now."
+    : `${count} people can see your location now.`;
+}
+
 /** Age of a friend's last published location, e.g. "5m ago" or "2d ago". */
 export function freshnessText(iso, now = Date.now()) {
   const at = new Date(iso).getTime();

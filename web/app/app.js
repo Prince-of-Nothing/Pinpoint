@@ -7,6 +7,7 @@ import { shouldFocusSearch } from "./search-shortcut.js";
 import { initNavigation, formatDistance } from "./nav.js";
 import { lineLengthMeters } from "./measure.js";
 import { createAdminConsole } from "./admin.js";
+import { createRecoveryDialog } from "./recovery.js";
 import { createSos } from "./sos.js";
 import {
   avatarHue,
@@ -102,6 +103,8 @@ function passwordTooShort(value) {
 
 // Emergency alert card. The flow lives in sos.js; the app supplies what it owns.
 const sosCard = createSos({ $, show, api, setStatus, refresh, fmtTime });
+// The one-time recovery code dialog. The flow lives in recovery.js.
+const recoveryDialog = createRecoveryDialog({ $, show, setStatus });
 
 async function api(path, { method = "GET", body } = {}) {
   const headers = { Accept: "application/json" };
@@ -209,8 +212,7 @@ function resetToLogin() {
   show($("admin-tab"), false);
   $("user-handle").textContent = "";
   adminConsole?.close();
-  show($("recovery-panel"), false);
-  $("recovery-code").textContent = "";
+  recoveryDialog.close();
   show($("login-panel"), true);
   clearPasswordFields();
   $("login-password").value = "";
@@ -1525,15 +1527,6 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("online", pollAll);
 
-function showRecoveryCode(code) {
-  $("recovery-code").textContent = code;
-  // A blocking step: "I saved it" stays off until the person confirms they stored the code.
-  $("recovery-ack").checked = false;
-  $("recovery-dismiss").disabled = true;
-  show($("recovery-panel"), true);
-  $("recovery-copy").focus({ preventScroll: true });
-}
-
 async function anonymousSignIn() {
   if (authBusy) return;
   authBusy = true;
@@ -1549,7 +1542,7 @@ async function anonymousSignIn() {
     if (!res.ok) throw new Error(body?.error?.message || `Anonymous sign-in failed (HTTP ${res.status})`);
     captureCsrf(res, body);
     state.user = body.user;
-    showRecoveryCode(body.recovery_code);
+    recoveryDialog.open(body.recovery_code);
     await enterApp();
     setStatus("Anonymous account created. Save the recovery code.");
   } catch (err) {
@@ -1574,7 +1567,7 @@ async function recoverAccount(code) {
     if (!res.ok) throw new Error(body?.error?.message || `Recovery failed (HTTP ${res.status})`);
     captureCsrf(res, body);
     state.user = body.user;
-    showRecoveryCode(body.recovery_code);
+    recoveryDialog.open(body.recovery_code);
     await enterApp();
     setStatus("Account recovered. The previous code is no longer valid.");
   } catch (err) {
@@ -2141,22 +2134,7 @@ $("recover-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   await recoverAccount($("recover-code").value.trim());
 });
-$("recovery-copy").addEventListener("click", async () => {
-  const code = $("recovery-code").textContent;
-  try {
-    await navigator.clipboard.writeText(code);
-    setStatus("Recovery code copied.");
-  } catch (_) {
-    setStatus("Select the code and copy it manually.", true);
-  }
-});
-$("recovery-ack").addEventListener("change", () => {
-  $("recovery-dismiss").disabled = !$("recovery-ack").checked;
-});
-$("recovery-dismiss").addEventListener("click", () => {
-  show($("recovery-panel"), false);
-  $("recovery-code").textContent = "";
-});
+recoveryDialog.bind();
 
 // Persistent SOS on the map. It opens the Emergency alert card in People and asks
 // the two-step question there; nothing is sent from the map itself.

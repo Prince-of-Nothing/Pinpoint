@@ -30,6 +30,7 @@ const SHARING_JS: &str = include_str!("../../web/app/sharing.js");
 const APPEARANCE_JS: &str = include_str!("../../web/app/appearance.js");
 const ADMIN_JS: &str = include_str!("../../web/app/admin.js");
 const SOS_JS: &str = include_str!("../../web/app/sos.js");
+const RECOVERY_JS: &str = include_str!("../../web/app/recovery.js");
 const ADMIN_OVERVIEW_JS: &str = include_str!("../../web/app/admin/overview.js");
 const ADMIN_USERS_JS: &str = include_str!("../../web/app/admin/users.js");
 const ADMIN_DIAGNOSTICS_JS: &str = include_str!("../../web/app/admin/diagnostics.js");
@@ -268,6 +269,7 @@ const MODULE_ROUTES: &[(&str, &str)] = &[
     ("/appearance.js", APPEARANCE_JS),
     ("/admin.js", ADMIN_JS),
     ("/sos.js", SOS_JS),
+    ("/recovery.js", RECOVERY_JS),
     ("/admin/overview.js", ADMIN_OVERVIEW_JS),
     ("/admin/users.js", ADMIN_USERS_JS),
     ("/admin/diagnostics.js", ADMIN_DIAGNOSTICS_JS),

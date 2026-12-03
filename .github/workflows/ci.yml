@@ -107,6 +107,8 @@ jobs:
         run: node web/app/test/sos-ui.mjs
       - name: SOS flow checks
         run: node web/app/test/sos-flow.mjs
+      - name: Recovery dialog checks
+        run: node web/app/test/recovery-dialog.mjs
       - name: Voice guidance checks
         run: node web/app/test/voice-guidance.mjs
       - name: Map layer checks

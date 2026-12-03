@@ -351,14 +351,14 @@ async fn apply_one(pool: &sqlx::PgPool, version: u32, name: &str, statements: &[
                 }
             }
             Err(error) if is_insufficient_privilege(&error) => {
-                eprintln!(
+                tracing::warn!(
                     "migration {version} ({name}): this role may not run `{statement}`: {error}"
                 );
                 let _ = step.rollback().await;
                 blocked += 1;
             }
             Err(error) => {
-                eprintln!("migration {version} ({name}) failed at `{statement}`: {error}");
+                tracing::warn!("migration {version} ({name}) failed at `{statement}`: {error}");
                 drop(step);
                 let _ = tx.rollback().await;
                 return Outcome::Failed;
@@ -367,7 +367,7 @@ async fn apply_one(pool: &sqlx::PgPool, version: u32, name: &str, statements: &[
     }
 
     if blocked > 0 {
-        eprintln!(
+        tracing::warn!(
             "migration {version} ({name}) is incomplete: {blocked} statement(s) need privileges this role lacks, usually ownership of a table or sequence. The service whose role owns it finishes the migration on its next boot."
         );
         let _ = tx.commit().await;
@@ -381,7 +381,7 @@ async fn apply_one(pool: &sqlx::PgPool, version: u32, name: &str, statements: &[
     .execute(&mut *tx)
     .await;
     if let Err(error) = recorded {
-        eprintln!("migration {version} ({name}) could not be recorded: {error}");
+        tracing::warn!("migration {version} ({name}) could not be recorded: {error}");
         let _ = tx.rollback().await;
         return Outcome::Failed;
     }

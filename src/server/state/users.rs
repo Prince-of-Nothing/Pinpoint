@@ -569,11 +569,11 @@ impl AppState {
         for (domain, statement) in statements {
             match sqlx::query(statement).bind(id).execute(pool).await {
                 Ok(result) if result.rows_affected() > 0 => {
-                    eprintln!("delete user {id}: {domain} rows={}", result.rows_affected());
+                    tracing::info!("delete user {id}: {domain} rows={}", result.rows_affected());
                 }
                 Ok(_) => {}
                 Err(error) => {
-                    eprintln!("delete user {id}: {domain} cleanup failed: {error}");
+                    tracing::warn!("delete user {id}: {domain} cleanup failed: {error}");
                     // Least-privilege roles may hold UPDATE but not DELETE.
                     let fallback = match domain {
                         "sessions" => Some(
@@ -592,12 +592,14 @@ impl AppState {
                     };
                     if let Some(fallback) = fallback {
                         match sqlx::query(fallback).bind(id).execute(pool).await {
-                            Ok(result) => eprintln!(
+                            Ok(result) => tracing::info!(
                                 "delete user {id}: {domain} fallback rows={}",
                                 result.rows_affected()
                             ),
                             Err(error) => {
-                                eprintln!("delete user {id}: {domain} fallback failed: {error}")
+                                tracing::warn!(
+                                    "delete user {id}: {domain} fallback failed: {error}"
+                                )
                             }
                         }
                     }
@@ -609,9 +611,9 @@ impl AppState {
             .fetch_optional(pool)
             .await
         {
-            Ok(Some(_)) => eprintln!("delete user {id}: user row retained after scrub"),
+            Ok(Some(_)) => tracing::warn!("delete user {id}: user row retained after scrub"),
             Ok(None) => {}
-            Err(error) => eprintln!("delete user {id}: verification failed: {error}"),
+            Err(error) => tracing::warn!("delete user {id}: verification failed: {error}"),
         }
     }
 

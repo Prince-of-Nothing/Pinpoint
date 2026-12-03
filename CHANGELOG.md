@@ -16,6 +16,7 @@ The per-item flagged list for this release is in
 - [FEATURE] Tracks: the Trips screen names your next distance milestone (10 km, 50 km, 100 km and so on) and how far there is to go.
 - [FEATURE] Route: when the offline route is recalculated after leaving the route, stops you have already passed are dropped, so it no longer doubles back to them.
 - [DOCS] Privacy: the public policy at `/privacy` now lists emergency alerts, check-ins, private notes, two-step sign-in, Google and GitHub sign-in, and the places, tracks and nicknames kept only on the device. It also says that sharing uses only the latest location, and that the private trail is the one history kept.
+- [INFRA] Server: account-deletion and migration diagnostics go through the tracing logger, with levels, instead of raw stderr lines.
 - [INFRA] Server: every response carries an `x-request-id`. A safe ID from the caller is echoed back; otherwise the server makes one, so a report can be matched to a request.
 - [INFRA] Web tests: the CI web-tests job runs the four static map and offline checks it was missing, and fails when a `web/app/test/*.mjs` file is neither run there nor declared browser-only.
 - [INFRA] Repository: a secret scan (gitleaks) checks each pushed or pull-request commit for credentials and private keys, and fails the check when it finds one.

@@ -263,7 +263,7 @@ impl AppState {
         {
             Ok(rows) => rows,
             Err(error) => {
-                eprintln!("warning: could not check place notes for encryption: {error}");
+                tracing::warn!("warning: could not check place notes for encryption: {error}");
                 return;
             }
         };
@@ -275,7 +275,7 @@ impl AppState {
                 self.note_field_at_rest(&label),
                 self.note_field_at_rest(&message),
             ) else {
-                eprintln!(
+                tracing::warn!(
                     "warning: could not encrypt place note {id}; leaving it for the next boot"
                 );
                 continue;
@@ -283,7 +283,7 @@ impl AppState {
             let photo_at_rest = match photo.as_deref().map(|p| self.note_field_at_rest(p)) {
                 Some(Ok(value)) => Some(value),
                 Some(Err(_)) => {
-                    eprintln!(
+                    tracing::warn!(
                         "warning: could not encrypt place note {id}; leaving it for the next boot"
                     );
                     continue;
@@ -307,7 +307,7 @@ impl AppState {
             }
         }
         if encrypted > 0 {
-            eprintln!("encrypted {encrypted} legacy private note row(s) at rest");
+            tracing::info!("encrypted {encrypted} legacy private note row(s) at rest");
         }
     }
 
@@ -397,7 +397,7 @@ impl AppState {
                 app
             }
             Err(e) => {
-                eprintln!(
+                tracing::warn!(
                     "warning: Postgres unavailable ({e}); running in-memory mode (data is not persisted)"
                 );
                 Self::for_owner(owner)
@@ -409,7 +409,7 @@ impl AppState {
         let Some(pool) = &self.pg else { return };
         let applied = crate::server::migrations::apply_migrations(pool).await;
         if !applied.is_empty() {
-            eprintln!("applied migrations: {:?}", applied);
+            tracing::info!("applied migrations: {:?}", applied);
         }
         if self.load_normalized().await {
             return;

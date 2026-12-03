@@ -62,7 +62,7 @@ impl AppState {
             .execute(pool)
             .await
         {
-            eprintln!("pinpoint_friendships upsert failed: {error}");
+            tracing::warn!("pinpoint_friendships upsert failed: {error}");
         }
     }
 

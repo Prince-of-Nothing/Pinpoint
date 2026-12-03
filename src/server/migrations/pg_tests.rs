@@ -28,11 +28,20 @@ impl Fixture {
             .connect_with(admin_options.clone())
             .await
             .expect("admin connection");
+        // Tests in this binary run in parallel. Two fixtures started in the same clock tick
+        // would share a role name, so the tag carries a process-wide counter as well.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let tag = format!("{}_{}", std::process::id(), nanos % 1_000_000_000);
+        let sequence = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tag = format!(
+            "{}_{}_{}",
+            std::process::id(),
+            nanos % 1_000_000_000,
+            sequence
+        );
         let fixture = Self {
             admin,
             admin_options,

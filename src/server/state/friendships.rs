@@ -72,5 +72,14 @@ impl AppState {
             .bind(id)
             .execute(pool)
             .await;
+        // Best effort. The shares table is the locations service's, so this role may be
+        // refused; reloads then ignore the orphaned rows (`Store::drop_orphaned_shares`).
+        if let Err(error) = sqlx::query("DELETE FROM pinpoint_shares WHERE friendship_id=$1")
+            .bind(id)
+            .execute(pool)
+            .await
+        {
+            tracing::info!("friendship {id}: share rows not removed here: {error}");
+        }
     }
 }

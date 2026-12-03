@@ -168,6 +168,19 @@ impl Store {
             .retain(|r| r.user_id.is_none_or(|id| !ids.contains(&id)));
         self.admin_audit.retain(|a| !ids.contains(&a.actor_id));
     }
+
+    /// Drop every share whose friendship is no longer in the store, and return how many.
+    ///
+    /// Unfriending removes the friendship and its shares in memory. With Postgres the share
+    /// rows used to stay behind, and the next reload brought them back as shares the owner
+    /// still saw. Reloading calls this, so an orphaned share is never served, whichever
+    /// role wrote the row.
+    pub(crate) fn drop_orphaned_shares(&mut self) -> usize {
+        let live: HashSet<i64> = self.friendships.iter().map(|f| f.id).collect();
+        let before = self.shares.len();
+        self.shares.retain(|s| live.contains(&s.friendship_id));
+        before - self.shares.len()
+    }
 }
 
 #[cfg(test)]
@@ -295,6 +308,25 @@ mod tests {
             expires_at: None,
             label: None,
         }
+    }
+
+    #[test]
+    fn a_share_whose_friendship_is_gone_is_dropped_and_the_rest_are_kept() {
+        let mut store = Store::new();
+        store.friendships = vec![friendship(1, 2, 3)];
+        store.shares = vec![share(10, 1, 2), share(11, 9, 2), share(12, 1, 3)];
+        assert_eq!(store.drop_orphaned_shares(), 1);
+        let kept: Vec<i64> = store.shares.iter().map(|s| s.id).collect();
+        assert_eq!(kept, vec![10, 12]);
+    }
+
+    #[test]
+    fn with_no_friendships_every_share_is_an_orphan() {
+        let mut store = Store::new();
+        store.shares = vec![share(10, 1, 2)];
+        assert_eq!(store.drop_orphaned_shares(), 1);
+        assert!(store.shares.is_empty());
+        assert_eq!(store.drop_orphaned_shares(), 0);
     }
 
     fn message(id: i64, sender_id: i64, recipient_id: i64) -> Message {

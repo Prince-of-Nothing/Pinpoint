@@ -64,6 +64,10 @@ Alternatives considered:
 - The Postgres tests become a prerequisite for each move. Running them needs a
   database and `PINPOINT_TEST_PG_ADMIN_URL`, so they are a release gate, not a
   pull-request check, until CI has a database job.
-- Known open bug, found while reading ADR 0028 and recorded in the backlog: with
-  Postgres, unfriending leaves the friendship's rows in `pinpoint_shares`. The fix
-  belongs in the friendship step above, with a Postgres test.
+- Known open bug, found while reading ADR 0028: with Postgres, unfriending leaves the
+  friendship's rows in `pinpoint_shares`. Reloads now drop any share whose friendship is
+  gone (`Store::drop_orphaned_shares`), so the rows are never served. The rows still
+  exist in the database. Removing them, and adding a foreign key from `pinpoint_shares`
+  to `pinpoint_friendships`, is left to the friendship step above. A foreign key across
+  two services needs a `REFERENCES` grant that one role cannot both give and use, so it
+  must be designed with a Postgres test.

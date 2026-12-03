@@ -451,6 +451,10 @@ impl AppState {
         }
         self.load_friendships(&mut store).await;
         self.load_locations_domain(&mut store).await;
+        let orphaned = store.drop_orphaned_shares();
+        if orphaned > 0 {
+            tracing::info!("ignored {orphaned} share row(s) whose friendship no longer exists");
+        }
         self.load_diagnostics(&mut store).await;
         if self.owner.owns_messages() {
             self.load_messages_domain(&mut store).await;

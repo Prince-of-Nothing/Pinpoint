@@ -185,9 +185,42 @@ impl PinpointAppUI {
                     self.prefs.background_interval_secs = interval;
                     self.save_prefs();
                 }
+                let battery = crate::platform::battery_percent();
+                let mut saver = self.prefs.battery_saver;
+                if ui
+                    .checkbox(&mut saver, "Battery saver: share at most every 5 minutes")
+                    .changed()
+                {
+                    self.prefs.battery_saver = saver;
+                    self.save_prefs();
+                    if crate::platform::background_location_running() {
+                        // A running service keeps the interval it started with,
+                        // so restart it with the new one.
+                        let next = crate::battery_policy::effective_interval_secs(
+                            interval, saver, battery,
+                        );
+                        let _ = crate::platform::stop_background_location();
+                        if let Err(error) = crate::platform::start_background_location(next) {
+                            self.app.set_error(Some(error));
+                        }
+                    }
+                }
+                let effective = crate::battery_policy::effective_interval_secs(
+                    interval,
+                    self.prefs.battery_saver,
+                    battery,
+                );
+                if battery.is_some_and(|p| p <= crate::battery_policy::LOW_BATTERY_PERCENT)
+                    && !self.prefs.battery_saver
+                {
+                    theme::caption(
+                        ui,
+                        "The battery is low, so sharing is less frequent until it recovers.",
+                    );
+                }
                 let running = crate::platform::background_location_running();
                 if running {
-                    ui.colored_label(theme::SUCCESS, format!("Running every {interval}s."));
+                    ui.colored_label(theme::SUCCESS, format!("Running every {effective}s."));
                     if ui.button("Stop background sharing").clicked() {
                         match crate::platform::stop_background_location() {
                             Ok(()) => self
@@ -211,7 +244,13 @@ impl PinpointAppUI {
                                     .to_string(),
                             ));
                         } else {
-                            match crate::platform::start_background_location(interval) {
+                            match crate::platform::start_background_location(
+                                crate::battery_policy::effective_interval_secs(
+                                    interval,
+                                    self.prefs.battery_saver,
+                                    battery,
+                                ),
+                            ) {
                                 Ok(()) => {
                                     self.prefs.background_interval_secs = interval;
                                     self.save_prefs();

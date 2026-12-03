@@ -323,6 +323,15 @@ impl GpsProvider for AndroidLastKnownGps {
     }
 }
 
+/// The battery level the platform last wrote to `<app data>/battery.json`, or
+/// `None` when no bridge writes it: on desktop, and on Android until its bridge
+/// is built. See `battery_policy`.
+pub fn battery_percent() -> Option<u8> {
+    let dir = app_data_dir()?;
+    let raw = std::fs::read_to_string(dir.join(crate::battery_policy::BATTERY_FILE)).ok()?;
+    crate::battery_policy::parse_battery_percent(&raw)
+}
+
 pub fn default_gps_provider() -> Box<dyn GpsProvider> {
     #[cfg(target_os = "android")]
     {

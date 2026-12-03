@@ -47,6 +47,25 @@ async fn an_unfriended_share_is_not_served_after_a_reload() {
         .await
         .expect("connection to the throwaway database");
 
+    // A share whose friendship is missing. A second startup must remove it from the database.
+    sqlx::query(
+        "INSERT INTO pinpoint_shares (id, friendship_id, owner_id, direction, precision_level, is_active) \
+         VALUES (30, 88, 2, 'to_friend', 'exact', true)",
+    )
+    .execute(&db)
+    .await
+    .expect("insert orphaned share");
+    drop(state);
+    let state = AppState::from_env_for(ServiceKind::All).await;
+    let orphans: i64 = sqlx::query_scalar("SELECT count(*) FROM pinpoint_shares WHERE id = 30")
+        .fetch_one(&db)
+        .await
+        .expect("count orphaned share");
+    assert_eq!(
+        orphans, 0,
+        "startup removes shares whose friendship is gone"
+    );
+
     // A friendship between users 2 and 3, and one share that belongs to it.
     sqlx::query(
         "INSERT INTO pinpoint_friendships (id, requester_id, receiver_id, requester_name, receiver_name, status) \

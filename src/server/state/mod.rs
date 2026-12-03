@@ -211,6 +211,32 @@ fn trust_proxy_from_env() -> bool {
 }
 
 /// Private notes are encrypted at rest, so a database-backed server refuses to start without a key.
+/// Delete share rows whose friendship no longer exists.
+///
+/// Unfriending used to delete the friendship row and leave its shares behind. Reloads now
+/// ignore such rows (`Store::drop_orphaned_shares`), and this removes them from the database
+/// as well. Only the role that owns `pinpoint_shares` may delete from it, so only the
+/// shares-owning service runs this, and a role without the privilege just logs a warning.
+async fn prune_orphaned_shares(pool: &sqlx::PgPool) {
+    match sqlx::query(
+        "DELETE FROM pinpoint_shares WHERE friendship_id NOT IN (SELECT id FROM pinpoint_friendships)",
+    )
+    .execute(pool)
+    .await
+    {
+        Ok(result) if result.rows_affected() > 0 => {
+            tracing::info!(
+                "removed {} share row(s) whose friendship no longer exists",
+                result.rows_affected()
+            );
+        }
+        Ok(_) => {}
+        Err(error) => {
+            tracing::warn!("could not remove share rows whose friendship is gone: {error}");
+        }
+    }
+}
+
 /// How many times the server tries to reach the database named by `DATABASE_URL`.
 const DATABASE_CONNECT_ATTEMPTS: u32 = 5;
 
@@ -430,6 +456,9 @@ impl AppState {
         let applied = crate::server::migrations::apply_migrations(pool).await;
         if !applied.is_empty() {
             tracing::info!("applied migrations: {:?}", applied);
+        }
+        if self.owner.owns_shares() {
+            prune_orphaned_shares(pool).await;
         }
         if self.load_normalized().await {
             return;

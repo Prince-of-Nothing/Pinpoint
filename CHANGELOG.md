@@ -16,6 +16,7 @@ The per-item flagged list for this release is in
 - [FEATURE] Tracks: the Trips screen names your next distance milestone (10 km, 50 km, 100 km and so on) and how far there is to go.
 - [FEATURE] Route: when the offline route is recalculated after leaving the route, stops you have already passed are dropped, so it no longer doubles back to them.
 - [DOCS] Privacy: the public policy at `/privacy` now lists emergency alerts, check-ins, private notes, two-step sign-in, Google and GitHub sign-in, and the places, tracks and nicknames kept only on the device. It also says that sharing uses only the latest location, and that the private trail is the one history kept.
+- [INFRA] CI: the iOS target is compiled on every pull request on a macOS runner. Until now only the release workflow built it, so an iOS break appeared at release time.
 - [INFRA] API reference: a test fails when a route the server registers is missing from `docs/reference/openapi.json`, or the reference lists a route that no longer exists.
 - [DOCS] API reference: `docs/reference/openapi.json` now lists the 70 paths and 81 operations the server registers, with cookie and CSRF security, the error envelope, and the request fields each handler reads. The earlier file described an archived backend (bearer tokens, validation errors) and listed 30 paths, several of which did not exist.
 - [FIX] Friends: unfriending no longer brings a friend's share back. With Postgres, the share rows outlived the friendship and reappeared on the next reload; reloads now drop any share whose friendship is gone.

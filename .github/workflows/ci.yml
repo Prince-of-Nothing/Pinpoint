@@ -278,6 +278,29 @@ jobs:
           path: target/release/pinpoint-desktop
           if-no-files-found: warn
 
+  client-ios:
+    # The iOS target compiles on a macOS runner. The release workflow builds the unsigned
+    # IPA; this job reports a break on the pull request that causes it.
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain with the iOS target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - name: Cache cargo registry and build output
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-ios-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - name: Check the iOS binary compiles (locked)
+        run: cargo check --locked --target aarch64-apple-ios --bin pinpoint-desktop
+
   release-windows:
     if: github.event_name == 'push'
     runs-on: windows-latest

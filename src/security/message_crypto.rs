@@ -448,6 +448,25 @@ mod tests {
         assert!(open(&bob, &alice.public_bundle(), 1, 2, &sealed, true).is_none());
     }
 
+    /// Every byte of the sealed recipient ciphertext is covered by the AEAD tag: flipping any
+    /// one of them, in turn, must make the message refuse to open.
+    #[test]
+    fn every_byte_of_the_recipient_ciphertext_is_authenticated() {
+        let (alice, bob) = pair();
+        let sealed = seal(&alice, &bob.public_bundle(), 1, 2, "secret").unwrap();
+        let original = B64.decode(&sealed.ciphertext_to).unwrap();
+        for index in 0..original.len() {
+            let mut bytes = original.clone();
+            bytes[index] ^= 0x80;
+            let mut tampered = sealed.clone();
+            tampered.ciphertext_to = B64.encode(bytes);
+            assert!(
+                open(&bob, &alice.public_bundle(), 1, 2, &tampered, true).is_none(),
+                "a change to byte {index} of the ciphertext opened"
+            );
+        }
+    }
+
     #[test]
     fn forged_signature_fails() {
         let (alice, bob) = pair();

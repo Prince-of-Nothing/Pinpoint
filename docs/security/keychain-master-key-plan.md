@@ -1,7 +1,6 @@
 # Plan: keep the fallback keychain master key out of the app-data folder
 
-Status: **Windows done (stricter policy). Linux passphrase decided, not built yet.
-Android and macOS open.** This is finding F-10 in
+Status: **Windows and Linux done. Android and macOS open.** This is finding F-10 in
 [threat-model-publish-readiness.md](threat-model-publish-readiness.md) and is
 tracked as SEC-47 (issue #705).
 
@@ -12,9 +11,12 @@ Decisions from the owner, 2026-12-04:
   The fallback is refused in `open_fallback` (`src/security/keychain.rs`), and
   its test checks that no folder or key file is created. An earlier DPAPI blob
   design was built and then replaced by this one.
-- **Headless Linux: passphrase at launch.** Use this when no Secret Service is
-  available. Derive the master key from the passphrase with Argon2id, not from a
-  stored file. Not built yet.
+- **Linux: passphrase at launch.** Used when no Secret Service is available.
+  The master key is derived from the passphrase with Argon2id (crate defaults)
+  and a random salt in `keychain.salt`. A check entry proves the passphrase on
+  later opens. The launch screen is `src/ui/keychain_gate.rs`. It was tested
+  with unit tests on Windows only. It has not been run on a Linux desktop.
+  Losing the passphrase means losing the keychain. Nothing recovers it.
 - **Android:** not decided. The owner has not answered whether to wait for the
   Keystore bridge. The bridge needs a device to test.
 - **macOS:** unchanged, still a plain `master.key` fallback until the owner

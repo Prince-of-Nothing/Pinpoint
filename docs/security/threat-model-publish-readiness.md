@@ -109,8 +109,8 @@ High = block publish. Medium = fix before launch. Low = track.
 
 - F-10 (issue #705): partly fixed. On Windows the file fallback is refused, so
   no secret is written to disk without Credential Manager (owner's stricter
-  choice). Headless Linux will use a passphrase at launch, not built yet.
-  Android Keystore and macOS are still open. See
+  choice). On Linux without a Secret Service the app asks for a passphrase at
+  launch. Android Keystore and macOS are still open. See
   [keychain-master-key-plan.md](keychain-master-key-plan.md).
 - F-8 (issue #706): code fixed, key ceremony open. A remote offline catalog is
   accepted only with a valid Ed25519 signature under a pinned key. No key is

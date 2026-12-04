@@ -414,15 +414,7 @@ pub struct PinpointAppUI {
     rt: Runtime,
     /// Current UI language (auto-detected from the OS locale; overridable).
     lang: Lang,
-    // Sign-in / sign-up form state
-    login_email: String,
-    login_password: String,
-    login_totp: String,
-    show_recover_form: bool,
-    recover_code_input: String,
-    register_email: String,
-    register_password: String,
-    register_full_name: String,
+    auth: state::AuthState,
     friends: state::FriendsState,
     // Today screen: private notes composer
     note_label: String,
@@ -468,8 +460,6 @@ pub struct PinpointAppUI {
     pin: state::PinLockState,
     /// Passphrase gate for the keychain, shown only when it must be unlocked first.
     keychain_gate: Option<keychain_gate::KeychainGate>,
-    /// Debounce the anonymous button so a double tap cannot create two accounts.
-    anonymous_busy_until: Option<std::time::Instant>,
     // Backend server setting (empty saved value = platform default)
     server_url_input: String,
     server_error: Option<String>,
@@ -507,14 +497,7 @@ impl PinpointAppUI {
             keychain_gate,
             rt: Runtime::new().expect("Failed to create tokio runtime"),
             lang: Lang::system(),
-            login_email: String::new(),
-            login_password: String::new(),
-            login_totp: String::new(),
-            show_recover_form: false,
-            recover_code_input: String::new(),
-            register_email: String::new(),
-            register_password: String::new(),
-            register_full_name: String::new(),
+            auth: state::AuthState::default(),
             friends: state::FriendsState::default(),
             note_label: String::new(),
             note_message: String::new(),
@@ -553,7 +536,6 @@ impl PinpointAppUI {
                 lock_enabled,
                 lock_remaining.map(|remaining| std::time::Instant::now() + remaining),
             ),
-            anonymous_busy_until: None,
             server_url_input: initial_server_url,
             server_error: None,
             prefs,
@@ -720,8 +702,8 @@ impl PinpointAppUI {
         self.app = app;
         self.session_restore_attempted = false;
         self.account.sessions_requested = false;
-        self.login_password.clear();
-        self.login_totp.clear();
+        self.auth.login_password.clear();
+        self.auth.login_totp.clear();
         self.account.mfa_code.clear();
         self.account.name.clear();
         self.prefs.server_url = if url == crate::platform::default_backend_url() {
@@ -1803,32 +1785,32 @@ impl PinpointAppUI {
                 ui.label(i18n::t(lang, key::SIGN_IN));
                 ui.add_space(8.0);
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.login_email)
+                    egui::TextEdit::singleline(&mut self.auth.login_email)
                         .hint_text("Email")
                         .desired_width(250.0),
                 );
                 ui.add_space(8.0);
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.login_password)
+                    egui::TextEdit::singleline(&mut self.auth.login_password)
                         .password(true)
                         .hint_text("Password")
                         .desired_width(250.0),
                 );
                 ui.add_space(8.0);
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.login_totp)
+                    egui::TextEdit::singleline(&mut self.auth.login_totp)
                         .hint_text("Authenticator code (if MFA is on)")
                         .desired_width(250.0),
                 );
                 ui.add_space(16.0);
                 if ui.button(i18n::t(lang, key::SIGN_IN)).clicked()
-                    && !self.login_email.is_empty()
-                    && !self.login_password.is_empty()
+                    && !self.auth.login_email.is_empty()
+                    && !self.auth.login_password.is_empty()
                 {
-                    let email = self.login_email.clone();
-                    let password = std::mem::take(&mut self.login_password);
+                    let email = self.auth.login_email.clone();
+                    let password = std::mem::take(&mut self.auth.login_password);
                     let totp = {
-                        let code = std::mem::take(&mut self.login_totp);
+                        let code = std::mem::take(&mut self.auth.login_totp);
                         let code = code.trim();
                         if code.is_empty() {
                             None

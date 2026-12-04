@@ -263,3 +263,19 @@ impl Default for AccountState {
         }
     }
 }
+
+/// State for the Auth group. See `PinpointAppUI`.
+#[derive(Default)]
+pub(super) struct AuthState {
+    // Sign-in / sign-up form state
+    pub(super) login_email: String,
+    pub(super) login_password: String,
+    pub(super) login_totp: String,
+    pub(super) show_recover_form: bool,
+    pub(super) recover_code_input: String,
+    pub(super) register_email: String,
+    pub(super) register_password: String,
+    pub(super) register_full_name: String,
+    /// Debounce the anonymous button so a double tap cannot create two accounts.
+    pub(super) anonymous_busy_until: Option<std::time::Instant>,
+}

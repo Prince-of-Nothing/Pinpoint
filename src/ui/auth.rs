@@ -32,14 +32,14 @@ impl PinpointAppUI {
                 ui.add_space(8.0);
                 let field_width = if compact { 300.0 } else { 250.0 };
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.login_email)
+                    egui::TextEdit::singleline(&mut self.auth.login_email)
                         .hint_text("Email")
                         .char_limit(254)
                         .desired_width(field_width),
                 );
                 ui.add_space(8.0);
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.login_password)
+                    egui::TextEdit::singleline(&mut self.auth.login_password)
                         .password(true)
                         .hint_text("Password")
                         .char_limit(128)
@@ -47,20 +47,20 @@ impl PinpointAppUI {
                 );
                 ui.add_space(8.0);
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.login_totp)
+                    egui::TextEdit::singleline(&mut self.auth.login_totp)
                         .hint_text("Authenticator code (if MFA is on)")
                         .char_limit(6)
                         .desired_width(field_width),
                 );
                 ui.add_space(16.0);
                 if theme::primary_button(ui, "Sign in").clicked()
-                    && !self.login_email.is_empty()
-                    && !self.login_password.is_empty()
+                    && !self.auth.login_email.is_empty()
+                    && !self.auth.login_password.is_empty()
                 {
-                    let email = self.login_email.clone();
-                    let password = std::mem::take(&mut self.login_password);
+                    let email = self.auth.login_email.clone();
+                    let password = std::mem::take(&mut self.auth.login_password);
                     let totp = {
-                        let code = std::mem::take(&mut self.login_totp);
+                        let code = std::mem::take(&mut self.auth.login_totp);
                         let code = code.trim();
                         if code.is_empty() {
                             None
@@ -88,6 +88,7 @@ impl PinpointAppUI {
             let now = std::time::Instant::now();
             let anonymous_busy = self.app.is_loading()
                 || self
+                    .auth
                     .anonymous_busy_until
                     .map(|until| until > now)
                     .unwrap_or(false);
@@ -96,33 +97,33 @@ impl PinpointAppUI {
                     .add_enabled(!anonymous_busy, egui::Button::new("Continue anonymously"))
                     .clicked()
                 {
-                    self.anonymous_busy_until = Some(now + std::time::Duration::from_secs(5));
+                    self.auth.anonymous_busy_until = Some(now + std::time::Duration::from_secs(5));
                     self.spawn_action(PendingAction::AnonymousSignIn, ctx);
                 }
                 if ui.button("Recover with code").clicked() {
-                    self.show_recover_form = !self.show_recover_form;
+                    self.auth.show_recover_form = !self.auth.show_recover_form;
                 }
             });
-            if self.show_recover_form {
+            if self.auth.show_recover_form {
                 ui.add_space(8.0);
                 theme::card(ui, |ui| {
                     ui.label("Recover anonymous account");
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.recover_code_input)
+                        egui::TextEdit::singleline(&mut self.auth.recover_code_input)
                             .hint_text("Recovery code")
                             .char_limit(64)
                             .desired_width(field_width),
                     );
                     ui.horizontal(|ui| {
                         if theme::primary_button(ui, "Recover").clicked()
-                            && !self.recover_code_input.trim().is_empty()
+                            && !self.auth.recover_code_input.trim().is_empty()
                         {
-                            let code = std::mem::take(&mut self.recover_code_input);
+                            let code = std::mem::take(&mut self.auth.recover_code_input);
                             self.spawn_action(PendingAction::RecoverAnonymous { code }, ctx);
                         }
                         if ui.button("Cancel").clicked() {
-                            self.show_recover_form = false;
-                            self.recover_code_input.clear();
+                            self.auth.show_recover_form = false;
+                            self.auth.recover_code_input.clear();
                         }
                     });
                 });
@@ -140,7 +141,7 @@ impl PinpointAppUI {
         let blocked = self.update_dialog_open || self.crash.dialog.is_some();
         if super::escape_dismisses(ctx.input(|i| i.key_pressed(egui::Key::Escape)), blocked) {
             self.app.data().lock().unwrap().recovery_code = None;
-            self.show_recover_form = false;
+            self.auth.show_recover_form = false;
             return;
         }
         let mut copy = false;
@@ -183,7 +184,7 @@ impl PinpointAppUI {
         }
         if dismiss {
             self.app.data().lock().unwrap().recovery_code = None;
-            self.show_recover_form = false;
+            self.auth.show_recover_form = false;
         }
     }
 
@@ -213,14 +214,14 @@ impl PinpointAppUI {
                 ui.add_space(10.0);
                 let field_width = if compact { 300.0 } else { 200.0 };
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.register_email)
+                    egui::TextEdit::singleline(&mut self.auth.register_email)
                         .hint_text("Email")
                         .char_limit(254)
                         .desired_width(field_width),
                 );
                 ui.add_space(5.0);
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.register_password)
+                    egui::TextEdit::singleline(&mut self.auth.register_password)
                         .password(true)
                         .hint_text("Password")
                         .char_limit(128)
@@ -228,7 +229,7 @@ impl PinpointAppUI {
                 );
                 ui.add_space(5.0);
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.register_full_name)
+                    egui::TextEdit::singleline(&mut self.auth.register_full_name)
                         .hint_text("Full Name")
                         .char_limit(100)
                         .desired_width(field_width),
@@ -240,18 +241,18 @@ impl PinpointAppUI {
                         // Validate with the server's own rules before sending;
                         // the server counts characters, not UTF-8 bytes.
                         let check = crate::security::validation::validate_registration_form(
-                            &self.register_email,
-                            &self.register_password,
+                            &self.auth.register_email,
+                            &self.auth.register_password,
                         );
                         if !check.is_valid() {
                             self.app.set_error(Some(check.errors.join("; ")));
                         } else {
-                            let password = std::mem::take(&mut self.register_password);
+                            let password = std::mem::take(&mut self.auth.register_password);
                             self.spawn_action(
                                 PendingAction::Register {
-                                    email: self.register_email.clone(),
+                                    email: self.auth.register_email.clone(),
                                     password,
-                                    full_name: self.register_full_name.clone(),
+                                    full_name: self.auth.register_full_name.clone(),
                                 },
                                 ctx,
                             );

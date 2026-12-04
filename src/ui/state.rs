@@ -102,3 +102,13 @@ pub(super) struct TrackState {
     pub(super) selected: Option<String>,
     pub(super) import_text: String,
 }
+
+/// State for the Bookmarks group. See `PinpointAppUI`.
+#[derive(Default)]
+pub(super) struct BookmarkState {
+    // Bookmarks
+    pub(super) name: String,
+    pub(super) lat: String,
+    pub(super) lon: String,
+    pub(super) import_text: String,
+}

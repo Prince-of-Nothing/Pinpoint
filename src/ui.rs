@@ -461,11 +461,7 @@ pub struct PinpointAppUI {
     /// The friend whose nickname is being edited, and the text typed so far.
     nickname_target: Option<i64>,
     nickname_draft: String,
-    // Bookmarks
-    bookmark_name: String,
-    bookmark_lat: String,
-    bookmark_lon: String,
-    bookmark_import_text: String,
+    bookmarks: state::BookmarkState,
     // Profile
     profile_name: String,
     diagnostic_category: String,
@@ -601,10 +597,7 @@ impl PinpointAppUI {
             nickname_cache: None,
             nickname_target: None,
             nickname_draft: String::new(),
-            bookmark_name: String::new(),
-            bookmark_lat: String::new(),
-            bookmark_lon: String::new(),
-            bookmark_import_text: String::new(),
+            bookmarks: state::BookmarkState::default(),
             profile_name: String::new(),
             diagnostic_category: "map".to_string(),
             diagnostic_message: String::new(),

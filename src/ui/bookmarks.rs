@@ -77,33 +77,33 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             theme::card_title(ui, "Add place");
             ui.add(
-                egui::TextEdit::singleline(&mut self.bookmark_name)
+                egui::TextEdit::singleline(&mut self.bookmarks.name)
                     .hint_text("Name")
                     .desired_width(200.0),
             );
             ui.add(
-                egui::TextEdit::singleline(&mut self.bookmark_lat)
+                egui::TextEdit::singleline(&mut self.bookmarks.lat)
                     .hint_text("Latitude")
                     .desired_width(120.0),
             );
             ui.add(
-                egui::TextEdit::singleline(&mut self.bookmark_lon)
+                egui::TextEdit::singleline(&mut self.bookmarks.lon)
                     .hint_text("Longitude")
                     .desired_width(120.0),
             );
             if theme::primary_button(ui, "Save").clicked() {
-                match parse_bookmark_location(&self.bookmark_lat, &self.bookmark_lon) {
+                match parse_bookmark_location(&self.bookmarks.lat, &self.bookmarks.lon) {
                     Ok((lat, lon)) => {
-                        let name = if self.bookmark_name.trim().is_empty() {
+                        let name = if self.bookmarks.name.trim().is_empty() {
                             "Saved place".to_string()
                         } else {
-                            self.bookmark_name.clone()
+                            self.bookmarks.name.clone()
                         };
                         store.add(&name, lat, lon);
                         self.app.refresh_bookmarks();
-                        self.bookmark_name.clear();
-                        self.bookmark_lat.clear();
-                        self.bookmark_lon.clear();
+                        self.bookmarks.name.clear();
+                        self.bookmarks.lat.clear();
+                        self.bookmarks.lon.clear();
                         self.app
                             .set_notice(Some("Place saved on-device.".to_string()));
                     }
@@ -123,13 +123,13 @@ impl PinpointAppUI {
                 .color(theme::MUTED),
             );
             ui.add(
-                egui::TextEdit::multiline(&mut self.bookmark_import_text)
+                egui::TextEdit::multiline(&mut self.bookmarks.import_text)
                     .hint_text("{\"type\":\"FeatureCollection\",...}")
                     .desired_rows(6)
                     .desired_width(ui.available_width()),
             );
             if ui.button("Import GeoJSON").clicked() {
-                match store.import_geojson(&self.bookmark_import_text) {
+                match store.import_geojson(&self.bookmarks.import_text) {
                     Ok(summary) => {
                         self.app.refresh_bookmarks();
                         let message = format!(
@@ -140,7 +140,7 @@ impl PinpointAppUI {
                             summary.over_limit
                         );
                         if summary.imported > 0 {
-                            self.bookmark_import_text.clear();
+                            self.bookmarks.import_text.clear();
                             self.app.set_notice(Some(message));
                         } else {
                             self.app

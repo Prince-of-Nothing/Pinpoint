@@ -40,7 +40,7 @@ use crate::i18n::{self, key, Lang};
 use crate::osm::OsmClient;
 use crash_dialog::CrashDialog;
 use eframe::egui::{self, Align, RichText};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tokio::runtime::Runtime;
 
 /// Desktop width (pt) at which the drawer moves from a bottom sheet to a
@@ -416,12 +416,7 @@ pub struct PinpointAppUI {
     lang: Lang,
     auth: state::AuthState,
     friends: state::FriendsState,
-    // Today screen: private notes composer
-    note_label: String,
-    note_message: String,
-    /// Draft of the last note the server confirmed, so the composer clears
-    /// only after the POST succeeds (and only if it was not edited since).
-    note_saved: Arc<Mutex<Option<(String, String)>>>,
+    today: state::TodayState,
     sharing: state::SharingState,
     map_view: state::MapViewState,
     // Places screen
@@ -499,9 +494,7 @@ impl PinpointAppUI {
             lang: Lang::system(),
             auth: state::AuthState::default(),
             friends: state::FriendsState::default(),
-            note_label: String::new(),
-            note_message: String::new(),
-            note_saved: Arc::new(Mutex::new(None)),
+            today: state::TodayState::default(),
             sharing: state::SharingState::default(),
             map_view: state::MapViewState::default(),
             poi_category: "food".to_string(),
@@ -1006,7 +999,7 @@ impl PinpointAppUI {
 
     fn spawn_action(&mut self, action: PendingAction, ctx: &egui::Context) {
         let app = Arc::clone(&self.app);
-        let note_saved = Arc::clone(&self.note_saved);
+        let note_saved = Arc::clone(&self.today.saved);
         let restore_draft = Arc::clone(&self.messages.draft_restore);
         let repaint = ctx.clone();
         self.rt.spawn(async move {

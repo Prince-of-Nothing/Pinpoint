@@ -279,3 +279,23 @@ pub(super) struct AuthState {
     /// Debounce the anonymous button so a double tap cannot create two accounts.
     pub(super) anonymous_busy_until: Option<std::time::Instant>,
 }
+
+/// State for the Today group. See `PinpointAppUI`.
+pub(super) struct TodayState {
+    // Today screen: private notes composer
+    pub(super) label: String,
+    pub(super) message: String,
+    /// Draft of the last note the server confirmed, so the composer clears
+    /// only after the POST succeeds (and only if it was not edited since).
+    pub(super) saved: Arc<Mutex<Option<(String, String)>>>,
+}
+
+impl Default for TodayState {
+    fn default() -> Self {
+        Self {
+            label: String::new(),
+            message: String::new(),
+            saved: Arc::new(Mutex::new(None)),
+        }
+    }
+}

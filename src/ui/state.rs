@@ -136,3 +136,15 @@ impl Default for SharingState {
         }
     }
 }
+
+/// State for the Friends group. See `PinpointAppUI`.
+#[derive(Default)]
+pub(super) struct FriendsState {
+    // Friends screen
+    pub(super) handle: String,
+    /// Nicknames on this device, read once and refreshed after each save.
+    pub(super) nickname_cache: Option<std::collections::BTreeMap<i64, String>>,
+    /// The friend whose nickname is being edited, and the text typed so far.
+    pub(super) nickname_target: Option<i64>,
+    pub(super) nickname_draft: String,
+}

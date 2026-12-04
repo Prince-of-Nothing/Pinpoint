@@ -423,8 +423,7 @@ pub struct PinpointAppUI {
     register_email: String,
     register_password: String,
     register_full_name: String,
-    // Friends screen
-    friend_handle: String,
+    friends: state::FriendsState,
     // Today screen: private notes composer
     note_label: String,
     note_message: String,
@@ -452,11 +451,6 @@ pub struct PinpointAppUI {
     /// Arrival and leave state for saved places (see `ui/place_watch.rs`).
     place_watch: crate::place_alerts::PlaceWatch,
     place_last_check: Option<std::time::Instant>,
-    /// Nicknames on this device, read once and refreshed after each save.
-    nickname_cache: Option<std::collections::BTreeMap<i64, String>>,
-    /// The friend whose nickname is being edited, and the text typed so far.
-    nickname_target: Option<i64>,
-    nickname_draft: String,
     bookmarks: state::BookmarkState,
     // Profile
     profile_name: String,
@@ -567,7 +561,7 @@ impl PinpointAppUI {
             register_email: String::new(),
             register_password: String::new(),
             register_full_name: String::new(),
-            friend_handle: String::new(),
+            friends: state::FriendsState::default(),
             note_label: String::new(),
             note_message: String::new(),
             note_saved: Arc::new(Mutex::new(None)),
@@ -585,9 +579,6 @@ impl PinpointAppUI {
             tracks: state::TrackState::default(),
             place_watch: crate::place_alerts::PlaceWatch::default(),
             place_last_check: None,
-            nickname_cache: None,
-            nickname_target: None,
-            nickname_draft: String::new(),
             bookmarks: state::BookmarkState::default(),
             profile_name: String::new(),
             diagnostic_category: "map".to_string(),

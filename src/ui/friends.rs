@@ -114,7 +114,7 @@ impl PinpointAppUI {
                 .filter(|f| f.status == "accepted")
                 .cloned()
                 .collect();
-            if self.nickname_target.is_some() {
+            if self.friends.nickname_target.is_some() {
                 self.draw_nickname_editor(ui);
             }
             if accepted.is_empty() {
@@ -150,8 +150,8 @@ impl PinpointAppUI {
                                 }
                             }
                             if ui.button("Nickname").clicked() {
-                                self.nickname_target = Some(friend_id);
-                                self.nickname_draft = nickname.clone().unwrap_or_default();
+                                self.friends.nickname_target = Some(friend_id);
+                                self.friends.nickname_draft = nickname.clone().unwrap_or_default();
                             }
                             if ui.button("Message").clicked() {
                                 self.select_message_friend(friend_id, ctx);
@@ -181,18 +181,18 @@ impl PinpointAppUI {
             theme::card_title(ui, "Add Friend");
             ui.add_space(4.0);
             ui.add(
-                egui::TextEdit::singleline(&mut self.friend_handle)
+                egui::TextEdit::singleline(&mut self.friends.handle)
                     .hint_text("Username (calm-otter-42)")
                     .desired_width(220.0),
             );
             ui.label("Usernames are exact-match; badges shown here are handles.");
             ui.add_space(8.0);
             if theme::primary_button(ui, "Send Request").clicked()
-                && !self.friend_handle.trim().is_empty()
+                && !self.friends.handle.trim().is_empty()
             {
                 self.spawn_action(
                     PendingAction::SendFriendRequest {
-                        handle: self.friend_handle.clone(),
+                        handle: self.friends.handle.clone(),
                     },
                     ctx,
                 );
@@ -244,20 +244,20 @@ impl PinpointAppUI {
     /// The nicknames on this device. The file is read once and kept until a
     /// nickname is saved.
     fn nicknames_snapshot(&mut self) -> std::collections::BTreeMap<i64, String> {
-        if self.nickname_cache.is_none() {
-            self.nickname_cache = Some(
+        if self.friends.nickname_cache.is_none() {
+            self.friends.nickname_cache = Some(
                 crate::nicknames::NicknameStore::default_location()
                     .load()
                     .unwrap_or_default(),
             );
         }
-        self.nickname_cache.clone().unwrap_or_default()
+        self.friends.nickname_cache.clone().unwrap_or_default()
     }
 
     /// The nickname editor: a text box, Save and Cancel. It says plainly that the
     /// nickname stays on this device.
     fn draw_nickname_editor(&mut self, ui: &mut egui::Ui) {
-        let Some(target) = self.nickname_target else {
+        let Some(target) = self.friends.nickname_target else {
             return;
         };
         ui.vertical(|ui| {
@@ -267,7 +267,7 @@ impl PinpointAppUI {
             );
             ui.horizontal(|ui| {
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.nickname_draft)
+                    egui::TextEdit::singleline(&mut self.friends.nickname_draft)
                         .char_limit(crate::nicknames::MAX_NICKNAME_CHARS)
                         .hint_text("Nickname"),
                 );
@@ -275,20 +275,20 @@ impl PinpointAppUI {
                     self.save_nickname(target);
                 }
                 if ui.button("Cancel").clicked() {
-                    self.nickname_target = None;
-                    self.nickname_draft.clear();
+                    self.friends.nickname_target = None;
+                    self.friends.nickname_draft.clear();
                 }
             });
         });
     }
 
     fn save_nickname(&mut self, friend_id: i64) {
-        let draft = self.nickname_draft.clone();
+        let draft = self.friends.nickname_draft.clone();
         match crate::nicknames::NicknameStore::default_location().set(friend_id, &draft) {
             Ok(()) => {
-                self.nickname_cache = None;
-                self.nickname_target = None;
-                self.nickname_draft.clear();
+                self.friends.nickname_cache = None;
+                self.friends.nickname_target = None;
+                self.friends.nickname_draft.clear();
                 self.app
                     .set_notice(Some("Nickname saved on this device.".to_string()));
             }

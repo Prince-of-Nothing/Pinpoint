@@ -144,6 +144,10 @@ pub struct PinpointApp {
     message_key_published: Arc<AtomicBool>,
     /// Set when the UI swaps to a new backend; the polling thread exits.
     auto_refresh_stop: Arc<AtomicBool>,
+    /// Which live streams are open, and how many message signals arrived (ADR 0030).
+    live: Arc<crate::live::LiveStatus>,
+    /// Lets background tasks ask the UI to draw again after their data changed.
+    repaint_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
@@ -232,6 +236,8 @@ impl PinpointApp {
             message_identity: Arc::new(Mutex::new(None)),
             message_key_published: Arc::new(AtomicBool::new(false)),
             auto_refresh_stop: Arc::new(AtomicBool::new(false)),
+            live: Arc::new(crate::live::LiveStatus::default()),
+            repaint_hook: Mutex::new(None),
         }
     }
 
@@ -256,9 +262,11 @@ impl PinpointApp {
         self.backend.backend_url().to_string()
     }
 
-    /// Spawn the realtime polling loop (default ≤30s, settings-configurable,
-    /// 0 disables via refresh_interval_secs — here clamped to ≥5s when on).
-    /// One thread, never blocks the UI thread; only runs while signed in.
+    /// Start live updates (ADR 0030) and the timed refresh. One thread, never blocks the UI
+    /// thread; the streams and the timer only run while signed in and online.
+    ///
+    /// Messages and locations arrive as signals on their own streams. The timer covers
+    /// everything else, and covers the two areas too while their stream is down.
     pub fn start_auto_refresh(app: Arc<Self>) {
         std::thread::spawn(move || {
             let rt = match tokio::runtime::Runtime::new() {
@@ -266,6 +274,23 @@ impl PinpointApp {
                 Err(_) => return,
             };
             rt.block_on(async move {
+                for channel in [
+                    crate::live::Channel::Messages,
+                    crate::live::Channel::Locations,
+                ] {
+                    let (active_app, signal_app) = (Arc::clone(&app), Arc::clone(&app));
+                    tokio::spawn(crate::live::follow(
+                        app.backend(),
+                        channel,
+                        Arc::clone(&app.live),
+                        Arc::clone(&app.auto_refresh_stop),
+                        move || active_app.is_signed_in() && !active_app.is_offline_mode(),
+                        move |signal| {
+                            let app = Arc::clone(&signal_app);
+                            async move { app.on_live_signal(channel, signal).await }
+                        },
+                    ));
+                }
                 loop {
                     if app.auto_refresh_stop.load(Ordering::Relaxed) {
                         break;
@@ -286,7 +311,14 @@ impl PinpointApp {
                         break;
                     }
                     if app.is_signed_in() && !app.is_offline_mode() {
-                        let _ = app.refresh_all().await;
+                        if app.live.is_connected(crate::live::Channel::Messages)
+                            && app.live.is_connected(crate::live::Channel::Locations)
+                        {
+                            // Both areas arrive as signals; only the rest is left to the timer.
+                            let _ = app.refresh_today().await;
+                        } else {
+                            let _ = app.refresh_all().await;
+                        }
                     }
                 }
             });
@@ -297,6 +329,57 @@ impl PinpointApp {
     /// before replacing the app on a backend switch.
     pub fn stop_auto_refresh(&self) {
         self.auto_refresh_stop.store(true, Ordering::Relaxed);
+    }
+
+    /// Live stream state and the message-signal counter, read by the messages screen.
+    pub fn live(&self) -> &crate::live::LiveStatus {
+        &self.live
+    }
+
+    /// Register the UI's repaint request, so a signal that changes the data draws at once.
+    pub fn set_repaint_hook(&self, hook: impl Fn() + Send + Sync + 'static) {
+        *self
+            .repaint_hook
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(hook));
+    }
+
+    fn request_repaint(&self) {
+        let hook = self
+            .repaint_hook
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+
+    /// Fetch again what a live signal says changed (ADR 0030). A resync fetches everything.
+    async fn on_live_signal(
+        self: &Arc<Self>,
+        channel: crate::live::Channel,
+        signal: crate::live::Signal,
+    ) {
+        use crate::live::{Channel, Signal};
+        match (channel, signal) {
+            (_, Signal::Resync) => {
+                let _ = self.refresh_all().await;
+            }
+            (Channel::Messages, Signal::Changed) => {
+                let _ = self.refresh_messages().await;
+            }
+            (Channel::Locations, Signal::Changed) => {
+                let _ = self.refresh_friendships().await;
+                let _ = self.refresh_shares().await;
+                let _ = self.refresh_friend_locations().await;
+            }
+        }
+        // The messages screen reloads an open thread when it sees the counter move.
+        if channel == Channel::Messages || signal == Signal::Resync {
+            self.live.bump_messages();
+        }
+        self.request_repaint();
     }
 
     /// Drop the persisted session and per-user E2E key. Used when switching

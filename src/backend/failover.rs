@@ -387,6 +387,21 @@ impl MfaBackend for FailoverBackend {
     }
 }
 
+impl super::LiveBackend for FailoverBackend {
+    fn open_event_stream<'a>(
+        &'a self,
+        path: &'a str,
+    ) -> super::BackendFuture<'a, reqwest::Response> {
+        Box::pin(async move {
+            self.try_all("open_event_stream", |b| {
+                let b = b.clone();
+                async move { b.open_event_stream(path).await }
+            })
+            .await
+        })
+    }
+}
+
 impl MessagingBackend for FailoverBackend {
     fn publish_message_key<'a>(&'a self, bundle: &'a MessagePublicBundle) -> BackendFuture<'a, ()> {
         Box::pin(async move {

@@ -30,6 +30,8 @@ pub mod gpx;
 pub mod i18n;
 pub mod kml;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod live;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod local_route;
 pub mod logging;
 #[cfg(not(target_arch = "wasm32"))]

@@ -111,6 +111,9 @@ impl SessionSnapshot {
 pub struct ApiClient {
     backend_url: String,
     http: reqwest::Client,
+    /// Client for live streams (ADR 0030). It has no total timeout, because a stream stays
+    /// open for hours; the read timeout is what notices a dead connection.
+    stream_http: reqwest::Client,
     session: Arc<Mutex<Option<Session>>>,
 }
 
@@ -125,15 +128,47 @@ impl ApiClient {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(15))
             .build()?;
+        // The server sends a comment every 20 s, so 60 s of silence means the connection is gone.
+        let stream_http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(60))
+            .build()?;
         Ok(Self {
             backend_url,
             http,
+            stream_http,
             session: Arc::new(Mutex::new(None)),
         })
     }
 
     pub fn backend_url(&self) -> &str {
         &self.backend_url
+    }
+
+    /// Open a live event stream (ADR 0030), such as `/api/v1/messages/stream`. Returns once
+    /// the headers arrive; the body keeps streaming until the caller drops it.
+    pub async fn open_stream(&self, path: &str) -> anyhow::Result<reqwest::Response> {
+        let url = format!("{}{}", self.backend_url, path);
+        let mut request = self
+            .stream_http
+            .get(&url)
+            .header("Accept", "text/event-stream");
+        if let Some(session) = self.session_snapshot() {
+            if !session.cookies.is_empty() {
+                request = request.header("Cookie", session.cookies.join("; "));
+            }
+        }
+        let response = request.send().await?;
+        let status = response.status();
+        let event_stream = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("text/event-stream"));
+        if !status.is_success() || !event_stream {
+            anyhow::bail!("live updates answered {status} without an event stream");
+        }
+        Ok(response)
     }
 
     /// True while a session cookie (and therefore an authenticated client
@@ -1357,6 +1392,15 @@ fn format_api_error(status: reqwest::StatusCode, body: &str, fallback: &str) -> 
 // ── Backend trait adapter ──────────────────────────────────────────────────
 // Implements the modular backend abstraction so app/UI code can target
 // `backend::Backend` while this file remains the canonical REST v1 adapter.
+
+impl crate::backend::LiveBackend for ApiClient {
+    fn open_event_stream<'a>(
+        &'a self,
+        path: &'a str,
+    ) -> crate::backend::BackendFuture<'a, reqwest::Response> {
+        Box::pin(self.open_stream(path))
+    }
+}
 
 impl crate::backend::SessionBackend for ApiClient {
     fn backend_url(&self) -> &str {

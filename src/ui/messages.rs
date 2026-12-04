@@ -16,24 +16,34 @@ impl PinpointAppUI {
             self.message_loaded = true;
             self.spawn_action(PendingAction::RefreshMessages, ctx);
         }
+        // Live updates (ADR 0030): a message signal reloads the open thread at once. The
+        // five-second timer runs only while the messages stream is down.
+        let refreshes = self.app.live().message_refreshes();
+        let signal_due = refreshes != self.message_seen_refreshes;
+        self.message_seen_refreshes = refreshes;
+        let live = self.app.live().is_connected(crate::live::Channel::Messages);
         let now = std::time::Instant::now();
-        if self
-            .message_poll_at
-            .is_none_or(|last| now.duration_since(last).as_secs() >= 5)
-        {
+        let timer_due = !live
+            && self
+                .message_poll_at
+                .is_none_or(|last| now.duration_since(last).as_secs() >= 5);
+        if timer_due {
             self.message_poll_at = Some(now);
-            // An open thread must show incoming messages without a manual
-            // re-entry; the inbox only needs its own refresh when closed.
-            match self.message_selected {
-                Some(friend_id) => {
-                    self.spawn_action(PendingAction::LoadMessageThread { friend_id }, ctx);
-                }
-                None => {
-                    self.spawn_action(PendingAction::RefreshMessages, ctx);
-                }
-            }
         }
-        ctx.request_repaint_after(std::time::Duration::from_secs(5));
+        // An open thread must show incoming messages without a manual re-entry; the inbox
+        // only needs its own refresh when closed.
+        match self.message_selected {
+            Some(friend_id) if signal_due || timer_due => {
+                self.spawn_action(PendingAction::LoadMessageThread { friend_id }, ctx);
+            }
+            None if timer_due => {
+                self.spawn_action(PendingAction::RefreshMessages, ctx);
+            }
+            _ => {}
+        }
+        if !live {
+            ctx.request_repaint_after(std::time::Duration::from_secs(5));
+        }
 
         let (conversations, peer, messages, unread) = {
             let data = self.app.data();

@@ -1467,14 +1467,15 @@ $("message-verify")?.addEventListener("click", () => {
   renderMessageSafety();
   $("message-status").textContent = "Safety number verified on this device.";
 });
+// A signal that arrives during a refresh is queued and answered once it ends, so no
+// change is lost.
+let messagePollQueued = false;
 async function pollMessages() {
-  if (
-    !state.user ||
-    state.user.must_change_password ||
-    state.friendshipCount === 0 ||
-    document.hidden ||
-    messagePollBusy
-  )
+  if (messagePollBusy) {
+    messagePollQueued = true;
+    return;
+  }
+  if (!state.user || state.user.must_change_password || state.friendshipCount === 0 || document.hidden)
     return;
   messagePollBusy = true;
   try {
@@ -1483,9 +1484,13 @@ async function pollMessages() {
       await loadMessageThread(messagePeer.user_id);
     }
   } catch (_) {
-    // A transient failure must not break the next tick.
+    // A transient failure must not break the next signal or tick.
   } finally {
     messagePollBusy = false;
+    if (messagePollQueued) {
+      messagePollQueued = false;
+      pollMessages();
+    }
   }
 }
 
@@ -1495,9 +1500,13 @@ async function pollMessages() {
 const SOCIAL_POLL_MS = 30_000;
 let socialPollBusy = false;
 
+let socialPollQueued = false;
 async function pollSocial() {
-  if (!state.user || state.user.must_change_password || document.hidden || socialPollBusy)
+  if (socialPollBusy) {
+    socialPollQueued = true;
     return;
+  }
+  if (!state.user || state.user.must_change_password || document.hidden) return;
   socialPollBusy = true;
   const userId = state.user.id;
   try {
@@ -1523,12 +1532,84 @@ async function pollSocial() {
     // Offline or a transient failure: keep what is on screen.
   } finally {
     socialPollBusy = false;
+    if (socialPollQueued) {
+      socialPollQueued = false;
+      pollSocial();
+    }
   }
 }
 
-setInterval(pollMessages, 5000);
-setInterval(pollSocial, SOCIAL_POLL_MS);
+// Live updates (ADR 0030). The server signals when a thread, or the friends and locations
+// you can see, change; each signal fetches that data again, so nothing is polled while a
+// stream is open. The timers below are the fallback for while a stream is down.
+const LIVE_RETRY_MS = 30_000;
+const liveSources = { messages: null, locations: null };
+const liveOpen = { messages: false, locations: false };
+const liveRetryAt = { messages: 0, locations: 0 };
+let liveUserId = null;
+
+function closeLiveStreams() {
+  for (const channel of Object.keys(liveSources)) {
+    liveSources[channel]?.close();
+    liveSources[channel] = null;
+    liveOpen[channel] = false;
+  }
+  liveUserId = null;
+}
+
+function openLiveStream(channel) {
+  if (typeof EventSource !== "function") return;
+  // Same origin, so the session cookie is sent with the request.
+  const source = new EventSource(`/api/v1/${channel}/stream`);
+  liveSources[channel] = source;
+  source.addEventListener(channel, () => {
+    if (channel === "messages") pollMessages();
+    else pollSocial();
+  });
+  // The stream missed signals: fetch everything.
+  source.addEventListener("resync", pollAll);
+  source.onopen = () => {
+    liveOpen[channel] = true;
+    // Signals sent while the stream was down are not replayed, so catch up now.
+    pollAll();
+  };
+  source.onerror = () => {
+    liveOpen[channel] = false;
+    if (source.readyState === EventSource.CLOSED) {
+      // The server refused the stream, for example because the session ended. Try later.
+      source.close();
+      liveSources[channel] = null;
+      liveRetryAt[channel] = Date.now() + LIVE_RETRY_MS;
+    }
+  };
+}
+
+function ensureLiveStreams() {
+  const signedIn = Boolean(state.user) && !state.user.must_change_password;
+  if (!signedIn) {
+    closeLiveStreams();
+    return;
+  }
+  if (liveUserId !== state.user.id) {
+    // Another account signed in: its streams must not carry this account's signals.
+    closeLiveStreams();
+    liveUserId = state.user.id;
+  }
+  for (const channel of Object.keys(liveSources)) {
+    if (!liveSources[channel] && Date.now() >= liveRetryAt[channel]) openLiveStream(channel);
+  }
+}
+
+// Timers: the fallback while a stream is down. The five-second one also opens streams.
+setInterval(() => {
+  ensureLiveStreams();
+  if (!liveOpen.messages) pollMessages();
+}, 5_000);
+setInterval(() => {
+  if (!liveOpen.locations) pollSocial();
+}, SOCIAL_POLL_MS);
 function pollAll() {
+  ensureLiveStreams();
   pollMessages();
   pollSocial();
 }

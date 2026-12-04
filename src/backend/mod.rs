@@ -55,6 +55,16 @@ impl<T: ?Sized> BackendBounds for T {}
 /// Shared backend handle used across app/UI/webapp layers.
 pub type DynBackend = Arc<dyn Backend>;
 
+/// Live updates over server-sent events (ADR 0030). Adapters without push keep the
+/// default, and the app falls back to timed refreshes.
+pub trait LiveBackend: BackendBounds {
+    /// Open the event stream at `path`, such as `/api/v1/messages/stream`. The response
+    /// body stays open until the caller drops it.
+    fn open_event_stream<'a>(&'a self, path: &'a str) -> BackendFuture<'a, reqwest::Response> {
+        Box::pin(async move { anyhow::bail!("this backend has no live updates for {path}") })
+    }
+}
+
 /// Sign-in, the session, and the signed-in account itself.
 pub trait SessionBackend: BackendBounds {
     /// Base URL / identifier for diagnostics (never contains secrets).
@@ -290,6 +300,7 @@ pub trait Backend:
     + MapBackend
     + UsersBackend
     + AdminBackend
+    + LiveBackend
     + BackendBounds
 {
 }
@@ -304,6 +315,7 @@ impl<T> Backend for T where
         + MapBackend
         + UsersBackend
         + AdminBackend
+        + LiveBackend
 {
 }
 

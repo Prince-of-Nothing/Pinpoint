@@ -534,8 +534,6 @@ pub struct PinpointAppUI {
     message_draft_restore: Arc<Mutex<Option<String>>>,
     message_loaded: bool,
     message_poll_at: Option<std::time::Instant>,
-    /// Message refreshes from live signals already seen by the messages screen (ADR 0030).
-    message_seen_refreshes: u64,
     /// First map view asked for location; a grant retries the fix once.
     location_prompted: bool,
     location_pending: bool,
@@ -675,7 +673,6 @@ impl PinpointAppUI {
             message_draft_restore: Arc::new(Mutex::new(None)),
             message_loaded: false,
             message_poll_at: None,
-            message_seen_refreshes: 0,
             location_prompted: false,
             location_pending: false,
             follow_me: false,
@@ -2467,10 +2464,6 @@ impl eframe::App for PinpointAppUI {
         if !self.theme_installed {
             self.theme_installed = true;
             theme::apply(ctx);
-            // Live signals arrive on background threads; they wake the UI through this.
-            let repaint_ctx = ctx.clone();
-            self.app
-                .set_repaint_hook(move || repaint_ctx.request_repaint());
         }
         #[cfg(target_os = "android")]
         store_android_context(ctx);

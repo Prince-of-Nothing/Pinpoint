@@ -35,19 +35,10 @@ impl Default for AdminState {
 }
 
 /// State for the Kiosk group. See `PinpointAppUI`.
+#[derive(Default)]
 pub(super) struct KioskState {
     // Kiosk screen state
     pub(super) token_input: String,
     pub(super) note_input: String,
     pub(super) consent_accepted: bool,
-}
-
-impl Default for KioskState {
-    fn default() -> Self {
-        Self {
-            token_input: String::new(),
-            note_input: String::new(),
-            consent_accepted: false,
-        }
-    }
 }

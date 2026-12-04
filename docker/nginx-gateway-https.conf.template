@@ -1,4 +1,7 @@
 # nginx gateway — HTTPS profile (self-signed, dev/testing only).
+# Deliberately has no /api/v1/diagnostics/ or /api/v1/admin/ routes: this dev
+# profile exposes fewer routes. Those requests reach the 404 guard. Use the
+# default gateway (nginx-gateway.conf) to reach them.
 # Rendered from this template by the nginx image. The redirect keeps the public
 # HTTPS port from PINPOINT_HTTPS_PORT (443 when unset), so a port mapped to
 # something other than 443 works for clients that start on plain HTTP.

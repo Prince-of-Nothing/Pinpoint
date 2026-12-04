@@ -77,18 +77,19 @@ impl PinpointAppUI {
     /// Called every frame. While a track is recording, it takes a fix at most
     /// every [`FIX_EVERY`] and keeps the repaint timer running.
     pub(crate) fn tick_track_recording(&mut self, ctx: &egui::Context) {
-        if !self.track_recorder.is_recording() {
+        if !self.tracks.recorder.is_recording() {
             return;
         }
         let now = Instant::now();
         let due = self
-            .track_last_fix
+            .tracks
+            .last_fix
             .is_none_or(|last| now.duration_since(last) >= FIX_EVERY);
         if due {
-            self.track_last_fix = Some(now);
+            self.tracks.last_fix = Some(now);
             if let Some(fix) = platform::default_gps_provider().current_fix() {
-                if self.track_recorder.push_fix(fix, now_ms()) == FixOutcome::Full {
-                    self.track_recorder.pause();
+                if self.tracks.recorder.push_fix(fix, now_ms()) == FixOutcome::Full {
+                    self.tracks.recorder.pause();
                     self.app.set_notice(Some(
                         "This track is full, so recording paused. Save it to keep it.".to_string(),
                     ));
@@ -107,7 +108,7 @@ impl PinpointAppUI {
                  fixes accurate to 50 m or better. Tracks stay on this device.",
             );
             ui.add_space(6.0);
-            match self.track_recorder.state() {
+            match self.tracks.recorder.state() {
                 RecorderState::Idle => self.draw_track_start(ui),
                 RecorderState::Recording | RecorderState::Paused => self.draw_track_live(ui),
             }
@@ -116,7 +117,7 @@ impl PinpointAppUI {
 
     fn draw_track_start(&mut self, ui: &mut egui::Ui) {
         ui.add(
-            egui::TextEdit::singleline(&mut self.track_name)
+            egui::TextEdit::singleline(&mut self.tracks.name)
                 .hint_text("Track name (optional)")
                 .char_limit(tracks::MAX_NAME_CHARS)
                 .desired_width(240.0),
@@ -133,12 +134,12 @@ impl PinpointAppUI {
             ));
             return;
         }
-        let name = self.track_name.clone();
-        if self.track_recorder.start(&name, now_ms()) {
-            self.track_name.clear();
-            self.track_last_fix = None;
-            self.track_cache.live = None;
-            self.track_confirm_discard = false;
+        let name = self.tracks.name.clone();
+        if self.tracks.recorder.start(&name, now_ms()) {
+            self.tracks.name.clear();
+            self.tracks.last_fix = None;
+            self.tracks.cache.live = None;
+            self.tracks.confirm_discard = false;
             self.app.set_notice(Some(
                 "Recording started. Keep Pinpoint open so fixes keep coming.".to_string(),
             ));
@@ -146,11 +147,11 @@ impl PinpointAppUI {
     }
 
     fn draw_track_live(&mut self, ui: &mut egui::Ui) {
-        let recording = self.track_recorder.is_recording();
+        let recording = self.tracks.recorder.is_recording();
         let (stats, profile) = self.live_summary();
-        let points = self.track_recorder.points().len();
+        let points = self.tracks.recorder.points().len();
         let state = if recording { "Recording" } else { "Paused" };
-        ui.label(RichText::new(format!("{state}: {}", self.track_recorder.name())).strong());
+        ui.label(RichText::new(format!("{state}: {}", self.tracks.recorder.name())).strong());
         ui.label(format!(
             "{} · {} · {points} points",
             tracks::format_distance(stats.distance_m),
@@ -177,40 +178,40 @@ impl PinpointAppUI {
         ui.horizontal(|ui| {
             if recording {
                 if ui.button("Pause").clicked() {
-                    self.track_recorder.pause();
+                    self.tracks.recorder.pause();
                 }
             } else if ui.button("Resume").clicked() {
-                self.track_recorder.resume();
+                self.tracks.recorder.resume();
             }
             if theme::primary_button(ui, "Save and stop").clicked() {
                 self.save_open_track();
             }
-            if self.track_confirm_discard {
+            if self.tracks.confirm_discard {
                 if ui.button("Confirm discard").clicked() {
-                    self.track_recorder.discard();
-                    self.track_cache.live = None;
-                    self.track_confirm_discard = false;
+                    self.tracks.recorder.discard();
+                    self.tracks.cache.live = None;
+                    self.tracks.confirm_discard = false;
                 }
                 if ui.button("Keep track").clicked() {
-                    self.track_confirm_discard = false;
+                    self.tracks.confirm_discard = false;
                 }
             } else if ui.button("Discard").clicked() {
-                self.track_confirm_discard = true;
+                self.tracks.confirm_discard = true;
             }
         });
     }
 
     fn save_open_track(&mut self) {
-        let Some(track) = self.track_recorder.snapshot(now_ms()) else {
+        let Some(track) = self.tracks.recorder.snapshot(now_ms()) else {
             return;
         };
         let points = track.points.len();
         match TrackStore::default_location().save(track) {
             Ok(()) => {
-                self.track_recorder.discard();
-                self.track_cache.live = None;
-                self.track_confirm_discard = false;
-                self.track_cache.saved = None;
+                self.tracks.recorder.discard();
+                self.tracks.cache.live = None;
+                self.tracks.confirm_discard = false;
+                self.tracks.cache.saved = None;
                 self.app
                     .set_notice(Some(format!("Saved a track with {points} points.")));
             }
@@ -224,15 +225,15 @@ impl PinpointAppUI {
     /// owner opened. The list is read from disk and summarised once, then
     /// refreshed after each change, not on every frame.
     pub(crate) fn draw_saved_tracks(&mut self, ui: &mut egui::Ui) {
-        if self.track_cache.saved.is_none() {
+        if self.tracks.cache.saved.is_none() {
             self.load_saved_tracks();
         }
         let selected_view = self.selected_profile_view();
         let mut action: Option<SavedAction> = None;
-        let confirm_delete = self.track_confirm_delete.clone();
+        let confirm_delete = self.tracks.confirm_delete.clone();
         theme::card(ui, |ui| {
             theme::card_title(ui, "Saved tracks");
-            match self.track_cache.saved.as_ref() {
+            match self.tracks.cache.saved.as_ref() {
                 None => {}
                 Some(Err(message)) => {
                     ui.label(message.as_str());
@@ -307,17 +308,17 @@ impl PinpointAppUI {
         });
         match action {
             Some(SavedAction::Show(id)) => {
-                self.track_confirm_delete = None;
-                self.track_selected = Some(id);
+                self.tracks.confirm_delete = None;
+                self.tracks.selected = Some(id);
             }
             Some(SavedAction::Delete(id)) => {
-                if self.track_confirm_delete.as_deref() == Some(id.as_str()) {
+                if self.tracks.confirm_delete.as_deref() == Some(id.as_str()) {
                     self.delete_saved_track(&id);
                 } else {
-                    self.track_confirm_delete = Some(id);
+                    self.tracks.confirm_delete = Some(id);
                 }
             }
-            Some(SavedAction::CancelDelete) => self.track_confirm_delete = None,
+            Some(SavedAction::CancelDelete) => self.tracks.confirm_delete = None,
             Some(SavedAction::Export { id, kml }) => self.export_saved_track(&id, kml),
             None => {}
         }
@@ -325,50 +326,52 @@ impl PinpointAppUI {
 
     /// Reads the saved tracks and works out each one's summary once.
     fn load_saved_tracks(&mut self) {
-        self.track_cache.saved = Some(
+        self.tracks.cache.saved = Some(
             TrackStore::default_location()
                 .load()
                 .map(summarise)
                 .map_err(|error| error.to_string()),
         );
-        self.track_cache.profile = None;
+        self.tracks.cache.profile = None;
     }
 
     /// The selected track's name, elevation profile and length. The profile is
     /// worked out once per selection.
     fn selected_profile_view(&mut self) -> Option<(String, Vec<ProfilePoint>, f64)> {
-        let id = self.track_selected.clone()?;
-        let saved = self.track_cache.saved.as_ref()?.as_ref().ok()?;
+        let id = self.tracks.selected.clone()?;
+        let saved = self.tracks.cache.saved.as_ref()?.as_ref().ok()?;
         let entry = saved.iter().find(|saved| saved.track.id == id)?;
         let cached = self
-            .track_cache
+            .tracks
+            .cache
             .profile
             .as_ref()
             .is_some_and(|cache| cache.0 == id);
         if !cached {
             let profile = tracks::elevation_profile(&entry.track.points, tracks::PROFILE_SAMPLES);
-            self.track_cache.profile = Some((id, profile, entry.stats.distance_m));
+            self.tracks.cache.profile = Some((id, profile, entry.stats.distance_m));
         }
-        let (_, profile, total) = self.track_cache.profile.as_ref()?;
+        let (_, profile, total) = self.tracks.cache.profile.as_ref()?;
         Some((entry.track.name.clone(), profile.clone(), *total))
     }
 
     /// The open track's stats and profile. They are worked out again only when
     /// the point count changes, not on every frame.
     fn live_summary(&mut self) -> (TrackStats, Vec<ProfilePoint>) {
-        let points = self.track_recorder.points().len();
+        let points = self.tracks.recorder.points().len();
         let cached = self
-            .track_cache
+            .tracks
+            .cache
             .live
             .as_ref()
             .is_some_and(|cache| cache.0 == points);
         if !cached {
-            let stats = self.track_recorder.stats();
+            let stats = self.tracks.recorder.stats();
             let profile =
-                tracks::elevation_profile(self.track_recorder.points(), tracks::PROFILE_SAMPLES);
-            self.track_cache.live = Some((points, stats, profile));
+                tracks::elevation_profile(self.tracks.recorder.points(), tracks::PROFILE_SAMPLES);
+            self.tracks.cache.live = Some((points, stats, profile));
         }
-        match self.track_cache.live.as_ref() {
+        match self.tracks.cache.live.as_ref() {
             Some((_, stats, profile)) => (*stats, profile.clone()),
             None => (TrackStats::default(), Vec::new()),
         }
@@ -383,7 +386,7 @@ impl PinpointAppUI {
                     "Paste the text of a GPX or KML file, up to 4 MB. Its tracks are saved on this device.",
                 );
                 ui.add(
-                    egui::TextEdit::multiline(&mut self.track_import_text)
+                    egui::TextEdit::multiline(&mut self.tracks.import_text)
                         .hint_text("<gpx ...> or <kml ...>")
                         .char_limit(MAX_IMPORT_CHARS)
                         .desired_rows(6)
@@ -397,7 +400,7 @@ impl PinpointAppUI {
     }
 
     fn import_track_text(&mut self) {
-        let text = self.track_import_text.clone();
+        let text = self.tracks.import_text.clone();
         let now = now_ms();
         let parsed = if text.contains("<gpx") {
             gpx::parse_gpx_tracks(&text, now)
@@ -427,10 +430,10 @@ impl PinpointAppUI {
                 }
             }
         }
-        self.track_cache.saved = None;
+        self.tracks.cache.saved = None;
         match failure {
             None => {
-                self.track_import_text.clear();
+                self.tracks.import_text.clear();
                 self.app
                     .set_notice(Some(format!("Imported {saved} track(s).")));
             }
@@ -444,7 +447,7 @@ impl PinpointAppUI {
 
     fn export_saved_track(&mut self, id: &str, kml_format: bool) {
         let Some(track) = TrackStore::default_location().get(id) else {
-            self.track_cache.saved = None;
+            self.tracks.cache.saved = None;
             self.app
                 .set_error(Some("That track is no longer saved.".to_string()));
             return;
@@ -463,13 +466,13 @@ impl PinpointAppUI {
     }
 
     fn delete_saved_track(&mut self, id: &str) {
-        self.track_confirm_delete = None;
+        self.tracks.confirm_delete = None;
         match TrackStore::default_location().delete(id) {
             Ok(removed) => {
-                if self.track_selected.as_deref() == Some(id) {
-                    self.track_selected = None;
+                if self.tracks.selected.as_deref() == Some(id) {
+                    self.tracks.selected = None;
                 }
-                self.track_cache.saved = None;
+                self.tracks.cache.saved = None;
                 if removed {
                     self.app.set_notice(Some("Track deleted.".to_string()));
                 }

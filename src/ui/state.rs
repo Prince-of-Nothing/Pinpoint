@@ -3,6 +3,7 @@
 //! `pub(super)`: only the `ui` module tree reads and writes them.
 
 use super::crash_dialog::CrashDialog;
+use super::track_card;
 
 /// State for the Admin group. See `PinpointAppUI`.
 pub(super) struct AdminState {
@@ -85,4 +86,19 @@ pub(super) struct CrashState {
     // Crash reporting
     pub(super) dialog: Option<CrashDialog>,
     pub(super) checked: bool,
+}
+
+/// State for the Tracks group. See `PinpointAppUI`.
+#[derive(Default)]
+pub(super) struct TrackState {
+    // Tracks: GPS recording on this device (see src/tracks.rs)
+    pub(super) recorder: crate::tracks::TrackRecorder,
+    pub(super) name: String,
+    pub(super) last_fix: Option<std::time::Instant>,
+    pub(super) confirm_discard: bool,
+    pub(super) confirm_delete: Option<String>,
+    /// Summaries kept between frames; see `track_card::TrackCache`.
+    pub(super) cache: track_card::TrackCache,
+    pub(super) selected: Option<String>,
+    pub(super) import_text: String,
 }

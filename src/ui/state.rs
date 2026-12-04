@@ -180,3 +180,22 @@ impl Default for MessagesState {
         }
     }
 }
+
+/// State for the Map_view group. See `PinpointAppUI`.
+#[derive(Default)]
+pub(super) struct MapViewState {
+    // Map screen: persistent publish inputs (a fresh String every frame
+    // would swallow typing)
+    pub(super) publish_lat: String,
+    pub(super) publish_lon: String,
+    // Search query input (results live in AppData)
+    pub(super) search_query: String,
+    /// First map view asked for location; a grant retries the fix once.
+    pub(super) location_prompted: bool,
+    pub(super) location_pending: bool,
+    /// Locate was pressed and stays on: fixes keep coming (see `ui/map.rs`).
+    pub(super) follow_me: bool,
+    pub(super) last_follow_fix: Option<std::time::Instant>,
+    /// Last point reported by the Android MapLibre WebView bridge.
+    pub(super) webview_click: Option<(f64, f64)>,
+}

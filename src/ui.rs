@@ -432,12 +432,7 @@ pub struct PinpointAppUI {
     /// only after the POST succeeds (and only if it was not edited since).
     note_saved: Arc<Mutex<Option<(String, String)>>>,
     sharing: state::SharingState,
-    // Map screen: persistent publish inputs (a fresh String every frame
-    // would swallow typing)
-    publish_lat: String,
-    publish_lon: String,
-    // Search query input (results live in AppData)
-    search_query: String,
+    map_view: state::MapViewState,
     // Places screen
     poi_category: String,
     reverse_label: String,
@@ -499,14 +494,6 @@ pub struct PinpointAppUI {
     /// Ask the compact place sheet's close control for focus once.
     place_focus: bool,
     messages: state::MessagesState,
-    /// First map view asked for location; a grant retries the fix once.
-    location_prompted: bool,
-    location_pending: bool,
-    /// Locate was pressed and stays on: fixes keep coming (see `ui/map.rs`).
-    follow_me: bool,
-    last_follow_fix: Option<std::time::Instant>,
-    /// Last point reported by the Android MapLibre WebView bridge.
-    webview_map_click: Option<(f64, f64)>,
     pin: state::PinLockState,
     /// Passphrase gate for the keychain, shown only when it must be unlocked first.
     keychain_gate: Option<keychain_gate::KeychainGate>,
@@ -562,9 +549,7 @@ impl PinpointAppUI {
             note_message: String::new(),
             note_saved: Arc::new(Mutex::new(None)),
             sharing: state::SharingState::default(),
-            publish_lat: String::new(),
-            publish_lon: String::new(),
-            search_query: String::new(),
+            map_view: state::MapViewState::default(),
             poi_category: "food".to_string(),
             reverse_label: String::new(),
             route_label: String::new(),
@@ -611,11 +596,6 @@ impl PinpointAppUI {
             mobile_selected_place: None,
             place_focus: false,
             messages: state::MessagesState::default(),
-            location_prompted: false,
-            location_pending: false,
-            follow_me: false,
-            last_follow_fix: None,
-            webview_map_click: None,
             pin: state::PinLockState::new(
                 lock_enabled,
                 lock_remaining.map(|remaining| std::time::Instant::now() + remaining),

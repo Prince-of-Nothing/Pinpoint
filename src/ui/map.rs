@@ -63,20 +63,20 @@ impl PinpointAppUI {
         // Android asks once on the first map view, then centres on the fix
         // when the system dialog is accepted. Desktop and iOS stay unchanged.
         let android = cfg!(target_os = "android");
-        if android && !self.location_prompted {
-            self.location_prompted = true;
+        if android && !self.map_view.location_prompted {
+            self.map_view.location_prompted = true;
             if crate::platform::ensure_location_permission()
                 == crate::platform::LocationPermission::Granted
             {
                 self.spawn_action(PendingAction::Locate, ctx);
             } else {
-                self.location_pending = true;
+                self.map_view.location_pending = true;
                 self.app.set_notice(Some(
                     "Allow location access to show your position on the map.".to_string(),
                 ));
             }
-        } else if self.location_pending && crate::platform::location_permission_granted() {
-            self.location_pending = false;
+        } else if self.map_view.location_pending && crate::platform::location_permission_granted() {
+            self.map_view.location_pending = false;
             self.spawn_action(PendingAction::Locate, ctx);
         }
         self.tick_follow(ctx);
@@ -124,25 +124,25 @@ impl PinpointAppUI {
 
     /// Locate, or stop following when it is already on.
     pub(crate) fn request_locate(&mut self, ctx: &egui::Context) {
-        if self.follow_me {
-            self.follow_me = false;
+        if self.map_view.follow_me {
+            self.map_view.follow_me = false;
             self.app
                 .set_notice(Some("Stopped following your location.".to_string()));
             return;
         }
-        self.follow_me = true;
-        self.last_follow_fix = Some(std::time::Instant::now());
+        self.map_view.follow_me = true;
+        self.map_view.last_follow_fix = Some(std::time::Instant::now());
         self.spawn_action(PendingAction::Locate, ctx);
     }
 
     /// While following, ask for a fresh fix whenever the last one is due.
     fn tick_follow(&mut self, ctx: &egui::Context) {
-        if !self.follow_me {
+        if !self.map_view.follow_me {
             return;
         }
         let now = std::time::Instant::now();
-        if follow_due(self.last_follow_fix, now) {
-            self.last_follow_fix = Some(now);
+        if follow_due(self.map_view.last_follow_fix, now) {
+            self.map_view.last_follow_fix = Some(now);
             self.spawn_action(PendingAction::Locate, ctx);
         }
         ctx.request_repaint_after(FOLLOW_EVERY);
@@ -370,12 +370,12 @@ impl PinpointAppUI {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.publish_lat)
+                    egui::TextEdit::singleline(&mut self.map_view.publish_lat)
                         .hint_text(i18n::t(lang, key::LATITUDE))
                         .desired_width(110.0),
                 );
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.publish_lon)
+                    egui::TextEdit::singleline(&mut self.map_view.publish_lon)
                         .hint_text(i18n::t(lang, key::LONGITUDE))
                         .desired_width(110.0),
                 );
@@ -384,8 +384,8 @@ impl PinpointAppUI {
             ui.horizontal(|ui| {
                 if theme::primary_button(ui, i18n::t(lang, key::PUBLISH)).clicked() {
                     match (
-                        self.publish_lat.trim().parse::<f64>(),
-                        self.publish_lon.trim().parse::<f64>(),
+                        self.map_view.publish_lat.trim().parse::<f64>(),
+                        self.map_view.publish_lon.trim().parse::<f64>(),
                     ) {
                         (Ok(lat), Ok(lon))
                             if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon) =>
@@ -525,7 +525,7 @@ impl PinpointAppUI {
                 (data.search_results.clone(), data.search_error.clone())
             };
             ui.add(
-                egui::TextEdit::singleline(&mut self.search_query)
+                egui::TextEdit::singleline(&mut self.map_view.search_query)
                     .id(egui::Id::new(SEARCH_INPUT_ID))
                     .hint_text(i18n::t(lang, key::SEARCH_PLACES))
                     .char_limit(120)
@@ -533,9 +533,9 @@ impl PinpointAppUI {
             );
             ui.add_space(4.0);
             if theme::primary_button(ui, i18n::t(lang, key::SEARCH)).clicked()
-                && !self.search_query.trim().is_empty()
+                && !self.map_view.search_query.trim().is_empty()
             {
-                let query = self.search_query.clone();
+                let query = self.map_view.search_query.clone();
                 self.spawn_action(PendingAction::SearchPlaces { query }, ctx);
             }
             if !results.is_empty() {
@@ -900,7 +900,7 @@ impl PinpointAppUI {
         // overlay is closed (the WebView covers egui while it is open).
         if crate::platform::map_webview_supported() {
             if let Some((lat, lon)) = crate::platform::take_map_webview_click() {
-                self.webview_map_click = Some((lat, lon));
+                self.map_view.webview_click = Some((lat, lon));
                 let binding = self.app.data();
                 let mut data = binding.lock().unwrap();
                 data.map_center_lat = lat;
@@ -940,7 +940,7 @@ impl PinpointAppUI {
             .map(|user| user.full_name.clone());
         let search = draw_mobile_map_search(
             ctx,
-            &mut self.search_query,
+            &mut self.map_view.search_query,
             width,
             top,
             signed_in,
@@ -949,8 +949,8 @@ impl PinpointAppUI {
         );
         // Everything below the search pill keeps a 12 pt gap from it.
         let chips_top = search.search_bottom + 12.0;
-        if search.submit && !self.search_query.trim().is_empty() {
-            let query = self.search_query.clone();
+        if search.submit && !self.map_view.search_query.trim().is_empty() {
+            let query = self.map_view.search_query.clone();
             self.spawn_action(PendingAction::SearchPlaces { query }, ctx);
         }
         if search.account_clicked {
@@ -960,8 +960,8 @@ impl PinpointAppUI {
                 self.app.set_screen(CurrentScreen::Login);
             }
         }
-        if search.submit && !self.search_query.trim().is_empty() {
-            let query = self.search_query.clone();
+        if search.submit && !self.map_view.search_query.trim().is_empty() {
+            let query = self.map_view.search_query.clone();
             self.spawn_action(PendingAction::SearchPlaces { query }, ctx);
         }
 
@@ -1013,7 +1013,7 @@ impl PinpointAppUI {
                     });
                 });
             if let Some(query) = chip_query {
-                self.search_query = query.to_string();
+                self.map_view.search_query = query.to_string();
                 self.spawn_action(
                     PendingAction::SearchPlaces {
                         query: query.to_string(),
@@ -1138,7 +1138,7 @@ impl PinpointAppUI {
                                         toggle_webview = true;
                                     }
                                     if !webview_visible {
-                                        if let Some((lat, lon)) = self.webview_map_click {
+                                        if let Some((lat, lon)) = self.map_view.webview_click {
                                             if map_icon_button(
                                                 ui,
                                                 MapIcon::Share,
@@ -1195,7 +1195,7 @@ impl PinpointAppUI {
             self.toggle_webview_map();
         }
         if share_webview {
-            if let Some((lat, lon)) = self.webview_map_click {
+            if let Some((lat, lon)) = self.map_view.webview_click {
                 if let Err(error) =
                     crate::platform::share_map_webview_point(lat, lon, "Pinpoint map")
                 {
@@ -1211,15 +1211,15 @@ impl PinpointAppUI {
             let outcome = draw_publish_sheet_view(
                 ctx,
                 self.lang,
-                &mut self.publish_lat,
-                &mut self.publish_lon,
+                &mut self.map_view.publish_lat,
+                &mut self.map_view.publish_lon,
                 width,
                 focus_close,
             );
             let dispatch = publish_sheet_dispatch(
                 outcome.action,
-                &self.publish_lat,
-                &self.publish_lon,
+                &self.map_view.publish_lat,
+                &self.map_view.publish_lon,
                 crate::platform::ensure_location_permission,
             );
             if let Some(pending) = dispatch.pending {

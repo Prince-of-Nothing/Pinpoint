@@ -523,6 +523,16 @@ mod tests {
         ] {
             assert!(doc.contains(&range), "{name} must say {range}");
         }
+        let plain = format!("migrations 1-{latest}");
+        for (name, doc) in [
+            ("README.md", include_str!("../../README.md")),
+            (
+                "docs/ARCHITECTURE.md",
+                include_str!("../../docs/ARCHITECTURE.md"),
+            ),
+        ] {
+            assert!(doc.contains(&plain), "{name} must say {plain}");
+        }
         let version = env!("CARGO_PKG_VERSION");
         assert!(
             include_str!("../../AGENTS.md").contains(&format!("v{version}")),

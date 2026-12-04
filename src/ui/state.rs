@@ -5,6 +5,8 @@
 use super::crash_dialog::CrashDialog;
 use super::share_sheet;
 use super::track_card;
+use std::sync::Arc;
+use std::sync::Mutex;
 
 /// State for the Admin group. See `PinpointAppUI`.
 pub(super) struct AdminState {
@@ -147,4 +149,34 @@ pub(super) struct FriendsState {
     /// The friend whose nickname is being edited, and the text typed so far.
     pub(super) nickname_target: Option<i64>,
     pub(super) nickname_draft: String,
+}
+
+/// State for the Messages group. See `PinpointAppUI`.
+pub(super) struct MessagesState {
+    // E2E messages
+    pub(super) selected: Option<i64>,
+    pub(super) draft: String,
+    /// Ask the composer for focus once after a chat is opened and loaded.
+    pub(super) focus_composer: bool,
+    /// Text restored after a failed send; the newer draft wins if the user
+    /// typed something else in the meantime.
+    pub(super) draft_restore: Arc<Mutex<Option<String>>>,
+    pub(super) loaded: bool,
+    pub(super) poll_at: Option<std::time::Instant>,
+    /// Message refreshes from live signals already seen by the messages screen (ADR 0030).
+    pub(super) seen_refreshes: u64,
+}
+
+impl Default for MessagesState {
+    fn default() -> Self {
+        Self {
+            selected: None,
+            draft: String::new(),
+            focus_composer: false,
+            draft_restore: Arc::new(Mutex::new(None)),
+            loaded: false,
+            poll_at: None,
+            seen_refreshes: 0,
+        }
+    }
 }

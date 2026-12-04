@@ -498,18 +498,7 @@ pub struct PinpointAppUI {
     mobile_selected_place: Option<crate::osm::SearchPlace>,
     /// Ask the compact place sheet's close control for focus once.
     place_focus: bool,
-    // E2E messages
-    message_selected: Option<i64>,
-    message_draft: String,
-    /// Ask the composer for focus once after a chat is opened and loaded.
-    message_focus_composer: bool,
-    /// Text restored after a failed send; the newer draft wins if the user
-    /// typed something else in the meantime.
-    message_draft_restore: Arc<Mutex<Option<String>>>,
-    message_loaded: bool,
-    message_poll_at: Option<std::time::Instant>,
-    /// Message refreshes from live signals already seen by the messages screen (ADR 0030).
-    message_seen_refreshes: u64,
+    messages: state::MessagesState,
     /// First map view asked for location; a grant retries the fix once.
     location_prompted: bool,
     location_pending: bool,
@@ -621,13 +610,7 @@ impl PinpointAppUI {
             publish_focus: false,
             mobile_selected_place: None,
             place_focus: false,
-            message_selected: None,
-            message_draft: String::new(),
-            message_focus_composer: false,
-            message_draft_restore: Arc::new(Mutex::new(None)),
-            message_loaded: false,
-            message_poll_at: None,
-            message_seen_refreshes: 0,
+            messages: state::MessagesState::default(),
             location_prompted: false,
             location_pending: false,
             follow_me: false,
@@ -1108,7 +1091,7 @@ impl PinpointAppUI {
     fn spawn_action(&mut self, action: PendingAction, ctx: &egui::Context) {
         let app = Arc::clone(&self.app);
         let note_saved = Arc::clone(&self.note_saved);
-        let restore_draft = Arc::clone(&self.message_draft_restore);
+        let restore_draft = Arc::clone(&self.messages.draft_restore);
         let repaint = ctx.clone();
         self.rt.spawn(async move {
             match action {

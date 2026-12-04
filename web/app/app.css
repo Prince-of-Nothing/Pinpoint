@@ -1738,6 +1738,11 @@ body:has(#recovery-panel:not(.hidden)) .map-sos { display: none; }
 @media (max-width: 980px) {
   body:has(.drawer.open) .map-sos { display: none; }
 }
+/* On phones MapLibre's zoom group rises to 6.6rem, so the SOS control moves to the
+   bottom left, where nothing else sits above the attribution. */
+@media (max-width: 980px) {
+  .map-sos { right: auto; left: 1rem; bottom: calc(7.2rem + var(--safe-bottom)); }
+}
 
 /* Sign-in on wide screens: the form leads on the left, where the eye starts,
    and the brand panel moves to the right. Phones keep the brand on top. */

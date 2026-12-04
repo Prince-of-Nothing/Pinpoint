@@ -77,6 +77,7 @@ The per-item flagged list for this release is in
 - [SECURITY] Server: every route has a 1 MiB body limit and a 30-second deadline, and a handler that panics returns a JSON 500 instead of dropping the connection. A request that is too large gets 413, and one that is too slow gets 408 with a JSON error. The combined server and each split service apply the same guards.
 - [FIX] People: the panel's order is set in the markup, so Tab follows what is on screen: Live now, Share my location, Friends, then the rest. The offline download sits at the end of the panel.
 - [FIX] Web: the SOS button keeps a readable label in dark theme.
+- [FIX] Web: on phones the map's SOS button sits at the bottom left, so it no longer covers the zoom buttons on the right.
 - [FIX] Web: keyboard focus on the map starts at the search field and the panel controls, before the map controls and attribution links.
 - [FIX] Route: choosing Walk or Bike on a server with no router for that mode now says so in words and suggests Car, instead of showing the server's profile error. The service worker cache is `pinpoint-offline-v14`, so installed web clients refresh their shell.
 - [FIX] People: the People tab shows how many friend requests wait for your answer, so an incoming request is visible without opening the list. An empty friend list now says how to start.

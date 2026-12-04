@@ -215,12 +215,51 @@ pub fn open_default(dir: Option<PathBuf>) -> Result<Box<dyn Keychain>> {
     open_fallback(dir)
 }
 
+/// The answer the Linux launch prompt acts on: no Secret Service is running, so
+/// the caller asks for a passphrase and opens the keychain with
+/// [`open_with_passphrase`]. Not returned yet, because Linux still uses the
+/// plain `master.key` until that prompt is wired in.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PassphraseRequired;
+
+impl std::fmt::Display for PassphraseRequired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a passphrase is needed to open the keychain")
+    }
+}
+
+impl std::error::Error for PassphraseRequired {}
+
+/// The passphrase does not open this keychain.
+#[derive(Debug, PartialEq, Eq)]
+pub struct WrongPassphrase;
+
+impl std::fmt::Display for WrongPassphrase {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the passphrase does not open this keychain")
+    }
+}
+
+impl std::error::Error for WrongPassphrase {}
+
+/// Shortest passphrase the keychain accepts.
+pub const MIN_PASSPHRASE_CHARS: usize = 8;
+
+/// Random salt for the passphrase key, kept beside the entries it protects.
+const PASSPHRASE_SALT_FILE: &str = "keychain.salt";
+/// Entry that proves the passphrase is right: it holds a known value.
+const PASSPHRASE_CHECK_NAME: &str = "passphrase_check";
+const PASSPHRASE_CHECK_VALUE: &[u8] = b"pinpoint-keychain-passphrase-check-v1";
+
 /// The file-based fallback used when no OS-native store is available.
 ///
-/// On Windows this is refused. The owner chose the stricter policy on
-/// 2026-12-04: no secret is written to the app-data folder, so the app keeps
-/// its key in memory only. Other platforms keep [`FileKeychain`] with a
-/// `master.key` in `dir` (owner-only on Unix) until their own policy is set.
+/// - Windows refuses it. The owner chose this stricter policy on 2026-12-04, so
+///   no secret is written to the app-data folder and the app keeps its key in
+///   memory only.
+/// - Linux and other platforms keep [`FileKeychain`] with a `master.key` in
+///   `dir` (owner-only on Unix) for now. The owner chose a passphrase for Linux,
+///   and [`PassphraseRequired`] and [`open_with_passphrase`] are the building
+///   blocks. The launch prompt that switches Linux over is the next step.
 fn open_fallback(dir: Option<PathBuf>) -> Result<Box<dyn Keychain>> {
     if cfg!(windows) {
         bail!("Windows Credential Manager is unavailable; no secret is stored on disk");
@@ -231,6 +270,51 @@ fn open_fallback(dir: Option<PathBuf>) -> Result<Box<dyn Keychain>> {
     };
     let master_key = load_or_create_master_key(&dir.join("master.key"))?;
     Ok(Box::new(FileKeychain::new(dir, master_key)?))
+}
+
+/// Open the passphrase keychain in `dir`.
+///
+/// The master key is derived from `passphrase` with Argon2id and a random
+/// 16-byte salt in `dir/keychain.salt`. Neither the passphrase nor the key is
+/// stored. The first open creates the salt and a check entry. Later opens
+/// return [`WrongPassphrase`] unless the passphrase derives the same key.
+pub fn open_with_passphrase(dir: PathBuf, passphrase: &str) -> Result<Box<dyn Keychain>> {
+    if passphrase.chars().count() < MIN_PASSPHRASE_CHARS {
+        bail!("the passphrase must be at least {MIN_PASSPHRASE_CHARS} characters");
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| anyhow::anyhow!("create dir: {e}"))?;
+    let salt_path = dir.join(PASSPHRASE_SALT_FILE);
+    let salt: [u8; 16] = match std::fs::read(&salt_path) {
+        Ok(bytes) => <[u8; 16]>::try_from(bytes.as_slice())
+            .map_err(|_| anyhow::anyhow!("keychain salt is corrupt"))?,
+        Err(_) => {
+            let salt: [u8; 16] = rand::thread_rng().gen();
+            std::fs::write(&salt_path, salt)
+                .map_err(|e| anyhow::anyhow!("write keychain salt: {e}"))?;
+            salt
+        }
+    };
+    let keychain = FileKeychain::new(dir, derive_passphrase_key(passphrase, &salt)?)?;
+    if keychain.contains(PASSPHRASE_CHECK_NAME)? {
+        let check = keychain
+            .get(PASSPHRASE_CHECK_NAME)
+            .map_err(|_| anyhow::Error::from(WrongPassphrase))?;
+        if check != PASSPHRASE_CHECK_VALUE {
+            return Err(WrongPassphrase.into());
+        }
+    } else {
+        keychain.set(PASSPHRASE_CHECK_NAME, PASSPHRASE_CHECK_VALUE, true)?;
+    }
+    Ok(Box::new(keychain))
+}
+
+/// Argon2id with the crate defaults, the same parameters as account passwords.
+fn derive_passphrase_key(passphrase: &str, salt: &[u8]) -> Result<[u8; 32]> {
+    let mut key = [0u8; 32];
+    argon2::Argon2::default()
+        .hash_password_into(passphrase.as_bytes(), salt, &mut key)
+        .map_err(|e| anyhow::anyhow!("derive keychain key: {e}"))?;
+    Ok(key)
 }
 
 /// Load the fallback master key from `path`, generating and persisting a
@@ -345,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn fallback_writes_no_key_file_on_windows() {
+    fn fallback_policy_matches_the_platform() {
         let dir = std::env::temp_dir().join(format!("pinpoint-fallback-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let result = open_fallback(Some(dir.clone()));
@@ -362,6 +446,47 @@ mod tests {
             assert!(result.is_ok(), "other platforms keep the file fallback");
             assert!(dir.join("master.key").exists());
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn passphrase_keychain_reopens_only_with_the_right_passphrase() {
+        let dir = std::env::temp_dir().join(format!("pinpoint-pass-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let passphrase = "correct horse battery";
+
+        let kc = open_with_passphrase(dir.clone(), passphrase).unwrap();
+        kc.set("location_key", b"kept", false).unwrap();
+        drop(kc);
+
+        let again = open_with_passphrase(dir.clone(), passphrase).unwrap();
+        assert_eq!(again.get("location_key").unwrap(), b"kept");
+        drop(again);
+
+        let error = open_with_passphrase(dir.clone(), "a different phrase")
+            .err()
+            .expect("wrong passphrase");
+        assert!(error.downcast_ref::<WrongPassphrase>().is_some(), "{error}");
+
+        // The passphrase itself is written nowhere in the folder.
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let raw = std::fs::read(entry.unwrap().path()).unwrap();
+            assert!(!raw
+                .windows(passphrase.len())
+                .any(|w| w == passphrase.as_bytes()));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn passphrase_must_be_long_enough() {
+        let dir = std::env::temp_dir().join(format!("pinpoint-short-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(open_with_passphrase(dir.clone(), "short").is_err());
+        assert!(
+            !dir.join(PASSPHRASE_SALT_FILE).exists(),
+            "no salt is written for a refused passphrase"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::json;
 use std::sync::{Mutex, OnceLock};
 
+use super::events::EventKind;
 use super::handlers::{not_found, require_current_user};
 use super::state::AppState;
 use super::{error_envelope, CurrentUser, IntoResponse};
@@ -194,7 +195,13 @@ pub async fn send(
         read_at: None,
     };
     match state.send_message(message).await {
-        Some(saved) => (StatusCode::CREATED, Json(json!({ "message": saved }))).into_response(),
+        Some(saved) => {
+            // Both ends hear at once, so the sender's other devices update too.
+            state
+                .events
+                .publish([cu.user_id, body.recipient_id], EventKind::Messages);
+            (StatusCode::CREATED, Json(json!({ "message": saved }))).into_response()
+        }
         None => conflict(
             "MESSAGE_REPLAY",
             "This envelope was already delivered or could not be stored.",
@@ -265,6 +272,10 @@ pub async fn mark_read(
         return forbidden("NOT_FRIENDS", "Messages require an accepted friendship.");
     }
     let updated = state.mark_messages_read(cu.user_id, body.friend_id).await;
+    if updated > 0 {
+        // The reader's other devices drop their unread badge.
+        state.events.publish([cu.user_id], EventKind::Messages);
+    }
     (StatusCode::OK, Json(json!({ "updated": updated }))).into_response()
 }
 

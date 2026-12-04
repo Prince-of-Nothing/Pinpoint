@@ -61,6 +61,46 @@ fn every_location_sends_hsts() {
     }
 }
 
+/// The text of the `location` block whose header line is `header`, up to its closing brace.
+fn location_block<'a>(config: &'a str, header: &str) -> &'a str {
+    let start = config
+        .find(header)
+        .unwrap_or_else(|| panic!("no location block starts with {header}"));
+    let rest = &config[start..];
+    &rest[..rest.find("\n    }").unwrap_or(rest.len())]
+}
+
+#[test]
+fn live_streams_are_not_buffered_and_have_a_read_timeout() {
+    // ADR 0030: a stream reaches the client as it is sent, and the gateway waits longer than
+    // the server's 20 s keep-alive comment before it gives up on a silent upstream.
+    let streams: [(&str, &str, &[&str]); 2] = [
+        (
+            "http",
+            HTTP,
+            &["/api/v1/messages/stream", "/api/v1/locations/stream"],
+        ),
+        ("https", HTTPS, &["/api/v1/locations/stream"]),
+    ];
+    for (name, config, paths) in streams {
+        for path in paths {
+            let block = location_block(config, &format!("location = {path} {{"));
+            assert!(
+                block.contains("proxy_buffering off;"),
+                "{name}: {path} must not buffer"
+            );
+            assert!(
+                block.contains("proxy_http_version 1.1;"),
+                "{name}: {path} needs HTTP/1.1 to stream chunked"
+            );
+            assert!(
+                block.contains("proxy_read_timeout 75s;"),
+                "{name}: {path} needs a read timeout above the 20 s keep-alive"
+            );
+        }
+    }
+}
+
 #[test]
 fn plain_http_redirect_keeps_the_public_https_port() {
     // Rendered from the template by the nginx image, so the port comes from

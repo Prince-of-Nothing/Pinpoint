@@ -6,6 +6,7 @@ use axum::{
 };
 use serde_json::{json, Value};
 
+use super::events::EventKind;
 use super::handlers::{require_current_user, share_json};
 use super::state::{AppState, Store};
 use super::{error_envelope, CurrentUser, IntoResponse};
@@ -41,7 +42,7 @@ fn valid_share_label(label: &str) -> bool {
 /// Consent is fail-closed: an accepted friendship alone grants nothing. The
 /// location owner must have an active, non-expired `to_friend`/`mutual` share
 /// for that friendship.
-fn visible_share(store: &Store, viewer: i64, owner: i64) -> Option<&LocationShare> {
+pub(crate) fn visible_share(store: &Store, viewer: i64, owner: i64) -> Option<&LocationShare> {
     let friendship = store.friendships.iter().find(|f| {
         f.status == "accepted"
             && ((f.requester_id == viewer && f.receiver_id == owner)
@@ -368,7 +369,7 @@ pub async fn publish_location(
             "latitude must be -90..90, longitude -180..180",
         );
     }
-    let (shares_updated, location) = {
+    let (shares_updated, location, viewers) = {
         let mut store = state
             .store
             .lock()
@@ -394,6 +395,7 @@ pub async fn publish_location(
                 accuracy,
             });
         }
+        let viewers = super::events::location_viewers(&store, user_id);
         (
             store.shares.iter().filter(|s| s.is_active).count(),
             store
@@ -401,12 +403,14 @@ pub async fn publish_location(
                 .iter()
                 .find(|l| l.user_id == user_id)
                 .cloned(),
+            viewers,
         )
     };
     if let Some(location) = &location {
         state.sql_upsert_location(location).await;
     }
     state.record_location(cu.user_id, lat, lon, accuracy).await;
+    state.events.publish(viewers, EventKind::Locations);
     (
         StatusCode::OK,
         Json(json!({"message": "Location updated.", "shares_updated": shares_updated})),
@@ -894,7 +898,7 @@ pub async fn trigger_emergency(
             "latitude must be -90..90, longitude -180..180",
         );
     }
-    let (alert, location) = {
+    let (alert, location, viewers) = {
         let mut store = state
             .store
             .lock()
@@ -932,15 +936,19 @@ pub async fn trigger_emergency(
             resolved: false,
         };
         store.emergencies.push(alert.clone());
+        let viewers = super::events::location_viewers(&store, me.id);
         (
             alert,
             store.locations.iter().find(|l| l.user_id == me.id).cloned(),
+            viewers,
         )
     };
     // Persist the emergency point so a refresh cannot revert the location.
     if let Some(location) = &location {
         state.sql_upsert_location(location).await;
     }
+    // Friends who can see the location hear about the alert at once, not on their next refresh.
+    state.events.publish(viewers, EventKind::Locations);
     (
         StatusCode::CREATED,
         Json(json!({
@@ -1005,15 +1013,16 @@ pub async fn resolve_emergency(
         _ => return error_envelope("EMERGENCY_NOT_FOUND", "Emergency alert not found."),
     };
     alert.resolved = resolved;
-    (
-        StatusCode::OK,
-        Json(json!({
-            "id": alert.id, "user_id": alert.user_id, "user_name": alert.user_name,
-            "latitude": alert.latitude, "longitude": alert.longitude,
-            "created_at": alert.created_at, "resolved": alert.resolved,
-        })),
-    )
-        .into_response()
+    let response_body = json!({
+        "id": alert.id, "user_id": alert.user_id, "user_name": alert.user_name,
+        "latitude": alert.latitude, "longitude": alert.longitude,
+        "created_at": alert.created_at, "resolved": alert.resolved,
+    });
+    let owner = alert.user_id;
+    let viewers = super::events::location_viewers(&store, owner);
+    drop(store);
+    state.events.publish(viewers, EventKind::Locations);
+    (StatusCode::OK, Json(response_body)).into_response()
 }
 
 #[cfg(test)]

@@ -1642,6 +1642,36 @@
         ]
       }
     },
+    "/api/v1/locations/stream": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Live location signals",
+        "description": "A long-lived text/event-stream (ADR 0030). A `locations` event means friends' locations, shares, friend requests or SOS alerts the caller can see changed, so fetch them again. A `resync` event means signals were missed, so fetch everything. A comment line is sent every 20 seconds to keep the connection open.",
+        "operationId": "get_api_v1_locations_stream",
+        "responses": {
+          "200": {
+            "description": "An open text/event-stream of `locations` and `resync` events.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/locations/friends": {
       "get": {
         "tags": [
@@ -2303,6 +2333,36 @@
               "application/json": {
                 "schema": {
                   "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/messages/stream": {
+      "get": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Live message signals",
+        "description": "A long-lived text/event-stream (ADR 0030). A `messages` event means the caller's inbox, threads or read state changed, so fetch them again. A `resync` event means signals were missed, so fetch everything. A comment line is sent every 20 seconds to keep the connection open.",
+        "operationId": "get_api_v1_messages_stream",
+        "responses": {
+          "200": {
+            "description": "An open text/event-stream of `messages` and `resync` events.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }

@@ -76,6 +76,9 @@ pub struct AppState {
     /// Set `TRUST_PROXY=1` only behind a proxy that overwrites `X-Forwarded-For`
     /// (the bundled gateway does). It makes the header the rate-limit client key.
     pub trust_proxy: bool,
+    /// Open live-update streams (ADR 0030). Signals reach them from handlers in this
+    /// process and from each refresh from Postgres.
+    pub events: Arc<super::events::EventHub>,
 }
 
 /// Which deployable this `AppState` backs (controls persistence ownership).
@@ -414,6 +417,7 @@ impl AppState {
             oauth_pending: Arc::new(Mutex::new(HashMap::new())),
             data_cipher: data_cipher_from_env(),
             trust_proxy: trust_proxy_from_env(),
+            events: Arc::new(super::events::EventHub::new()),
         }
     }
 
@@ -445,6 +449,7 @@ impl AppState {
             oauth_pending: Arc::new(Mutex::new(HashMap::new())),
             data_cipher: data_cipher_from_env(),
             trust_proxy: trust_proxy_from_env(),
+            events: Arc::new(super::events::EventHub::new()),
         };
         app.init_postgres().await;
         app.encrypt_legacy_place_notes().await;
@@ -508,10 +513,27 @@ impl AppState {
         if self.owner.owns_messages() {
             self.load_messages_domain(&mut store).await;
         }
+        // Compare with the store this refresh replaces, so open streams hear about changes
+        // made by other replicas and services. Skipped while nobody is listening.
+        let changes = if self.events.has_subscribers() {
+            let current = self
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            super::events::changed_streams(
+                &current,
+                &store,
+                self.owner.owns_messages(),
+                self.owner.owns_locations(),
+            )
+        } else {
+            Vec::new()
+        };
         *self
             .store
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = store;
+        self.events.publish_changes(changes);
         true
     }
 

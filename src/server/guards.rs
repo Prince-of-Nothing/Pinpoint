@@ -93,9 +93,17 @@ fn new_request_id() -> String {
     format!("{:032x}", rand::random::<u128>())
 }
 
+/// Routes that answer with a stream open for as long as the client listens. A request
+/// deadline would cut every live update off after thirty seconds, so these are exempt.
+/// Their connections are kept alive by the signals the stream sends instead.
+pub const LONG_LIVED_PATHS: [&str; 2] = ["/api/v1/messages/stream", "/api/v1/locations/stream"];
+
 /// Answer `408` when the inner service has not finished within `limit`. The handler's
 /// future is dropped at that point, so its work stops rather than running on unseen.
 async fn deadline(State(limit): State<Duration>, req: Request<Body>, next: Next) -> Response {
+    if LONG_LIVED_PATHS.contains(&req.uri().path()) {
+        return next.run(req).await;
+    }
     match tokio::time::timeout(limit, next.run(req)).await {
         Ok(response) => response,
         Err(_) => error_with_status(

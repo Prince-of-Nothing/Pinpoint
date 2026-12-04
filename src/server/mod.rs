@@ -24,6 +24,7 @@ mod admin_handlers;
 mod auth_handlers;
 mod diagnostic_handlers;
 mod email_handlers;
+mod events;
 mod guards;
 mod handlers;
 mod locations_handlers;
@@ -474,6 +475,7 @@ pub fn messages_router() -> Router<AppState> {
             "/api/v1/messages/:friend_id",
             get(messages_handlers::thread),
         )
+        .route("/api/v1/messages/stream", get(events::messages_stream))
 }
 
 /// Offline pack download routes (`/offline/packs/*`): the committed manifest
@@ -608,6 +610,7 @@ pub fn locations_router() -> Router<AppState> {
             "/api/v1/locations/emergency/:id",
             patch(locations_handlers::resolve_emergency),
         )
+        .route("/api/v1/locations/stream", get(events::locations_stream))
 }
 
 /// Map service routes (`/map/*`): tile proxy + attribution + health.

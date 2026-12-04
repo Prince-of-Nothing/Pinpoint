@@ -139,6 +139,9 @@ tokio = { version = "1.0", default-features = false, features = ["rt-multi-threa
 # is streamed back with byte ranges instead of being read into memory.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 tokio-util = { version = "0.7", features = ["io"] }
+# Streams for live updates (server-sent events on the server, the native client's
+# event reader). Already in the lock file through reqwest and axum.
+futures-util = "0.3"
 webbrowser = "1.2"
 image = { version = "0.25", default-features = false, features = ["png"] }
 which = "8.0"

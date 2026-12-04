@@ -11,6 +11,13 @@
 //! a catalog is used to build a local file path or to fetch a remote
 //! artifact, so a malformed catalog must never reach the installer.
 //!
+//! # Signature (see `docs/offline/catalog-security.md`)
+//!
+//! A remote catalog is accepted only with a detached Ed25519 signature at
+//! `<url>.sig`, checked against [`PINNED_CATALOG_KEY`] before it is parsed.
+//! Until a key is pinned, no remote catalog is accepted and the bundled
+//! catalog is used.
+//!
 //! # Host policy (see `docs/offline/catalog-security.md`)
 //!
 //! Remote catalog-supplied URLs are untrusted. Only these hosts are accepted,
@@ -32,6 +39,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+
+use crate::security::catalog_signature::{
+    parse_signature_text, verify_catalog, PINNED_CATALOG_KEY,
+};
 
 /// Only schema 1 is understood.
 pub const CATALOG_SCHEMA: u32 = 1;
@@ -61,6 +72,9 @@ pub const MAX_REDIRECTS: usize = 3;
 
 /// A catalog response larger than this is rejected without parsing.
 pub const MAX_CATALOG_BYTES: usize = 1024 * 1024;
+
+/// A detached signature file (`<catalog>.sig`) holds 64 bytes in base64.
+pub const MAX_SIGNATURE_BYTES: usize = 4 * 1024;
 
 /// GitHub Releases caps one asset at 2 GiB; a larger declaration is refused.
 pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -442,7 +456,12 @@ pub struct CatalogCache {
 #[derive(Debug)]
 enum CatalogSource {
     Fixed(Arc<RegionCatalog>),
-    Remote { url: String },
+    /// `public_key` is the trust anchor for `<url>.sig`. `None` refuses every
+    /// remote catalog.
+    Remote {
+        url: String,
+        public_key: Option<[u8; 32]>,
+    },
 }
 
 #[derive(Debug)]
@@ -487,10 +506,19 @@ impl CatalogCache {
     }
 
     /// A remote cache that starts on the bundled catalog and refreshes at
-    /// most once per [`CATALOG_CACHE_TTL`] (or after a failure).
+    /// most once per [`CATALOG_CACHE_TTL`] (or after a failure). It accepts
+    /// only a catalog signed by [`PINNED_CATALOG_KEY`].
     pub fn remote(url: impl Into<String>) -> Self {
+        Self::remote_pinned(url, PINNED_CATALOG_KEY)
+    }
+
+    /// A remote cache that accepts only a catalog signed by `public_key`.
+    fn remote_pinned(url: impl Into<String>, public_key: Option<[u8; 32]>) -> Self {
         Self {
-            source: CatalogSource::Remote { url: url.into() },
+            source: CatalogSource::Remote {
+                url: url.into(),
+                public_key,
+            },
             state: Mutex::new(CacheState::new(Arc::new(RegionCatalog::bundled()))),
         }
     }
@@ -542,11 +570,11 @@ impl CatalogCache {
     /// accepted catalog must be strictly newer than the current one, so a
     /// replayed or tampered `main` cannot roll a region back.
     pub async fn refresh(&self) -> Result<Arc<RegionCatalog>, String> {
-        let url = match &self.source {
+        let (url, public_key) = match &self.source {
             CatalogSource::Fixed(catalog) => return Ok(Arc::clone(catalog)),
-            CatalogSource::Remote { url } => url.clone(),
+            CatalogSource::Remote { url, public_key } => (url.clone(), *public_key),
         };
-        let result = fetch_catalog(&url).await;
+        let result = fetch_catalog(&url, public_key.as_ref()).await;
         let mut state = self
             .state
             .lock()
@@ -625,11 +653,35 @@ fn catalog_client() -> Result<reqwest::Client, String> {
         .map_err(|error| format!("could not create the catalog client: {error}"))
 }
 
-async fn fetch_catalog(url: &str) -> Result<RegionCatalog, String> {
+/// Fetch a remote catalog and accept it only if its detached signature
+/// verifies under `public_key`. The check runs on the exact downloaded bytes,
+/// before anything is parsed. With no key, nothing is fetched and the catalog
+/// is refused.
+async fn fetch_catalog(url: &str, public_key: Option<&[u8; 32]>) -> Result<RegionCatalog, String> {
+    let Some(public_key) = public_key else {
+        return Err(format!(
+            "no catalog signing key is pinned in this build, so {url} is refused"
+        ));
+    };
     if !valid_catalog_source_url(url) {
         return Err(format!("{url} is not an allowlisted catalog URL"));
     }
     let client = catalog_client()?;
+    let body = fetch_bounded(&client, url, MAX_CATALOG_BYTES).await?;
+    let signature_url = format!("{url}.sig");
+    let signature_file = fetch_bounded(&client, &signature_url, MAX_SIGNATURE_BYTES)
+        .await
+        .map_err(|error| format!("catalog signature is missing: {error}"))?;
+    let signature = parse_signature_text(&signature_file)
+        .map_err(|error| format!("{url} has an unreadable signature: {error:?}"))?;
+    verify_catalog(&body, &signature, public_key)
+        .map_err(|error| format!("{url} failed the signature check: {error:?}"))?;
+    RegionCatalog::parse(&body)
+}
+
+/// GET `url` and return its body. An error status, or a body over `cap` bytes,
+/// is refused while it is being read.
+async fn fetch_bounded(client: &reqwest::Client, url: &str, cap: usize) -> Result<Vec<u8>, String> {
     let mut response = client
         .get(url)
         .header(reqwest::header::ACCEPT, "application/json")
@@ -637,16 +689,11 @@ async fn fetch_catalog(url: &str) -> Result<RegionCatalog, String> {
         .await
         .map_err(|error| format!("could not fetch {url}: {error}"))?;
     if !response.status().is_success() {
-        return Err(format!(
-            "{url} returned HTTP {} instead of a catalog",
-            response.status()
-        ));
+        return Err(format!("{url} returned HTTP {}", response.status()));
     }
     if let Some(length) = response.content_length() {
-        if length > MAX_CATALOG_BYTES as u64 {
-            return Err(format!(
-                "{url} declared {length} bytes; the cap is {MAX_CATALOG_BYTES}"
-            ));
+        if length > cap as u64 {
+            return Err(format!("{url} declared {length} bytes; the cap is {cap}"));
         }
     }
 
@@ -656,12 +703,12 @@ async fn fetch_catalog(url: &str) -> Result<RegionCatalog, String> {
         .await
         .map_err(|error| format!("download of {url} failed: {error}"))?
     {
-        if body.len().saturating_add(chunk.len()) > MAX_CATALOG_BYTES {
-            return Err(format!("{url} sent more than {MAX_CATALOG_BYTES} bytes"));
+        if body.len().saturating_add(chunk.len()) > cap {
+            return Err(format!("{url} sent more than {cap} bytes"));
         }
         body.extend_from_slice(&chunk);
     }
-    RegionCatalog::parse(&body)
+    Ok(body)
 }
 
 #[cfg(test)]
@@ -672,6 +719,8 @@ mod tests {
     use axum::response::IntoResponse;
     use axum::routing::get;
     use axum::Router;
+    use base64::engine::{general_purpose::STANDARD, Engine as _};
+    use ed25519_dalek::{Signer, SigningKey};
 
     type JsonMutation = (&'static str, Box<dyn Fn(&mut serde_json::Value)>);
 
@@ -1012,22 +1061,60 @@ mod tests {
         .to_string()
     }
 
-    async fn catalog_server(body: impl Into<String>) -> (String, Arc<Mutex<String>>) {
-        let state = Arc::new(Mutex::new(body.into()));
-        let shared = Arc::clone(&state);
-        let app = Router::new().route(
-            "/catalog.json",
-            get(move || {
-                let shared = Arc::clone(&shared);
-                async move {
-                    let body = shared
-                        .lock()
-                        .unwrap_or_else(|poison| poison.into_inner())
-                        .clone();
-                    (StatusCode::OK, Body::from(body)).into_response()
-                }
-            }),
-        );
+    /// What the test server answers at `/catalog.json` and `/catalog.json.sig`.
+    struct Served {
+        body: String,
+        signature: Option<String>,
+    }
+
+    fn test_key() -> SigningKey {
+        SigningKey::generate(&mut rand::rngs::OsRng)
+    }
+
+    /// `body` with a detached signature made by `key`, as `catalog.json.sig`.
+    fn signed(body: &str, key: &SigningKey) -> Served {
+        Served {
+            body: body.to_string(),
+            signature: Some(STANDARD.encode(key.sign(body.as_bytes()).to_bytes())),
+        }
+    }
+
+    async fn catalog_server(served: Served) -> (String, Arc<Mutex<Served>>) {
+        let state = Arc::new(Mutex::new(served));
+        let body_state = Arc::clone(&state);
+        let signature_state = Arc::clone(&state);
+        let app = Router::new()
+            .route(
+                "/catalog.json",
+                get(move || {
+                    let shared = Arc::clone(&body_state);
+                    async move {
+                        let body = shared
+                            .lock()
+                            .unwrap_or_else(|poison| poison.into_inner())
+                            .body
+                            .clone();
+                        (StatusCode::OK, Body::from(body)).into_response()
+                    }
+                }),
+            )
+            .route(
+                "/catalog.json.sig",
+                get(move || {
+                    let shared = Arc::clone(&signature_state);
+                    async move {
+                        let signature = shared
+                            .lock()
+                            .unwrap_or_else(|poison| poison.into_inner())
+                            .signature
+                            .clone();
+                        match signature {
+                            Some(text) => (StatusCode::OK, Body::from(text)).into_response(),
+                            None => StatusCode::NOT_FOUND.into_response(),
+                        }
+                    }
+                }),
+            );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("catalog listener");
@@ -1040,22 +1127,85 @@ mod tests {
 
     #[tokio::test]
     async fn remote_fetch_uses_the_served_catalog() {
-        let (url, _state) = catalog_server(remote_catalog("2026-11-18T12:00:00Z")).await;
-        let cache = CatalogCache::remote(url);
+        let key = test_key();
+        let body = remote_catalog("2026-11-18T12:00:00Z");
+        let (url, _state) = catalog_server(signed(&body, &key)).await;
+        let cache = CatalogCache::remote_pinned(url, Some(key.verifying_key().to_bytes()));
         let catalog = cache.get().await;
         assert!(catalog.region("romania").is_some(), "{catalog:?}");
         assert!(cache.last_error().is_none(), "{:?}", cache.last_error());
     }
 
     #[tokio::test]
+    async fn an_unsigned_remote_catalog_is_refused() {
+        let key = test_key();
+        let served = Served {
+            body: remote_catalog("2026-11-18T12:00:00Z"),
+            signature: None,
+        };
+        let (url, _state) = catalog_server(served).await;
+        let cache = CatalogCache::remote_pinned(url, Some(key.verifying_key().to_bytes()));
+        let catalog = cache.get().await;
+        assert!(catalog.region("romania").is_none(), "unsigned catalog used");
+        assert_eq!(*catalog, RegionCatalog::bundled());
+        assert!(
+            cache.last_error().unwrap_or_default().contains("signature"),
+            "{:?}",
+            cache.last_error()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_catalog_edited_after_signing_is_refused() {
+        let key = test_key();
+        let (url, state) =
+            catalog_server(signed(&remote_catalog("2026-11-18T12:00:00Z"), &key)).await;
+        let cache = CatalogCache::remote_pinned(url, Some(key.verifying_key().to_bytes()));
+        assert!(cache.refresh().await.is_ok());
+
+        // Same signature, different bytes: the edit must not be accepted.
+        state.lock().expect("state").body = remote_catalog("2026-11-19T12:00:00Z");
+        let error = cache.refresh().await.expect_err("edited catalog");
+        assert!(error.contains("signature check"), "{error}");
+        assert!(
+            cache.current().region("romania").is_some(),
+            "a refused catalog must keep the accepted one"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_catalog_signed_by_another_key_is_refused() {
+        let pinned = test_key();
+        let attacker = test_key();
+        let body = remote_catalog("2026-11-18T12:00:00Z");
+        let (url, _state) = catalog_server(signed(&body, &attacker)).await;
+        let cache = CatalogCache::remote_pinned(url, Some(pinned.verifying_key().to_bytes()));
+        let error = cache.refresh().await.expect_err("foreign signature");
+        assert!(error.contains("signature check"), "{error}");
+        assert!(cache.current().region("romania").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_remote_catalog_is_refused_while_no_key_is_pinned() {
+        let key = test_key();
+        let body = remote_catalog("2026-11-18T12:00:00Z");
+        let (url, _state) = catalog_server(signed(&body, &key)).await;
+        // Without a pinned key nothing is trusted, even a correctly signed catalog.
+        let error = fetch_catalog(&url, None).await.expect_err("no pinned key");
+        assert!(error.contains("no catalog signing key"), "{error}");
+    }
+
+    #[tokio::test]
     async fn a_failed_or_older_refresh_keeps_the_last_good_catalog() {
-        let (url, state) = catalog_server(remote_catalog("2026-11-18T12:00:00Z")).await;
-        let cache = CatalogCache::remote(url);
+        let key = test_key();
+        let (url, state) =
+            catalog_server(signed(&remote_catalog("2026-11-18T12:00:00Z"), &key)).await;
+        let cache = CatalogCache::remote_pinned(url, Some(key.verifying_key().to_bytes()));
         assert!(cache.refresh().await.is_ok());
         assert!(cache.current().region("romania").is_some());
 
-        // A replayed catalog with an older `updated` is refused.
-        *state.lock().expect("state") = remote_catalog("2026-11-17T12:00:00Z");
+        // A replayed, correctly signed catalog with an older `updated` is refused.
+        *state.lock().expect("state") = signed(&remote_catalog("2026-11-17T12:00:00Z"), &key);
         let error = cache.refresh().await.expect_err("older catalog");
         assert!(error.contains("not newer"), "{error}");
         assert!(
@@ -1063,8 +1213,8 @@ mod tests {
             "a refused rollback must keep the accepted catalog"
         );
 
-        // A malformed body also keeps the last good catalog.
-        *state.lock().expect("state") = "not json".to_string();
+        // A malformed body, correctly signed, also keeps the last good catalog.
+        *state.lock().expect("state") = signed("not json", &key);
         assert!(cache.refresh().await.is_err());
         assert!(cache.current().region("romania").is_some());
         assert!(cache.last_error().is_some());
@@ -1072,7 +1222,11 @@ mod tests {
 
     #[tokio::test]
     async fn remote_fetch_failure_keeps_bundled_when_none_succeeded() {
-        let cache = CatalogCache::remote("http://127.0.0.1:1/catalog.json");
+        let key = test_key();
+        let cache = CatalogCache::remote_pinned(
+            "http://127.0.0.1:1/catalog.json",
+            Some(key.verifying_key().to_bytes()),
+        );
         let catalog = cache.get().await;
         assert_eq!(*catalog, RegionCatalog::bundled());
         assert!(cache.last_error().is_some(), "the failure is remembered");
@@ -1081,7 +1235,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_foreign_catalog_url_is_refused_and_keeps_bundled() {
-        let cache = CatalogCache::remote("https://evil.example/catalog.json");
+        let key = test_key();
+        let cache = CatalogCache::remote_pinned(
+            "https://evil.example/catalog.json",
+            Some(key.verifying_key().to_bytes()),
+        );
         let catalog = cache.get().await;
         assert_eq!(*catalog, RegionCatalog::bundled());
         assert!(

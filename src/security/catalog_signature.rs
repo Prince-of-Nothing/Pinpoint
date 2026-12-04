@@ -1,16 +1,25 @@
-//! Security — Ed25519 check for the offline pack catalog (issue #706).
+//! Security — Ed25519 signature for the offline pack catalog (issue #706).
 //!
 //! The catalog lists the packs the installer will fetch and the hashes it will
 //! accept. Those hashes come from the same host as the packs, so a compromised
-//! host could swap both. A release signature over the whole catalog, checked
-//! against a public key pinned in the app, closes that gap.
+//! host could swap both. A release signature over the exact catalog bytes,
+//! checked against a public key pinned in the app, closes that gap.
 //!
-//! This module is the check only. The signing step belongs to the release
-//! tooling and the key is the owner's to create. The installer does not call
-//! this yet, because enforcing it before a key is pinned would block every
-//! install.
+//! The signature is a detached file served beside the catalog as
+//! `catalog.json.sig`. It holds the 64 signature bytes as standard base64.
+//! [`crate::region_catalog`] fetches it and calls [`verify_catalog`] before any
+//! remote catalog is parsed or used. The private key stays with the owner;
+//! the signing and pinning steps are in `docs/offline/catalog-security.md`.
 
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use base64::engine::{general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
+use ed25519_dalek::{Signature, VerifyingKey};
+
+/// Ed25519 public key that verifies the remote offline catalog.
+///
+/// `None` until the owner's key ceremony pins it. While it is `None`, every
+/// remote catalog is refused and the bundled catalog stays the only one used,
+/// so the installer fails closed rather than trusting an unsigned catalog.
+pub const PINNED_CATALOG_KEY: Option<[u8; 32]> = None;
 
 /// Why a catalog signature was refused.
 #[derive(Debug, PartialEq, Eq)]
@@ -23,7 +32,19 @@ pub enum CatalogSignatureError {
     Mismatch,
 }
 
+/// Parse a detached signature file: standard base64 of the 64 signature bytes,
+/// with surrounding whitespace allowed.
+pub fn parse_signature_text(text: &[u8]) -> Result<[u8; 64], CatalogSignatureError> {
+    let text = std::str::from_utf8(text).map_err(|_| CatalogSignatureError::MalformedSignature)?;
+    let bytes = BASE64_STANDARD
+        .decode(text.trim())
+        .map_err(|_| CatalogSignatureError::MalformedSignature)?;
+    <[u8; 64]>::try_from(bytes.as_slice()).map_err(|_| CatalogSignatureError::MalformedSignature)
+}
+
 /// Verify `signature` over the exact `catalog` bytes with the pinned `public_key`.
+///
+/// Uses strict verification, which also rejects small-order keys.
 pub fn verify_catalog(
     catalog: &[u8],
     signature: &[u8],
@@ -33,13 +54,14 @@ pub fn verify_catalog(
         VerifyingKey::from_bytes(public_key).map_err(|_| CatalogSignatureError::InvalidKey)?;
     let signature =
         Signature::from_slice(signature).map_err(|_| CatalogSignatureError::MalformedSignature)?;
-    key.verify(catalog, &signature)
+    key.verify_strict(catalog, &signature)
         .map_err(|_| CatalogSignatureError::Mismatch)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{verify_catalog, CatalogSignatureError};
+    use super::{parse_signature_text, verify_catalog, CatalogSignatureError};
+    use base64::engine::{general_purpose::STANDARD, Engine as _};
     use ed25519_dalek::{Signer, SigningKey};
 
     /// A fresh key per test, so no key material is written into the source.
@@ -87,6 +109,59 @@ mod tests {
         assert_eq!(
             verify_catalog(b"catalog", &[0u8; 10], &public),
             Err(CatalogSignatureError::MalformedSignature)
+        );
+    }
+
+    #[test]
+    fn a_signature_file_round_trips_through_base64() {
+        let key = fresh_key();
+        let catalog = b"catalog";
+        let text = format!("  {}\n", STANDARD.encode(key.sign(catalog).to_bytes()));
+        let signature = parse_signature_text(text.as_bytes()).expect("well-formed file");
+        let public = key.verifying_key().to_bytes();
+        assert_eq!(verify_catalog(catalog, &signature, &public), Ok(()));
+    }
+
+    #[test]
+    fn a_signature_file_with_the_wrong_length_or_alphabet_is_malformed() {
+        assert_eq!(
+            parse_signature_text(b"not base64 !!"),
+            Err(CatalogSignatureError::MalformedSignature)
+        );
+        let short = STANDARD.encode([1u8; 63]);
+        assert_eq!(
+            parse_signature_text(short.as_bytes()),
+            Err(CatalogSignatureError::MalformedSignature)
+        );
+        assert_eq!(
+            parse_signature_text(&[0xff, 0xfe]),
+            Err(CatalogSignatureError::MalformedSignature)
+        );
+    }
+
+    /// Known-answer vector from the signing steps in
+    /// `docs/offline/catalog-security.md` (`openssl pkeyutl -sign -rawin`). The
+    /// public key and signature are public; the signing key was discarded after
+    /// the check. This pins the release tooling to the verifier.
+    #[test]
+    fn an_openssl_signature_from_the_documented_steps_verifies() {
+        let catalog = br#"{"schema":1,"updated":"2026-12-04T00:00:00Z","regions":[]}"#;
+        let public: [u8; 32] = [
+            0xcd, 0x82, 0x52, 0x71, 0xbd, 0x33, 0x31, 0x79, 0xe5, 0x1c, 0x6a, 0x18, 0x31, 0x17,
+            0x5b, 0x70, 0x64, 0xb1, 0x6c, 0x6f, 0x51, 0x2f, 0xda, 0xce, 0xc4, 0x55, 0x8c, 0x85,
+            0x1d, 0xf2, 0xfc, 0xe2,
+        ];
+        let signature = parse_signature_text(
+            b"dTgFeCSwyZn+mzeftv7uqyMfyUB+jjQs191ydYl3veykd+9IU26O5XCns+P21CHmfHISIsXyZIu2OaXJ71bBCg==\n",
+        )
+        .expect("well-formed file");
+        assert_eq!(verify_catalog(catalog, &signature, &public), Ok(()));
+        // One byte of change breaks it.
+        let mut edited = catalog.to_vec();
+        edited[1] = b'X';
+        assert_eq!(
+            verify_catalog(&edited, &signature, &public),
+            Err(CatalogSignatureError::Mismatch)
         );
     }
 }

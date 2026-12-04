@@ -105,6 +105,17 @@ High = block publish. Medium = fix before launch. Low = track.
 - F-13, F-14, F-15, F-17: fixed. The idle timeout is 2 hours, `.env.example` no longer lists the unused secrets, the map page has no inline script, and the location cipher was removed.
 - The `.env.example` item in "Stale docs" is fixed.
 
+## Status update (2026-12-04, SEC-47 and SEC-48)
+
+- F-10 (issue #705): partly fixed. On Windows the fallback master key is a DPAPI
+  blob, and an earlier plain `master.key` is migrated. Android Keystore is still
+  open (needs the Java bridge and a device), and headless Linux and macOS are
+  unchanged. See [keychain-master-key-plan.md](keychain-master-key-plan.md).
+- F-8 (issue #706): code fixed, key ceremony open. A remote offline catalog is
+  accepted only with a valid Ed25519 signature under a pinned key. No key is
+  pinned yet, so only the bundled catalog is used. See
+  [catalog-security.md](../offline/catalog-security.md) section 8.
+
 ## Not checked
 
 - The running stack, DAST results, the Windows release binary, vendored JavaScript (`web/vendor`), and every route.

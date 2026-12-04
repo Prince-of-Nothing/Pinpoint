@@ -492,9 +492,7 @@ pub struct PinpointAppUI {
     // Account deletion
     delete_confirm: String,
     delete_password: String,
-    // Crash reporting
-    crash_dialog: Option<CrashDialog>,
-    crash_checked: bool,
+    crash: state::CrashState,
     admin: state::AdminState,
     kiosk: state::KioskState,
     // Optional native MapLibre map window (feature `map-webview`).
@@ -635,8 +633,7 @@ impl PinpointAppUI {
             change_password_confirm: String::new(),
             delete_confirm: String::new(),
             delete_password: String::new(),
-            crash_dialog: None,
-            crash_checked: false,
+            crash: state::CrashState::default(),
             admin: state::AdminState::default(),
             kiosk: state::KioskState::default(),
             #[cfg(all(
@@ -2155,7 +2152,7 @@ impl PinpointAppUI {
     /// The "More" drawer: a bottom sheet on phones/narrow windows and a right
     /// side panel on wide desktop windows.
     fn draw_nav_drawer(&mut self, ctx: &egui::Context, compact: bool) {
-        let modal_open = self.crash_dialog.is_some()
+        let modal_open = self.crash.dialog.is_some()
             || self.update_dialog_open
             || self.share_sheet.is_some()
             || self.route_plan.open
@@ -2470,10 +2467,10 @@ impl eframe::App for PinpointAppUI {
             self.delete_confirm.clear();
             self.delete_password.clear();
         }
-        if !self.crash_checked {
-            self.crash_checked = true;
+        if !self.crash.checked {
+            self.crash.checked = true;
             if let Some(stored) = crate::crash::pending_report() {
-                self.crash_dialog = Some(CrashDialog::from_pending(stored));
+                self.crash.dialog = Some(CrashDialog::from_pending(stored));
             }
         }
         if !self.update_check_started {

@@ -2,6 +2,8 @@
 //! a screen's inputs and flags live beside that screen's code. Fields are
 //! `pub(super)`: only the `ui` module tree reads and writes them.
 
+use super::crash_dialog::CrashDialog;
+
 /// State for the Admin group. See `PinpointAppUI`.
 pub(super) struct AdminState {
     // Admin screen
@@ -75,4 +77,12 @@ impl PinLockState {
             biometric_auto_prompted: false,
         }
     }
+}
+
+/// State for the Crash group. See `PinpointAppUI`.
+#[derive(Default)]
+pub(super) struct CrashState {
+    // Crash reporting
+    pub(super) dialog: Option<CrashDialog>,
+    pub(super) checked: bool,
 }

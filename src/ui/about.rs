@@ -239,7 +239,7 @@ impl PinpointAppUI {
                 }
                 if has_pending && ui.button("View last crash report").clicked() {
                     if let Some(stored) = pending_for_button.clone() {
-                        self.crash_dialog =
+                        self.crash.dialog =
                             Some(crate::ui::crash_dialog::CrashDialog::from_pending(stored));
                     }
                 }

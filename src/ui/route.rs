@@ -574,7 +574,7 @@ impl super::PinpointAppUI {
         if !self.route_plan.open {
             return;
         }
-        let blocked = self.crash_dialog.is_some()
+        let blocked = self.crash.dialog.is_some()
             || self.update_dialog_open
             || self.share_sheet.is_some()
             || self.mobile_publish_open

@@ -80,7 +80,11 @@ fn live_streams_are_not_buffered_and_have_a_read_timeout() {
             HTTP,
             &["/api/v1/messages/stream", "/api/v1/locations/stream"],
         ),
-        ("https", HTTPS, &["/api/v1/locations/stream"]),
+        (
+            "https",
+            HTTPS,
+            &["/api/v1/messages/stream", "/api/v1/locations/stream"],
+        ),
     ];
     for (name, config, paths) in streams {
         for path in paths {
@@ -97,6 +101,30 @@ fn live_streams_are_not_buffered_and_have_a_read_timeout() {
                 block.contains("proxy_read_timeout 75s;"),
                 "{name}: {path} needs a read timeout above the 20 s keep-alive"
             );
+        }
+    }
+}
+
+#[test]
+fn no_gateway_config_names_the_upstream_replica() {
+    // X-Upstream would tell every client which internal replica served the request.
+    for (name, config) in [("http", HTTP), ("https", HTTPS)] {
+        assert!(
+            !config.contains("X-Upstream"),
+            "{name}: the gateway must not send X-Upstream"
+        );
+    }
+}
+
+#[test]
+fn every_gateway_config_routes_the_messages_api() {
+    // The HTTPS profile once lacked these routes, so messages calls fell through to the 404 guard.
+    for (name, config) in [("http", HTTP), ("https", HTTPS)] {
+        for header in [
+            "location = /api/v1/messages/stream {",
+            "location /api/v1/messages {",
+        ] {
+            assert!(config.contains(header), "{name}: no block for `{header}`");
         }
     }
 }

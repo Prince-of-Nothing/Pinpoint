@@ -299,3 +299,24 @@ impl Default for TodayState {
         }
     }
 }
+
+/// State for the Places group. See `PinpointAppUI`.
+pub(super) struct PlacesState {
+    // Places screen
+    pub(super) poi_category: String,
+    pub(super) reverse_label: String,
+    /// Arrival and leave state for saved places (see `ui/place_watch.rs`).
+    pub(super) watch: crate::place_alerts::PlaceWatch,
+    pub(super) last_check: Option<std::time::Instant>,
+}
+
+impl Default for PlacesState {
+    fn default() -> Self {
+        Self {
+            poi_category: "food".to_string(),
+            reverse_label: String::new(),
+            watch: crate::place_alerts::PlaceWatch::default(),
+            last_check: None,
+        }
+    }
+}

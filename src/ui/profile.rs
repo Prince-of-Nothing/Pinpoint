@@ -130,8 +130,8 @@ impl PinpointAppUI {
                 self.prefs.place_alerts = alerts;
                 // Turning the option on starts from the current position, so
                 // opening it inside a place is not an arrival.
-                self.place_watch = crate::place_alerts::PlaceWatch::default();
-                self.place_last_check = None;
+                self.places.watch = crate::place_alerts::PlaceWatch::default();
+                self.places.last_check = None;
                 self.save_prefs();
             }
             theme::caption(

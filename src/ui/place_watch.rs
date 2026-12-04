@@ -20,12 +20,13 @@ impl PinpointAppUI {
         }
         let now = Instant::now();
         if self
-            .place_last_check
+            .places
+            .last_check
             .is_some_and(|last| now.duration_since(last) < CHECK_EVERY)
         {
             return;
         }
-        self.place_last_check = Some(now);
+        self.places.last_check = Some(now);
         ctx.request_repaint_after(CHECK_EVERY);
 
         let Some(fix) = platform::default_gps_provider().current_fix() else {
@@ -43,7 +44,8 @@ impl PinpointAppUI {
             })
             .collect();
         let alerts = self
-            .place_watch
+            .places
+            .watch
             .update(&places, (fix.latitude, fix.longitude, fix.accuracy_m));
         for alert in alerts {
             let text = match alert {

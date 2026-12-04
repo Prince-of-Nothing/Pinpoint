@@ -419,9 +419,7 @@ pub struct PinpointAppUI {
     today: state::TodayState,
     sharing: state::SharingState,
     map_view: state::MapViewState,
-    // Places screen
-    poi_category: String,
-    reverse_label: String,
+    places: state::PlacesState,
     route_planner: state::RoutePlannerState,
     // Trips / check-ins
     checkin_lat: String,
@@ -429,9 +427,6 @@ pub struct PinpointAppUI {
     checkin_note: String,
     checkin_kind: String,
     tracks: state::TrackState,
-    /// Arrival and leave state for saved places (see `ui/place_watch.rs`).
-    place_watch: crate::place_alerts::PlaceWatch,
-    place_last_check: Option<std::time::Instant>,
     bookmarks: state::BookmarkState,
     account: state::AccountState,
     // Emergency
@@ -497,16 +492,13 @@ impl PinpointAppUI {
             today: state::TodayState::default(),
             sharing: state::SharingState::default(),
             map_view: state::MapViewState::default(),
-            poi_category: "food".to_string(),
-            reverse_label: String::new(),
+            places: state::PlacesState::default(),
             route_planner: state::RoutePlannerState::default(),
             checkin_lat: String::new(),
             checkin_lon: String::new(),
             checkin_note: String::new(),
             checkin_kind: "manual".to_string(),
             tracks: state::TrackState::default(),
-            place_watch: crate::place_alerts::PlaceWatch::default(),
-            place_last_check: None,
             bookmarks: state::BookmarkState::default(),
             account: state::AccountState::default(),
             emergency_lat: String::new(),

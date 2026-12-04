@@ -36,12 +36,12 @@ impl PinpointAppUI {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.emergency_lat)
+                    egui::TextEdit::singleline(&mut self.emergency.lat)
                         .hint_text("Latitude")
                         .desired_width(110.0),
                 );
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.emergency_lon)
+                    egui::TextEdit::singleline(&mut self.emergency.lon)
                         .hint_text("Longitude")
                         .desired_width(110.0),
                 );
@@ -76,8 +76,8 @@ impl PinpointAppUI {
                     if ui.add(alert).clicked() {
                         ui.data_mut(|d| d.insert_temp(confirm_id, false));
                         if let (Ok(lat), Ok(lon)) = (
-                            self.emergency_lat.trim().parse::<f64>(),
-                            self.emergency_lon.trim().parse::<f64>(),
+                            self.emergency.lat.trim().parse::<f64>(),
+                            self.emergency.lon.trim().parse::<f64>(),
                         ) {
                             self.spawn_action(PendingAction::TriggerEmergency { lat, lon }, ctx);
                         } else {

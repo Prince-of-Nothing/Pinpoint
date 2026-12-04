@@ -340,3 +340,11 @@ impl Default for TripsState {
         }
     }
 }
+
+/// State for the Emergency group. See `PinpointAppUI`.
+#[derive(Default)]
+pub(super) struct EmergencyState {
+    // Emergency
+    pub(super) lat: String,
+    pub(super) lon: String,
+}

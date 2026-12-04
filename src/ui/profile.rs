@@ -293,25 +293,25 @@ impl PinpointAppUI {
                     .size(14.0)
                     .strong(),
             );
-            if self.lock_enabled {
+            if self.pin.enabled {
                 ui.label(
                     "Locations stay hidden until the PIN is entered after launch or \
                      returning to the app.",
                 );
                 ui.horizontal_wrapped(|ui| {
                     if ui.button("Lock now").clicked() {
-                        self.locked = true;
-                        self.pin_input.clear();
-                        self.pin_error = None;
-                        self.pin_retry_at = None;
-                        self.pin_focus_requested = true;
-                        self.biometric_auto_prompted = false;
+                        self.pin.locked = true;
+                        self.pin.input.clear();
+                        self.pin.error = None;
+                        self.pin.retry_at = None;
+                        self.pin.focus_requested = true;
+                        self.pin.biometric_auto_prompted = false;
                     }
                     if ui.button("Remove PIN").clicked() {
                         match crate::app_lock::LockStore::default_location().remove() {
                             Ok(()) => {
-                                self.lock_enabled = false;
-                                self.locked = false;
+                                self.pin.enabled = false;
+                                self.pin.locked = false;
                                 self.app.set_notice(Some("App lock removed.".to_string()));
                             }
                             Err(error) => self
@@ -328,35 +328,35 @@ impl PinpointAppUI {
             }
             ui.add_space(4.0);
             ui.add(
-                egui::TextEdit::singleline(&mut self.pin_setup)
+                egui::TextEdit::singleline(&mut self.pin.setup)
                     .password(true)
                     .char_limit(12)
                     .hint_text("New PIN")
                     .desired_width(140.0),
             );
             ui.add(
-                egui::TextEdit::singleline(&mut self.pin_setup_confirm)
+                egui::TextEdit::singleline(&mut self.pin.setup_confirm)
                     .password(true)
                     .char_limit(12)
                     .hint_text("Confirm PIN")
                     .desired_width(140.0),
             );
-            let action = if self.lock_enabled {
+            let action = if self.pin.enabled {
                 "Change PIN"
             } else {
                 "Set PIN"
             };
             if ui.button(action).clicked() {
-                if self.pin_setup != self.pin_setup_confirm {
+                if self.pin.setup != self.pin.setup_confirm {
                     self.app
                         .set_error(Some("The PIN entries do not match.".to_string()));
                 } else {
-                    let pin = self.pin_setup.clone();
+                    let pin = self.pin.setup.clone();
                     match crate::app_lock::LockStore::default_location().set_pin(&pin) {
                         Ok(()) => {
-                            self.lock_enabled = true;
-                            self.pin_setup.clear();
-                            self.pin_setup_confirm.clear();
+                            self.pin.enabled = true;
+                            self.pin.setup.clear();
+                            self.pin.setup_confirm.clear();
                             self.app.set_notice(Some("App lock PIN saved.".to_string()));
                         }
                         Err(error) => self
@@ -379,7 +379,7 @@ impl PinpointAppUI {
                 .color(theme::MUTED),
             );
             #[cfg(target_os = "android")]
-            if self.lock_enabled {
+            if self.pin.enabled {
                 ui.add_space(6.0);
                 if crate::platform::biometric_supported() {
                     let mut enabled = self.prefs.biometric_unlock;
@@ -389,8 +389,8 @@ impl PinpointAppUI {
                     {
                         self.prefs.biometric_unlock = enabled;
                         self.save_prefs();
-                        self.pin_error = None;
-                        self.biometric_auto_prompted = false;
+                        self.pin.error = None;
+                        self.pin.biometric_auto_prompted = false;
                         if enabled {
                             let _ = crate::platform::start_biometric();
                         }

@@ -544,17 +544,7 @@ pub struct PinpointAppUI {
     last_follow_fix: Option<std::time::Instant>,
     /// Last point reported by the Android MapLibre WebView bridge.
     webview_map_click: Option<(f64, f64)>,
-    // On-device PIN app lock
-    lock_enabled: bool,
-    locked: bool,
-    lock_armed: bool,
-    pin_input: String,
-    pin_error: Option<String>,
-    pin_retry_at: Option<std::time::Instant>,
-    pin_focus_requested: bool,
-    pin_setup: String,
-    pin_setup_confirm: String,
-    biometric_auto_prompted: bool,
+    pin: state::PinLockState,
     /// Debounce the anonymous button so a double tap cannot create two accounts.
     anonymous_busy_until: Option<std::time::Instant>,
     // Backend server setting (empty saved value = platform default)
@@ -681,16 +671,10 @@ impl PinpointAppUI {
             follow_me: false,
             last_follow_fix: None,
             webview_map_click: None,
-            lock_enabled,
-            locked: lock_enabled,
-            lock_armed: false,
-            pin_input: String::new(),
-            pin_error: None,
-            pin_retry_at: lock_remaining.map(|remaining| std::time::Instant::now() + remaining),
-            pin_focus_requested: lock_enabled,
-            pin_setup: String::new(),
-            pin_setup_confirm: String::new(),
-            biometric_auto_prompted: false,
+            pin: state::PinLockState::new(
+                lock_enabled,
+                lock_remaining.map(|remaining| std::time::Instant::now() + remaining),
+            ),
             anonymous_busy_until: None,
             server_url_input: initial_server_url,
             server_error: None,
@@ -1998,19 +1982,19 @@ impl PinpointAppUI {
     /// Re-lock when the app comes back from the background, so a borrowed or
     /// unlocked phone cannot see cached locations.
     fn update_focus_lock(&mut self, ctx: &egui::Context) {
-        if !self.lock_enabled {
+        if !self.pin.enabled {
             return;
         }
         if !ctx.input(|i| i.focused) {
-            self.lock_armed = true;
-        } else if self.lock_armed {
-            self.lock_armed = false;
-            if !self.locked {
-                self.locked = true;
-                self.pin_input.clear();
-                self.pin_error = None;
-                self.pin_focus_requested = true;
-                self.biometric_auto_prompted = false;
+            self.pin.armed = true;
+        } else if self.pin.armed {
+            self.pin.armed = false;
+            if !self.pin.locked {
+                self.pin.locked = true;
+                self.pin.input.clear();
+                self.pin.error = None;
+                self.pin.focus_requested = true;
+                self.pin.biometric_auto_prompted = false;
                 tracing::info!("app lock: re-locked after returning to the foreground");
             }
         }
@@ -2021,34 +2005,34 @@ impl PinpointAppUI {
         if !self.prefs.biometric_unlock {
             return;
         }
-        if !self.biometric_auto_prompted {
-            self.biometric_auto_prompted = true;
+        if !self.pin.biometric_auto_prompted {
+            self.pin.biometric_auto_prompted = true;
             if !crate::platform::biometric_supported() {
                 self.prefs.biometric_unlock = false;
                 self.save_prefs();
-                self.pin_error = Some("Biometrics are unavailable here; use your PIN.".to_string());
+                self.pin.error = Some("Biometrics are unavailable here; use your PIN.".to_string());
                 return;
             }
             let _ = crate::platform::start_biometric();
         }
         match crate::platform::poll_biometric() {
             crate::platform::BiometricStatus::Success => {
-                self.locked = false;
-                self.pin_input.clear();
-                self.pin_error = None;
-                self.pin_retry_at = None;
-                self.biometric_auto_prompted = false;
+                self.pin.locked = false;
+                self.pin.input.clear();
+                self.pin.error = None;
+                self.pin.retry_at = None;
+                self.pin.biometric_auto_prompted = false;
                 tracing::info!("app lock: unlocked with biometrics");
             }
             crate::platform::BiometricStatus::Failed => {
-                if self.pin_error.is_none() {
-                    self.pin_error = Some("Biometrics cancelled; use your PIN.".to_string());
+                if self.pin.error.is_none() {
+                    self.pin.error = Some("Biometrics cancelled; use your PIN.".to_string());
                 }
             }
             crate::platform::BiometricStatus::Unavailable => {
                 self.prefs.biometric_unlock = false;
                 self.save_prefs();
-                self.pin_error = Some("Biometrics are unavailable here; use your PIN.".to_string());
+                self.pin.error = Some("Biometrics are unavailable here; use your PIN.".to_string());
             }
             _ => {}
         }
@@ -2058,7 +2042,7 @@ impl PinpointAppUI {
         #[cfg(target_os = "android")]
         {
             self.tick_android_biometric();
-            if !self.locked {
+            if !self.pin.locked {
                 return;
             }
         }
@@ -2080,25 +2064,26 @@ impl PinpointAppUI {
                     );
                     ui.add_space(20.0);
                     let response = ui.add(
-                        egui::TextEdit::singleline(&mut self.pin_input)
+                        egui::TextEdit::singleline(&mut self.pin.input)
                             .password(true)
                             .char_limit(12)
                             .hint_text("PIN")
                             .desired_width(160.0),
                     );
-                    if self.pin_focus_requested {
+                    if self.pin.focus_requested {
                         response.request_focus();
-                        self.pin_focus_requested = false;
+                        self.pin.focus_requested = false;
                     }
                     let submitted =
                         response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     ui.add_space(10.0);
                     let retry_secs = self
-                        .pin_retry_at
+                        .pin
+                        .retry_at
                         .and_then(|at| at.checked_duration_since(std::time::Instant::now()))
                         .map(|d| d.as_secs() + 1)
                         .unwrap_or(0);
-                    let can_try = retry_secs == 0 && !self.pin_input.is_empty();
+                    let can_try = retry_secs == 0 && !self.pin.input.is_empty();
                     if ui
                         .add_enabled(can_try, egui::Button::new("Unlock"))
                         .clicked()
@@ -2113,15 +2098,15 @@ impl PinpointAppUI {
                                 .size(12.0)
                                 .color(theme::ACCENT),
                         );
-                    } else if let Some(error) = &self.pin_error {
+                    } else if let Some(error) = &self.pin.error {
                         ui.label(RichText::new(error).size(12.0).color(theme::DANGER));
                     }
                     #[cfg(target_os = "android")]
                     if self.prefs.biometric_unlock && crate::platform::biometric_supported() {
                         ui.add_space(8.0);
                         if ui.button("Unlock with biometrics").clicked() {
-                            self.pin_error = None;
-                            self.biometric_auto_prompted = true;
+                            self.pin.error = None;
+                            self.pin.biometric_auto_prompted = true;
                             let _ = crate::platform::start_biometric();
                         }
                     }
@@ -2131,12 +2116,12 @@ impl PinpointAppUI {
 
     fn attempt_unlock(&mut self) {
         let store = crate::app_lock::LockStore::default_location();
-        match store.attempt(&self.pin_input) {
+        match store.attempt(&self.pin.input) {
             crate::app_lock::LockAttempt::Unlocked => {
-                self.locked = false;
-                self.pin_input.clear();
-                self.pin_error = None;
-                self.pin_retry_at = None;
+                self.pin.locked = false;
+                self.pin.input.clear();
+                self.pin.error = None;
+                self.pin.retry_at = None;
                 tracing::info!("app lock: unlocked");
             }
             crate::app_lock::LockAttempt::Wrong {
@@ -2144,25 +2129,25 @@ impl PinpointAppUI {
                 retry_after_ms,
             } => {
                 let secs = retry_after_ms.div_ceil(1000);
-                self.pin_retry_at = Some(
+                self.pin.retry_at = Some(
                     std::time::Instant::now() + std::time::Duration::from_millis(retry_after_ms),
                 );
-                self.pin_error = Some(if failures >= 3 {
+                self.pin.error = Some(if failures >= 3 {
                     format!("Wrong PIN ({secs}s lockout).")
                 } else {
                     "Wrong PIN.".to_string()
                 });
-                self.pin_input.clear();
-                self.pin_focus_requested = true;
+                self.pin.input.clear();
+                self.pin.focus_requested = true;
             }
             crate::app_lock::LockAttempt::LockedOut { retry_after_ms } => {
                 let secs = retry_after_ms.div_ceil(1000);
-                self.pin_retry_at = Some(
+                self.pin.retry_at = Some(
                     std::time::Instant::now() + std::time::Duration::from_millis(retry_after_ms),
                 );
-                self.pin_error = Some(format!("Locked. Try again in {secs}s."));
-                self.pin_input.clear();
-                self.pin_focus_requested = true;
+                self.pin.error = Some(format!("Locked. Try again in {secs}s."));
+                self.pin.input.clear();
+                self.pin.focus_requested = true;
             }
         }
     }
@@ -2474,9 +2459,9 @@ impl eframe::App for PinpointAppUI {
         }
         #[cfg(target_os = "android")]
         store_android_context(ctx);
-        if self.lock_enabled {
+        if self.pin.enabled {
             self.update_focus_lock(ctx);
-            if self.locked {
+            if self.pin.locked {
                 self.draw_lock_screen(ctx);
                 return;
             }

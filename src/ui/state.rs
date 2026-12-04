@@ -42,3 +42,37 @@ pub(super) struct KioskState {
     pub(super) note_input: String,
     pub(super) consent_accepted: bool,
 }
+
+/// State for the Pin group. See `PinpointAppUI`.
+pub(super) struct PinLockState {
+    // On-device PIN app lock
+    pub(super) enabled: bool,
+    pub(super) locked: bool,
+    pub(super) armed: bool,
+    pub(super) input: String,
+    pub(super) error: Option<String>,
+    pub(super) retry_at: Option<std::time::Instant>,
+    pub(super) focus_requested: bool,
+    pub(super) setup: String,
+    pub(super) setup_confirm: String,
+    pub(super) biometric_auto_prompted: bool,
+}
+
+impl PinLockState {
+    /// Built from the stored lock settings in `PinpointAppUI::new`: a configured
+    /// lock starts locked, with focus on the PIN field.
+    pub(super) fn new(enabled: bool, retry_at: Option<std::time::Instant>) -> Self {
+        Self {
+            enabled,
+            locked: enabled,
+            armed: false,
+            input: String::new(),
+            error: None,
+            retry_at,
+            focus_requested: enabled,
+            setup: String::new(),
+            setup_confirm: String::new(),
+            biometric_auto_prompted: false,
+        }
+    }
+}

@@ -210,7 +210,6 @@ fn trust_proxy_from_env() -> bool {
     )
 }
 
-/// Private notes are encrypted at rest, so a database-backed server refuses to start without a key.
 /// Delete share rows whose friendship no longer exists.
 ///
 /// Unfriending used to delete the friendship row and leave its shares behind. Reloads now
@@ -266,6 +265,7 @@ async fn connect_or_refuse(database_url: &str) -> sqlx::PgPool {
     }
 }
 
+/// Private notes are encrypted at rest, so a database-backed server refuses to start without a key.
 fn check_data_key(key: Option<&str>) -> Result<(), String> {
     match key.map(str::trim) {
         Some(value) if !value.is_empty() => Ok(()),

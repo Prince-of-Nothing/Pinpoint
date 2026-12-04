@@ -1,7 +1,19 @@
 # Plan: keep the fallback keychain master key out of the app-data folder
 
-Status: **follow-up plan, not implemented.** This is finding F-10 in
-[threat-model-publish-readiness.md](threat-model-publish-readiness.md).
+Status: **Windows implemented, Android and headless Linux open.** This is finding
+F-10 in [threat-model-publish-readiness.md](threat-model-publish-readiness.md)
+and tracked as SEC-47 (issue #705).
+
+- Windows: the fallback master key is stored only as a DPAPI blob
+  (`master.key.dpapi`, user scope, entropy bound to this purpose). A plain
+  `master.key` from an earlier build is migrated in place: the same key bytes
+  are wrapped, the blob is read back and checked, then the plain file is
+  removed. An unreadable blob is an error; it is never replaced by a new key.
+  Covered by the `windows_master_key_*`, `plain_master_key_*` and
+  `unreadable_protected_key_*` tests in `src/security/keychain.rs`.
+- Android: still a plain `master.key` in the app sandbox until the Keystore
+  bridge (step 2) exists. It cannot be built or tested on the Windows machine.
+- Headless Linux and macOS: unchanged. See the open questions below.
 
 ## What happens today
 

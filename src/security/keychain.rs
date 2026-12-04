@@ -5,7 +5,8 @@
 //! - macOS: Keychain Services
 //! - Linux: Secret Service API
 //! - Fallback: [`FileKeychain`] — AES-256-GCM encrypted file in the app data
-//!   directory, works on all platforms.
+//!   directory, works on all platforms. On Windows its master key is stored
+//!   only as a DPAPI blob (see `docs/security/keychain-master-key-plan.md`).
 //!
 //! Used to store E2E encryption keys, OAuth tokens, and other sensitive
 //! material so users don't need to re-enter passwords every session. The
@@ -203,13 +204,27 @@ impl Keychain for OsKeychain {
 /// Name of the master key entry stored in the keychain.
 pub const MASTER_KEY_NAME: &str = "master_key";
 
+/// Plain fallback master key file (Unix and other non-Windows platforms).
+const MASTER_KEY_FILE: &str = "master.key";
+
+/// DPAPI-protected fallback master key (Windows). It never holds the raw key.
+#[cfg(windows)]
+const PROTECTED_MASTER_KEY_FILE: &str = "master.key.dpapi";
+
+/// Entropy that binds the DPAPI blob to this purpose, so a blob from another
+/// DPAPI user of the same account cannot be swapped in unnoticed.
+#[cfg(windows)]
+const DPAPI_ENTROPY: &[u8] = b"pinpoint-fallback-master-key-v1";
+
 /// Open the best available keychain for this platform.
 ///
 /// Prefers the OS-native store ([`OsKeychain`]); when it is unavailable
 /// (headless Linux, platforms without a native backend) and `dir` is
-/// writable, falls back to [`FileKeychain`]. The fallback master key is
-/// generated once and stored in `dir/master.key` with owner-only
-/// permissions on Unix. Returns an error when neither is possible.
+/// writable, falls back to [`FileKeychain`]. The fallback master key lives in
+/// `dir` next to the entries it protects, so on Windows it is stored only as a
+/// DPAPI blob that the same Windows user on the same machine can open. Other
+/// platforms keep the plain `master.key` file with owner-only permissions on
+/// Unix. Returns an error when neither is possible.
 pub fn open_default(dir: Option<PathBuf>) -> Result<Box<dyn Keychain>> {
     if let Ok(kc) = OsKeychain::open() {
         return Ok(kc);
@@ -218,26 +233,182 @@ pub fn open_default(dir: Option<PathBuf>) -> Result<Box<dyn Keychain>> {
         Some(d) => d,
         None => bail!("no OS keychain available and no writable app data dir"),
     };
-    let master_key = load_or_create_master_key(&dir.join("master.key"))?;
+    let master_key = load_or_create_master_key(&dir)?;
     Ok(Box::new(FileKeychain::new(dir, master_key)?))
 }
 
-/// Load the fallback master key from `path`, generating and persisting a
-/// fresh 256-bit key on first use.
-fn load_or_create_master_key(path: &std::path::Path) -> Result<[u8; 32]> {
-    if let Ok(bytes) = std::fs::read(path) {
+/// Load the fallback master key from `dir`, generating and persisting a fresh
+/// 256-bit key on first use (non-Windows platforms).
+#[cfg(not(windows))]
+fn load_or_create_master_key(dir: &std::path::Path) -> Result<[u8; 32]> {
+    let path = dir.join(MASTER_KEY_FILE);
+    if let Ok(bytes) = std::fs::read(&path) {
         if let Ok(key) = <[u8; 32]>::try_from(bytes.as_slice()) {
             return Ok(key);
         }
     }
     let key: [u8; 32] = rand::thread_rng().gen();
-    std::fs::write(path, key).map_err(|e| anyhow::anyhow!("write master key: {e}"))?;
+    std::fs::write(&path, key).map_err(|e| anyhow::anyhow!("write master key: {e}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
     }
     Ok(key)
+}
+
+/// Load the fallback master key from `dir` on Windows, where it is kept only
+/// as a DPAPI blob.
+///
+/// A plain `master.key` written by an earlier build is migrated: the same key
+/// bytes are wrapped, the blob is read back and checked, and only then is the
+/// plain file removed. Entries stay valid because the key does not change.
+/// An unreadable blob is an error, never a reason to mint a new key, since a
+/// new key would silently orphan every encrypted entry.
+#[cfg(windows)]
+fn load_or_create_master_key(dir: &std::path::Path) -> Result<[u8; 32]> {
+    std::fs::create_dir_all(dir).map_err(|e| anyhow::anyhow!("create dir: {e}"))?;
+    let protected_path = dir.join(PROTECTED_MASTER_KEY_FILE);
+    let legacy_path = dir.join(MASTER_KEY_FILE);
+
+    if protected_path.exists() {
+        let blob = std::fs::read(&protected_path)
+            .map_err(|e| anyhow::anyhow!("read protected master key: {e}"))?;
+        let key = key_from_bytes(&dpapi_unprotect(&blob)?)?;
+        // A plain copy left by an interrupted migration must not outlive the blob.
+        if legacy_path.exists() {
+            std::fs::remove_file(&legacy_path)
+                .map_err(|e| anyhow::anyhow!("remove plain master key: {e}"))?;
+        }
+        return Ok(key);
+    }
+
+    let key = if legacy_path.exists() {
+        let bytes =
+            std::fs::read(&legacy_path).map_err(|e| anyhow::anyhow!("read master key: {e}"))?;
+        key_from_bytes(&bytes)?
+    } else {
+        rand::thread_rng().gen()
+    };
+
+    let blob = dpapi_protect(&key)?;
+    write_file_atomically(&protected_path, &blob)?;
+    // Read the blob back and confirm it opens to this key before the plain
+    // copy is removed.
+    let stored = std::fs::read(&protected_path)
+        .map_err(|e| anyhow::anyhow!("read protected master key: {e}"))?;
+    if dpapi_unprotect(&stored)?.as_slice() != key.as_slice() {
+        bail!("protected master key does not reopen to the same key");
+    }
+    if legacy_path.exists() {
+        std::fs::remove_file(&legacy_path)
+            .map_err(|e| anyhow::anyhow!("remove plain master key: {e}"))?;
+    }
+    Ok(key)
+}
+
+#[cfg(windows)]
+fn key_from_bytes(bytes: &[u8]) -> Result<[u8; 32]> {
+    <[u8; 32]>::try_from(bytes).map_err(|_| anyhow::anyhow!("master key has the wrong length"))
+}
+
+/// Write `bytes` to a temporary file beside `path`, flush it to disk, and
+/// rename it over `path`, so a crash never leaves a half-written key.
+#[cfg(windows)]
+fn write_file_atomically(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let tmp = path.with_extension("tmp");
+    {
+        let mut file =
+            std::fs::File::create(&tmp).map_err(|e| anyhow::anyhow!("write master key: {e}"))?;
+        file.write_all(bytes)
+            .map_err(|e| anyhow::anyhow!("write master key: {e}"))?;
+        file.sync_all()
+            .map_err(|e| anyhow::anyhow!("write master key: {e}"))?;
+    }
+    std::fs::rename(&tmp, path).map_err(|e| anyhow::anyhow!("write master key: {e}"))
+}
+
+/// Protect `plain` with DPAPI in user scope. Only this Windows user on this
+/// machine can unprotect the result.
+#[cfg(windows)]
+fn dpapi_protect(plain: &[u8]) -> Result<Vec<u8>> {
+    dpapi_call(plain, true)
+}
+
+/// Reverse [`dpapi_protect`]. Fails for a blob that is corrupt, tampered with,
+/// or protected for another user or machine.
+#[cfg(windows)]
+fn dpapi_unprotect(blob: &[u8]) -> Result<Vec<u8>> {
+    dpapi_call(blob, false)
+}
+
+#[cfg(windows)]
+fn dpapi_call(input: &[u8], protect: bool) -> Result<Vec<u8>> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{
+        CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    };
+
+    let input_len =
+        u32::try_from(input.len()).map_err(|_| anyhow::anyhow!("DPAPI input too large"))?;
+    let input_blob = CRYPT_INTEGER_BLOB {
+        cbData: input_len,
+        pbData: input.as_ptr().cast_mut(),
+    };
+    let entropy = CRYPT_INTEGER_BLOB {
+        cbData: DPAPI_ENTROPY.len() as u32,
+        pbData: DPAPI_ENTROPY.as_ptr().cast_mut(),
+    };
+    let mut output = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: std::ptr::null_mut(),
+    };
+    // SAFETY: every pointer refers to a slice or struct that outlives the call.
+    // DPAPI allocates `output.pbData` on success; it is copied out and released
+    // with LocalFree below. UI is forbidden, so the call never blocks on a prompt.
+    let ok = unsafe {
+        if protect {
+            CryptProtectData(
+                &input_blob,
+                std::ptr::null(),
+                &entropy,
+                std::ptr::null(),
+                std::ptr::null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        } else {
+            CryptUnprotectData(
+                &input_blob,
+                std::ptr::null_mut(),
+                &entropy,
+                std::ptr::null(),
+                std::ptr::null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        }
+    };
+    if ok == 0 {
+        let error = std::io::Error::last_os_error();
+        bail!(
+            "DPAPI {} failed: {error}",
+            if protect { "protect" } else { "unprotect" }
+        );
+    }
+    if output.pbData.is_null() {
+        bail!("DPAPI returned no data");
+    }
+    // SAFETY: on success DPAPI returns `cbData` readable bytes at `pbData`.
+    let result =
+        unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec() };
+    // SAFETY: `pbData` was allocated by DPAPI with LocalAlloc, so LocalFree is its
+    // matching release, and it is not used after this call.
+    unsafe {
+        LocalFree(output.pbData.cast());
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -353,6 +524,86 @@ mod tests {
         }
         assert_eq!(kc.get(&name).unwrap(), b"v");
         kc.delete(&name).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    fn fresh_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("pinpoint-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn dpapi_round_trip_hides_the_plain_text() {
+        let plain = b"0123456789abcdef0123456789abcdef";
+        let blob = dpapi_protect(plain).unwrap();
+        assert!(!blob.windows(plain.len()).any(|w| w == plain));
+        assert_eq!(dpapi_unprotect(&blob).unwrap(), plain);
+        // A tampered blob is refused, not decrypted to something else.
+        let mut tampered = blob.clone();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0x01;
+        assert!(dpapi_unprotect(&tampered).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_master_key_is_stored_only_as_a_dpapi_blob() {
+        let dir = fresh_dir("dpapi-blob");
+        let key = load_or_create_master_key(&dir).unwrap();
+        assert!(dir.join(PROTECTED_MASTER_KEY_FILE).exists());
+        assert!(!dir.join(MASTER_KEY_FILE).exists());
+        // The raw key appears in no file of the app-data folder.
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let raw = std::fs::read(entry.unwrap().path()).unwrap();
+            assert!(
+                !raw.windows(key.len()).any(|w| w == key.as_slice()),
+                "raw master key on disk"
+            );
+        }
+        // The next start opens the same key.
+        assert_eq!(load_or_create_master_key(&dir).unwrap(), key);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn plain_master_key_from_an_earlier_build_is_migrated() {
+        let dir = fresh_dir("dpapi-migrate");
+        std::fs::create_dir_all(&dir).unwrap();
+        let legacy = [17u8; 32];
+        std::fs::write(dir.join(MASTER_KEY_FILE), legacy).unwrap();
+
+        // Same key bytes after migration, so existing entries still open.
+        let kc = FileKeychain::new(dir.clone(), load_or_create_master_key(&dir).unwrap()).unwrap();
+        assert!(
+            !dir.join(MASTER_KEY_FILE).exists(),
+            "plain key must be removed"
+        );
+        assert!(dir.join(PROTECTED_MASTER_KEY_FILE).exists());
+        kc.set("location_key", b"kept", false).unwrap();
+
+        let again =
+            FileKeychain::new(dir.clone(), load_or_create_master_key(&dir).unwrap()).unwrap();
+        assert_eq!(again.get("location_key").unwrap(), b"kept");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn unreadable_protected_key_is_an_error_not_a_new_key() {
+        let dir = fresh_dir("dpapi-corrupt");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(PROTECTED_MASTER_KEY_FILE), b"not a dpapi blob").unwrap();
+
+        assert!(load_or_create_master_key(&dir).is_err());
+        // The unreadable blob is left in place, so nothing is silently replaced.
+        assert_eq!(
+            std::fs::read(dir.join(PROTECTED_MASTER_KEY_FILE)).unwrap(),
+            b"not a dpapi blob"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

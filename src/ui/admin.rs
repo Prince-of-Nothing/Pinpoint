@@ -41,8 +41,8 @@ impl PinpointAppUI {
             return;
         }
 
-        if !self.admin_loaded {
-            self.admin_loaded = true;
+        if !self.admin.loaded {
+            self.admin.loaded = true;
             self.spawn_action(PendingAction::AdminLoadOverview, ctx);
             self.spawn_action(PendingAction::AdminLoadUsers, ctx);
             self.spawn_action(PendingAction::AdminLoadAudit, ctx);
@@ -56,14 +56,14 @@ impl PinpointAppUI {
                 ("audit", "Audit"),
                 ("diagnostics", "Diagnostics"),
             ] {
-                if ui.selectable_label(self.admin_tab == id, label).clicked() {
-                    self.admin_tab = id.to_string();
+                if ui.selectable_label(self.admin.tab == id, label).clicked() {
+                    self.admin.tab = id.to_string();
                 }
             }
         });
         ui.separator();
 
-        match self.admin_tab.as_str() {
+        match self.admin.tab.as_str() {
             "users" => self.draw_admin_users(ui, ctx, my_id),
             "audit" => self.draw_admin_audit(ui),
             "diagnostics" => self.draw_admin_diagnostics(ui, ctx),
@@ -136,14 +136,14 @@ impl PinpointAppUI {
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Email");
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.admin_new_email)
+                        egui::TextEdit::singleline(&mut self.admin.new_email)
                             .hint_text("name@example.com")
                             .char_limit(254)
                             .desired_width(200.0),
                     );
                     ui.label("Full name");
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.admin_new_name)
+                        egui::TextEdit::singleline(&mut self.admin.new_name)
                             .char_limit(100)
                             .desired_width(180.0),
                     );
@@ -151,11 +151,11 @@ impl PinpointAppUI {
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Role");
                     egui::ComboBox::from_id_salt("admin_new_role")
-                        .selected_text(&self.admin_new_role)
+                        .selected_text(&self.admin.new_role)
                         .show_ui(ui, |ui| {
                             for candidate in ["resident", "admin", "administrator"] {
                                 ui.selectable_value(
-                                    &mut self.admin_new_role,
+                                    &mut self.admin.new_role,
                                     candidate.to_string(),
                                     candidate,
                                 );
@@ -163,23 +163,23 @@ impl PinpointAppUI {
                         });
                     ui.label("Temporary password");
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.admin_new_password)
+                        egui::TextEdit::singleline(&mut self.admin.new_password)
                             .password(true)
                             .char_limit(128)
                             .desired_width(180.0),
                     );
                 });
-                let can_create = self.admin_new_email.contains('@')
-                    && !self.admin_new_name.trim().is_empty()
-                    && self.admin_new_password.chars().count() >= 8;
+                let can_create = self.admin.new_email.contains('@')
+                    && !self.admin.new_name.trim().is_empty()
+                    && self.admin.new_password.chars().count() >= 8;
                 if ui
                     .add_enabled(can_create, egui::Button::new("Create user"))
                     .clicked()
                 {
-                    let email = self.admin_new_email.trim().to_string();
-                    let full_name = self.admin_new_name.trim().to_string();
-                    let role = self.admin_new_role.clone();
-                    let password = std::mem::take(&mut self.admin_new_password);
+                    let email = self.admin.new_email.trim().to_string();
+                    let full_name = self.admin.new_name.trim().to_string();
+                    let role = self.admin.new_role.clone();
+                    let password = std::mem::take(&mut self.admin.new_password);
                     self.spawn_action(
                         PendingAction::AdminCreateUser {
                             email,
@@ -199,7 +199,7 @@ impl PinpointAppUI {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.add(
-                egui::TextEdit::singleline(&mut self.admin_search_query)
+                egui::TextEdit::singleline(&mut self.admin.search_query)
                     .hint_text("Filter by email, name or role")
                     .desired_width(260.0),
             );
@@ -209,13 +209,13 @@ impl PinpointAppUI {
         });
         ui.horizontal_wrapped(|ui| {
             ui.add(
-                egui::TextEdit::singleline(&mut self.admin_reset_password)
+                egui::TextEdit::singleline(&mut self.admin.reset_password)
                     .hint_text("Temporary password for resets")
                     .password(true)
                     .char_limit(128)
                     .desired_width(220.0),
             );
-            ui.checkbox(&mut self.admin_reset_mfa, "Also clear MFA");
+            ui.checkbox(&mut self.admin.reset_mfa, "Also clear MFA");
         });
         ui.label(
             RichText::new(
@@ -225,7 +225,7 @@ impl PinpointAppUI {
             .color(theme::MUTED),
         );
         ui.add_space(4.0);
-        let needle = self.admin_search_query.trim().to_lowercase();
+        let needle = self.admin.search_query.trim().to_lowercase();
         let rows: Vec<&Value> = users
             .iter()
             .filter(|user| {
@@ -328,14 +328,14 @@ impl PinpointAppUI {
                         if !is_self && ui.button("Delete").clicked() {
                             self.spawn_action(PendingAction::AdminDeleteUser { id }, ctx);
                         }
-                        let reset_ready = self.admin_reset_password.trim().chars().count() >= 8;
+                        let reset_ready = self.admin.reset_password.trim().chars().count() >= 8;
                         if !is_self
                             && ui
                                 .add_enabled(reset_ready, egui::Button::new("Reset password"))
                                 .clicked()
                         {
-                            let reset_mfa = self.admin_reset_mfa;
-                            let temporary = std::mem::take(&mut self.admin_reset_password);
+                            let reset_mfa = self.admin.reset_mfa;
+                            let temporary = std::mem::take(&mut self.admin.reset_password);
                             self.spawn_action(
                                 PendingAction::AdminResetPassword {
                                     id,
@@ -393,7 +393,7 @@ impl PinpointAppUI {
         };
         ui.horizontal_wrapped(|ui| {
             ui.label(format!("{open} open · {total} matching"));
-            let mut filter = self.admin_diag_filter.clone();
+            let mut filter = self.admin.diag_filter.clone();
             egui::ComboBox::from_id_salt("admin_diag_status")
                 .selected_text(if filter.is_empty() {
                     "All statuses"
@@ -410,8 +410,8 @@ impl PinpointAppUI {
                         ui.selectable_value(&mut filter, status.to_string(), label);
                     }
                 });
-            if filter != self.admin_diag_filter {
-                self.admin_diag_filter = filter.clone();
+            if filter != self.admin.diag_filter {
+                self.admin.diag_filter = filter.clone();
                 self.spawn_action(
                     PendingAction::AdminLoadDiagnostics {
                         status: if filter.is_empty() {
@@ -426,10 +426,10 @@ impl PinpointAppUI {
             if ui.button("Refresh").clicked() {
                 self.spawn_action(
                     PendingAction::AdminLoadDiagnostics {
-                        status: if self.admin_diag_filter.is_empty() {
+                        status: if self.admin.diag_filter.is_empty() {
                             None
                         } else {
-                            Some(self.admin_diag_filter.clone())
+                            Some(self.admin.diag_filter.clone())
                         },
                     },
                     ctx,

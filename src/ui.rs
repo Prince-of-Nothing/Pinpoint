@@ -27,6 +27,7 @@ pub(crate) mod qr;
 pub(crate) mod route;
 pub(crate) mod share_sheet;
 pub(crate) mod sharing;
+mod state;
 pub(crate) mod theme;
 pub(crate) mod today;
 pub(crate) mod track_card;
@@ -494,17 +495,7 @@ pub struct PinpointAppUI {
     // Crash reporting
     crash_dialog: Option<CrashDialog>,
     crash_checked: bool,
-    // Admin screen
-    pub(crate) admin_search_query: String,
-    admin_tab: String,
-    admin_loaded: bool,
-    admin_diag_filter: String,
-    admin_reset_password: String,
-    admin_reset_mfa: bool,
-    admin_new_email: String,
-    admin_new_name: String,
-    admin_new_role: String,
-    admin_new_password: String,
+    admin: state::AdminState,
     // Kiosk screen state
     pub(crate) kiosk_token_input: String,
     pub(crate) kiosk_note_input: String,
@@ -546,6 +537,8 @@ pub struct PinpointAppUI {
     message_draft_restore: Arc<Mutex<Option<String>>>,
     message_loaded: bool,
     message_poll_at: Option<std::time::Instant>,
+    /// Message refreshes from live signals already seen by the messages screen (ADR 0030).
+    message_seen_refreshes: u64,
     /// First map view asked for location; a grant retries the fix once.
     location_prompted: bool,
     location_pending: bool,
@@ -657,16 +650,7 @@ impl PinpointAppUI {
             delete_password: String::new(),
             crash_dialog: None,
             crash_checked: false,
-            admin_search_query: String::new(),
-            admin_tab: "overview".to_string(),
-            admin_loaded: false,
-            admin_diag_filter: String::new(),
-            admin_reset_password: String::new(),
-            admin_reset_mfa: false,
-            admin_new_email: String::new(),
-            admin_new_name: String::new(),
-            admin_new_role: "resident".to_string(),
-            admin_new_password: String::new(),
+            admin: state::AdminState::default(),
             kiosk_token_input: String::new(),
             kiosk_note_input: String::new(),
             kiosk_consent_accepted: false,
@@ -696,6 +680,7 @@ impl PinpointAppUI {
             message_draft_restore: Arc::new(Mutex::new(None)),
             message_loaded: false,
             message_poll_at: None,
+            message_seen_refreshes: 0,
             location_prompted: false,
             location_pending: false,
             follow_me: false,
@@ -2487,6 +2472,10 @@ impl eframe::App for PinpointAppUI {
         if !self.theme_installed {
             self.theme_installed = true;
             theme::apply(ctx);
+            // Live signals arrive on background threads; they wake the UI through this.
+            let repaint_ctx = ctx.clone();
+            self.app
+                .set_repaint_hook(move || repaint_ctx.request_repaint());
         }
         #[cfg(target_os = "android")]
         store_android_context(ctx);

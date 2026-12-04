@@ -82,7 +82,7 @@ impl PinpointAppUI {
         self.tick_follow(ctx);
         let modal_open = self.crash.dialog.is_some()
             || self.update_dialog_open
-            || self.share_sheet.is_some()
+            || self.sharing.sheet.is_some()
             || self.route_plan.open
             || self.mobile_publish_open
             || self.mobile_selected_place.is_some()
@@ -167,7 +167,7 @@ impl PinpointAppUI {
         // while a search result is shown in the details column.
         let map_blocked = self.crash.dialog.is_some()
             || self.update_dialog_open
-            || self.share_sheet.is_some()
+            || self.sharing.sheet.is_some()
             || self.route_plan.open
             || self.recovery_code_visible();
         if map_shortcuts_enabled(map_blocked, ctx.wants_keyboard_input()) {
@@ -879,7 +879,7 @@ impl PinpointAppUI {
 
         let blocked = self.crash.dialog.is_some()
             || self.update_dialog_open
-            || self.share_sheet.is_some()
+            || self.sharing.sheet.is_some()
             || self.route_plan.open
             || self.recovery_code_visible();
         let map_blocked =

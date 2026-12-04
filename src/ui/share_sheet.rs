@@ -143,34 +143,34 @@ fn save_share_action(request: ShareSaveRequest) -> super::PendingAction {
 
 impl super::PinpointAppUI {
     pub(crate) fn draw_share_sheet(&mut self, ctx: &egui::Context) {
-        let Some(mut sheet) = self.share_sheet.clone() else {
+        let Some(mut sheet) = self.sharing.sheet.clone() else {
             return;
         };
         if !sheet.open {
-            self.share_sheet = None;
+            self.sharing.sheet = None;
             return;
         }
         let blocked =
             self.crash.dialog.is_some() || self.update_dialog_open || self.recovery_code_visible();
         if super::escape_dismisses(ctx.input(|i| i.key_pressed(egui::Key::Escape)), blocked) {
-            self.share_sheet = None;
+            self.sharing.sheet = None;
             return;
         }
         let compact = Self::is_compact(ctx);
         match Self::draw_share_sheet_view(ctx, &mut sheet, compact).action {
-            ShareSheetAction::None => self.share_sheet = Some(sheet),
-            ShareSheetAction::Close => self.share_sheet = None,
+            ShareSheetAction::None => self.sharing.sheet = Some(sheet),
+            ShareSheetAction::Close => self.sharing.sheet = None,
             ShareSheetAction::Save => {
                 let request = share_save_request(&sheet, sheet.enabled);
                 self.spawn_action(save_share_action(request), ctx);
-                self.share_sheet = None;
+                self.sharing.sheet = None;
             }
             ShareSheetAction::Stop => {
                 if sheet.share_id.is_some() {
                     let request = share_save_request(&sheet, false);
                     self.spawn_action(save_share_action(request), ctx);
                 }
-                self.share_sheet = None;
+                self.sharing.sheet = None;
             }
         }
     }

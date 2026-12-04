@@ -431,11 +431,7 @@ pub struct PinpointAppUI {
     /// Draft of the last note the server confirmed, so the composer clears
     /// only after the POST succeeds (and only if it was not edited since).
     note_saved: Arc<Mutex<Option<(String, String)>>>,
-    // Sharing screen
-    share_direction: String,
-    share_precision: String,
-    share_duration: String,
-    selected_friendship: Option<i64>,
+    sharing: state::SharingState,
     // Map screen: persistent publish inputs (a fresh String every frame
     // would swallow typing)
     publish_lat: String,
@@ -497,8 +493,6 @@ pub struct PinpointAppUI {
     route_nav_gps_warned: bool,
     session_restore_attempted: bool,
     theme_installed: bool,
-    // Per-friend sharing sheet
-    share_sheet: Option<share_sheet::ShareSheet>,
     /// Last keyboard focus inside a modal sheet; restored if focus escapes.
     sheet_focus_guard: Option<egui::Id>,
     // Mobile shell
@@ -577,10 +571,7 @@ impl PinpointAppUI {
             note_label: String::new(),
             note_message: String::new(),
             note_saved: Arc::new(Mutex::new(None)),
-            share_direction: "to_friend".to_string(),
-            share_precision: "exact".to_string(),
-            share_duration: String::new(),
-            selected_friendship: None,
+            sharing: state::SharingState::default(),
             publish_lat: String::new(),
             publish_lon: String::new(),
             search_query: String::new(),
@@ -626,7 +617,6 @@ impl PinpointAppUI {
             route_nav_gps_warned: false,
             session_restore_attempted: false,
             theme_installed: false,
-            share_sheet: None,
             sheet_focus_guard: None,
             mobile_nav_open: false,
             mobile_publish_open: false,
@@ -2131,7 +2121,7 @@ impl PinpointAppUI {
     fn draw_nav_drawer(&mut self, ctx: &egui::Context, compact: bool) {
         let modal_open = self.crash.dialog.is_some()
             || self.update_dialog_open
-            || self.share_sheet.is_some()
+            || self.sharing.sheet.is_some()
             || self.route_plan.open
             || self.mobile_publish_open
             || self.mobile_selected_place.is_some()
@@ -2413,7 +2403,7 @@ impl PinpointAppUI {
         let on_map = self.app.current_screen() == CurrentScreen::Map;
         let compact = Self::is_compact(ctx);
         sheet_input_blocked(
-            self.share_sheet.is_some(),
+            self.sharing.sheet.is_some(),
             on_map && self.route_plan.open,
             on_map && compact && self.mobile_selected_place.is_some(),
             on_map && compact && self.mobile_publish_open,

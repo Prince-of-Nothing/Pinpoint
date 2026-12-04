@@ -576,7 +576,7 @@ impl super::PinpointAppUI {
         }
         let blocked = self.crash.dialog.is_some()
             || self.update_dialog_open
-            || self.share_sheet.is_some()
+            || self.sharing.sheet.is_some()
             || self.mobile_publish_open
             || self.mobile_selected_place.is_some()
             || self.recovery_code_visible();

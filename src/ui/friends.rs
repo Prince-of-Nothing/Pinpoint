@@ -158,7 +158,7 @@ impl PinpointAppUI {
                                 self.app.set_screen(CurrentScreen::Messages);
                             }
                             if ui.button("Sharing").clicked() {
-                                self.share_sheet =
+                                self.sharing.sheet =
                                     Some(ShareSheet::for_friendship(friend, my_id, &shares));
                             }
                             if ui.button("Remove").clicked() {

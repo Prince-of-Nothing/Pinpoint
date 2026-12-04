@@ -3,6 +3,7 @@
 //! `pub(super)`: only the `ui` module tree reads and writes them.
 
 use super::crash_dialog::CrashDialog;
+use super::share_sheet;
 use super::track_card;
 
 /// State for the Admin group. See `PinpointAppUI`.
@@ -111,4 +112,27 @@ pub(super) struct BookmarkState {
     pub(super) lat: String,
     pub(super) lon: String,
     pub(super) import_text: String,
+}
+
+/// State for the Sharing group. See `PinpointAppUI`.
+pub(super) struct SharingState {
+    // Sharing screen
+    pub(super) direction: String,
+    pub(super) precision: String,
+    pub(super) duration: String,
+    pub(super) selected_friendship: Option<i64>,
+    // Per-friend sharing sheet
+    pub(super) sheet: Option<share_sheet::ShareSheet>,
+}
+
+impl Default for SharingState {
+    fn default() -> Self {
+        Self {
+            direction: "to_friend".to_string(),
+            precision: "exact".to_string(),
+            duration: String::new(),
+            selected_friendship: None,
+            sheet: None,
+        }
+    }
 }

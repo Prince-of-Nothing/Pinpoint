@@ -93,9 +93,9 @@ impl PinpointAppUI {
             } else {
                 ui.label("Share with:");
                 for (id, label) in &accepted {
-                    let selected = self.selected_friendship == Some(*id);
+                    let selected = self.sharing.selected_friendship == Some(*id);
                     if ui.selectable_label(selected, label).clicked() {
-                        self.selected_friendship = Some(*id);
+                        self.sharing.selected_friendship = Some(*id);
                     }
                 }
             }
@@ -111,18 +111,18 @@ impl PinpointAppUI {
                     ui.label("Direction:");
                 }
                 ui.selectable_value(
-                    &mut self.share_direction,
+                    &mut self.sharing.direction,
                     "to_friend".to_string(),
                     "To friend",
                 );
                 ui.add_space(4.0);
                 ui.selectable_value(
-                    &mut self.share_direction,
+                    &mut self.sharing.direction,
                     "from_friend".to_string(),
                     "From friend",
                 );
                 ui.add_space(4.0);
-                ui.selectable_value(&mut self.share_direction, "mutual".to_string(), "Mutual");
+                ui.selectable_value(&mut self.sharing.direction, "mutual".to_string(), "Mutual");
             });
 
             ui.add_space(4.0);
@@ -134,19 +134,19 @@ impl PinpointAppUI {
                     ui.label("Precision:");
                 }
                 ui.selectable_value(
-                    &mut self.share_precision,
+                    &mut self.sharing.precision,
                     "exact".to_string(),
                     "Exact (GPS coordinates)",
                 );
                 ui.add_space(4.0);
                 ui.selectable_value(
-                    &mut self.share_precision,
+                    &mut self.sharing.precision,
                     "approximate".to_string(),
                     "Approximate (neighborhood)",
                 );
                 ui.add_space(4.0);
                 ui.selectable_value(
-                    &mut self.share_precision,
+                    &mut self.sharing.precision,
                     "city_only".to_string(),
                     "City only (city level)",
                 );
@@ -161,7 +161,7 @@ impl PinpointAppUI {
                     ui.label("Expires in (hours, blank = never):");
                 }
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.share_duration)
+                    egui::TextEdit::singleline(&mut self.sharing.duration)
                         .hint_text("e.g. 24")
                         .desired_width(70.0),
                 );
@@ -169,13 +169,13 @@ impl PinpointAppUI {
 
             ui.add_space(12.0);
             if theme::primary_button(ui, "Create Share").clicked() {
-                if let Some(friendship_id) = self.selected_friendship {
-                    let dur = self.share_duration.trim().parse::<i64>().ok();
+                if let Some(friendship_id) = self.sharing.selected_friendship {
+                    let dur = self.sharing.duration.trim().parse::<i64>().ok();
                     self.spawn_action(
                         PendingAction::CreateShareEx {
                             friendship_id,
-                            direction: self.share_direction.clone(),
-                            precision: self.share_precision.clone(),
+                            direction: self.sharing.direction.clone(),
+                            precision: self.sharing.precision.clone(),
                             duration_hours: dur,
                         },
                         ctx,

@@ -40,7 +40,6 @@ use crate::i18n::{self, key, Lang};
 use crate::osm::OsmClient;
 use crash_dialog::CrashDialog;
 use eframe::egui::{self, Align, RichText};
-use route::RoutePlan;
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Runtime;
 
@@ -436,8 +435,7 @@ pub struct PinpointAppUI {
     // Places screen
     poi_category: String,
     reverse_label: String,
-    #[allow(dead_code)]
-    route_label: String,
+    route_planner: state::RoutePlannerState,
     // Trips / check-ins
     checkin_lat: String,
     checkin_lon: String,
@@ -476,11 +474,6 @@ pub struct PinpointAppUI {
         not(target_os = "ios")
     ))]
     map_window: crate::map_window::MapWindowLauncher,
-    // Route planner
-    route_plan: RoutePlan,
-    route_result_seq: u64,
-    route_nav_last_fix: Option<std::time::Instant>,
-    route_nav_gps_warned: bool,
     session_restore_attempted: bool,
     theme_installed: bool,
     shell: state::ShellState,
@@ -543,7 +536,7 @@ impl PinpointAppUI {
             map_view: state::MapViewState::default(),
             poi_category: "food".to_string(),
             reverse_label: String::new(),
-            route_label: String::new(),
+            route_planner: state::RoutePlannerState::default(),
             checkin_lat: String::new(),
             checkin_lon: String::new(),
             checkin_note: String::new(),
@@ -574,10 +567,6 @@ impl PinpointAppUI {
                 not(target_os = "ios")
             ))]
             map_window: crate::map_window::MapWindowLauncher::new(),
-            route_plan: RoutePlan::default(),
-            route_result_seq: 0,
-            route_nav_last_fix: None,
-            route_nav_gps_warned: false,
             session_restore_attempted: false,
             theme_installed: false,
             shell: state::ShellState::default(),
@@ -667,13 +656,14 @@ impl PinpointAppUI {
             self.shell.nav_open = true;
         }
         if std::env::var("PINPOINT_SCREENSHOT_ROUTE").is_ok() {
-            self.route_plan.origin = Some(route::RoutePoint::new(47.0245, 28.8322, "Sam (start)"));
-            self.route_plan.destination = Some(route::RoutePoint::new(
+            self.route_planner.plan.origin =
+                Some(route::RoutePoint::new(47.0245, 28.8322, "Sam (start)"));
+            self.route_planner.plan.destination = Some(route::RoutePoint::new(
                 47.0055,
                 28.8500,
                 "Mira (destination)",
             ));
-            self.route_plan.routes = vec![crate::osm::Route {
+            self.route_planner.plan.routes = vec![crate::osm::Route {
                 points: vec![
                     (47.0245, 28.8322),
                     (47.0180, 28.8420),
@@ -708,9 +698,9 @@ impl PinpointAppUI {
                     duration_s: 480.0,
                 }],
             }];
-            self.route_plan.selected = 0;
-            self.route_plan.open = true;
-            self.route_plan.apply_selected(&mut data);
+            self.route_planner.plan.selected = 0;
+            self.route_planner.plan.open = true;
+            self.route_planner.plan.apply_selected(&mut data);
         }
         drop(data);
         self.app.set_screen(CurrentScreen::Map);
@@ -2069,7 +2059,7 @@ impl PinpointAppUI {
         let modal_open = self.crash.dialog.is_some()
             || self.update_dialog_open
             || self.sharing.sheet.is_some()
-            || self.route_plan.open
+            || self.route_planner.plan.open
             || self.shell.publish_open
             || self.shell.selected_place.is_some()
             || self.recovery_code_visible();
@@ -2351,7 +2341,7 @@ impl PinpointAppUI {
         let compact = Self::is_compact(ctx);
         sheet_input_blocked(
             self.sharing.sheet.is_some(),
-            on_map && self.route_plan.open,
+            on_map && self.route_planner.plan.open,
             on_map && compact && self.shell.selected_place.is_some(),
             on_map && compact && self.shell.publish_open,
         )

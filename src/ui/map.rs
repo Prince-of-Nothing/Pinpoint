@@ -83,7 +83,7 @@ impl PinpointAppUI {
         let modal_open = self.crash.dialog.is_some()
             || self.update_dialog_open
             || self.sharing.sheet.is_some()
-            || self.route_plan.open
+            || self.route_planner.plan.open
             || self.shell.publish_open
             || self.shell.selected_place.is_some()
             || self.recovery_code_visible()
@@ -168,7 +168,7 @@ impl PinpointAppUI {
         let map_blocked = self.crash.dialog.is_some()
             || self.update_dialog_open
             || self.sharing.sheet.is_some()
-            || self.route_plan.open
+            || self.route_planner.plan.open
             || self.recovery_code_visible();
         if map_shortcuts_enabled(map_blocked, ctx.wants_keyboard_input()) {
             ctx.input(|input| {
@@ -309,14 +309,14 @@ impl PinpointAppUI {
         };
         match action {
             MapMenuAction::DirectionsFrom(lat, lon) => {
-                self.route_plan.origin = Some(RoutePoint::new(lat, lon, "Dropped pin"));
-                self.route_plan.show();
-                self.route_plan.error = None;
+                self.route_planner.plan.origin = Some(RoutePoint::new(lat, lon, "Dropped pin"));
+                self.route_planner.plan.show();
+                self.route_planner.plan.error = None;
                 self.app
                     .set_notice(Some("Origin set. Choose a destination.".into()));
             }
             MapMenuAction::DirectionsTo(lat, lon) => {
-                if self.route_plan.origin.is_none() {
+                if self.route_planner.plan.origin.is_none() {
                     let origin = {
                         let binding = self.app.data();
                         let data = binding.lock().unwrap();
@@ -331,11 +331,12 @@ impl PinpointAppUI {
                             "Map centre",
                         )
                     });
-                    self.route_plan.origin = Some(origin);
+                    self.route_planner.plan.origin = Some(origin);
                 }
-                self.route_plan.destination = Some(RoutePoint::new(lat, lon, "Dropped pin"));
-                self.route_plan.show();
-                self.route_plan.error = None;
+                self.route_planner.plan.destination =
+                    Some(RoutePoint::new(lat, lon, "Dropped pin"));
+                self.route_planner.plan.show();
+                self.route_planner.plan.error = None;
             }
             MapMenuAction::MeasureFrom(lat, lon) => {
                 let data = self.app.data();
@@ -567,7 +568,7 @@ impl PinpointAppUI {
                             d.map_center_lon = place.longitude;
                             d.map_zoom = 15;
                             drop(d);
-                            self.route_plan.open_with_destination(&place);
+                            self.route_planner.plan.open_with_destination(&place);
                         }
                         if ui.button(i18n::t(lang, key::OSM_MAP)).clicked() {
                             let url = format!(
@@ -633,15 +634,16 @@ impl PinpointAppUI {
                                         "Map centre".to_string(),
                                     ))
                             };
-                            self.route_plan.origin =
+                            self.route_planner.plan.origin =
                                 Some(crate::ui::route::RoutePoint::new(lat, lon, name));
-                            self.route_plan.destination = Some(crate::ui::route::RoutePoint::new(
-                                loc.latitude,
-                                loc.longitude,
-                                loc.user_name.clone(),
-                            ));
-                            self.route_plan.show();
-                            self.route_plan.error = None;
+                            self.route_planner.plan.destination =
+                                Some(crate::ui::route::RoutePoint::new(
+                                    loc.latitude,
+                                    loc.longitude,
+                                    loc.user_name.clone(),
+                                ));
+                            self.route_planner.plan.show();
+                            self.route_planner.plan.error = None;
                         }
                         if ui.button(i18n::t(lang, key::OSM_MAP)).clicked() {
                             let url = format!(
@@ -880,7 +882,7 @@ impl PinpointAppUI {
         let blocked = self.crash.dialog.is_some()
             || self.update_dialog_open
             || self.sharing.sheet.is_some()
-            || self.route_plan.open
+            || self.route_planner.plan.open
             || self.recovery_code_visible();
         let map_blocked = blocked || self.shell.selected_place.is_some() || self.shell.publish_open;
         if super::escape_dismisses(ctx.input(|i| i.key_pressed(egui::Key::Escape)), blocked) {
@@ -965,7 +967,8 @@ impl PinpointAppUI {
         // "Sharing with you" strip above the tab bar. It steps aside for the
         // drawer, the sheets, the route planner and the measure tool.
         let measuring = self.app.data().lock().unwrap().measure_mode;
-        let strip_hidden = map_blocked || self.shell.nav_open || self.route_plan.open || measuring;
+        let strip_hidden =
+            map_blocked || self.shell.nav_open || self.route_planner.plan.open || measuring;
         let mut strip_height = 0.0;
         if !strip_hidden {
             let entries = {
@@ -1175,8 +1178,8 @@ impl PinpointAppUI {
             self.shell.nav_open = !self.shell.nav_open;
         }
         if open_route {
-            self.route_plan.show();
-            if self.route_plan.origin.is_none() {
+            self.route_planner.plan.show();
+            if self.route_planner.plan.origin.is_none() {
                 let (lat, lon, name) = {
                     let d = self.app.data();
                     let d = d.lock().unwrap();
@@ -1185,7 +1188,8 @@ impl PinpointAppUI {
                         .map(|l| (l.latitude, l.longitude, "My location".to_string()))
                         .unwrap_or((d.map_center_lat, d.map_center_lon, "Map centre".to_string()))
                 };
-                self.route_plan.origin = Some(crate::ui::route::RoutePoint::new(lat, lon, name));
+                self.route_planner.plan.origin =
+                    Some(crate::ui::route::RoutePoint::new(lat, lon, name));
             }
         }
         if toggle_webview {
@@ -1268,10 +1272,10 @@ impl PinpointAppUI {
                 self.share_text(ctx, &url);
             }
             if dispatch.directions {
-                self.route_plan.open_with_destination(&place);
+                self.route_planner.plan.open_with_destination(&place);
             }
             if dispatch.set_origin {
-                self.route_plan.open_with_origin(&place);
+                self.route_planner.plan.open_with_origin(&place);
             }
             if let Some(url) = dispatch.open_url {
                 let _ = webbrowser::open(&url);

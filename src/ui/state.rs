@@ -3,6 +3,7 @@
 //! `pub(super)`: only the `ui` module tree reads and writes them.
 
 use super::crash_dialog::CrashDialog;
+use super::route::RoutePlan;
 use super::share_sheet;
 use super::track_card;
 use eframe::egui;
@@ -214,4 +215,16 @@ pub(super) struct ShellState {
     pub(super) selected_place: Option<crate::osm::SearchPlace>,
     /// Ask the compact place sheet's close control for focus once.
     pub(super) place_focus: bool,
+}
+
+/// State for the Route_planner group. See `PinpointAppUI`.
+#[derive(Default)]
+pub(super) struct RoutePlannerState {
+    // Route planner
+    pub(super) plan: RoutePlan,
+    pub(super) result_seq: u64,
+    pub(super) nav_last_fix: Option<std::time::Instant>,
+    pub(super) nav_gps_warned: bool,
+    #[allow(dead_code)]
+    pub(super) label: String,
 }

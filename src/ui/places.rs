@@ -23,8 +23,8 @@ impl PinpointAppUI {
                  supports stops, avoid options, alternatives and exports.",
             );
             if theme::primary_button(ui, "Open route planner").clicked() {
-                self.route_plan.show();
-                if self.route_plan.origin.is_none() {
+                self.route_planner.plan.show();
+                if self.route_planner.plan.origin.is_none() {
                     let (lat, lon, name) = {
                         let d = self.app.data();
                         let d = d.lock().unwrap();
@@ -37,7 +37,7 @@ impl PinpointAppUI {
                                 "Map centre".to_string(),
                             ))
                     };
-                    self.route_plan.origin =
+                    self.route_planner.plan.origin =
                         Some(crate::ui::route::RoutePoint::new(lat, lon, name));
                 }
             }

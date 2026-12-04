@@ -1,19 +1,28 @@
 # Plan: keep the fallback keychain master key out of the app-data folder
 
-Status: **Windows implemented, Android and headless Linux open.** This is finding
-F-10 in [threat-model-publish-readiness.md](threat-model-publish-readiness.md)
-and tracked as SEC-47 (issue #705).
+Status: **Windows done (stricter policy). Linux passphrase decided, not built yet.
+Android and macOS open.** This is finding F-10 in
+[threat-model-publish-readiness.md](threat-model-publish-readiness.md) and is
+tracked as SEC-47 (issue #705).
 
-- Windows: the fallback master key is stored only as a DPAPI blob
-  (`master.key.dpapi`, user scope, entropy bound to this purpose). A plain
-  `master.key` from an earlier build is migrated in place: the same key bytes
-  are wrapped, the blob is read back and checked, then the plain file is
-  removed. An unreadable blob is an error; it is never replaced by a new key.
-  Covered by the `windows_master_key_*`, `plain_master_key_*` and
-  `unreadable_protected_key_*` tests in `src/security/keychain.rs`.
-- Android: still a plain `master.key` in the app sandbox until the Keystore
-  bridge (step 2) exists. It cannot be built or tested on the Windows machine.
-- Headless Linux and macOS: unchanged. See the open questions below.
+Decisions from the owner, 2026-12-04:
+
+- **Windows: stricter.** No file fallback. Without Windows Credential Manager
+  the app writes no secret to the app-data folder and keeps its key in memory.
+  The fallback is refused in `open_fallback` (`src/security/keychain.rs`), and
+  its test checks that no folder or key file is created. An earlier DPAPI blob
+  design was built and then replaced by this one.
+- **Headless Linux: passphrase at launch.** Use this when no Secret Service is
+  available. Derive the master key from the passphrase with Argon2id, not from a
+  stored file. Not built yet.
+- **Android:** not decided. The owner has not answered whether to wait for the
+  Keystore bridge. The bridge needs a device to test.
+- **macOS:** unchanged, still a plain `master.key` fallback until the owner
+  decides.
+
+A legacy `master.key` in `%USERPROFILE%\.pinpoint` from an earlier build is no
+longer read. The app does not delete them. The
+owner can remove them by hand once they are sure they are not needed.
 
 ## What happens today
 

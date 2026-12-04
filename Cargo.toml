@@ -192,15 +192,6 @@ ndk-context = "0.1"
 [target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
 keyring = "4"
 
-# Windows DPAPI (CryptProtectData) protects the fallback keychain master key
-# at rest; see src/security/keychain.rs. Same windows-sys version the keyring
-# crate already resolves to, so no new crate is downloaded.
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
-    "Win32_Foundation",
-    "Win32_Security_Cryptography",
-] }
-
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

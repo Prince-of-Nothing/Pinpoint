@@ -4181,7 +4181,6 @@ dependencies = [
  "web-sys",
  "webbrowser",
  "which 8.0.6",
- "windows-sys 0.61.2",
  "winit",
  "wry",
  "x25519-dalek",

@@ -446,23 +446,10 @@ pub struct PinpointAppUI {
     place_watch: crate::place_alerts::PlaceWatch,
     place_last_check: Option<std::time::Instant>,
     bookmarks: state::BookmarkState,
-    // Profile
-    profile_name: String,
-    diagnostic_category: String,
-    diagnostic_message: String,
-    sessions_requested: bool,
-    // MFA
-    mfa_code: String,
+    account: state::AccountState,
     // Emergency
     emergency_lat: String,
     emergency_lon: String,
-    // Password screen
-    change_password_current: String,
-    change_password_new: String,
-    change_password_confirm: String,
-    // Account deletion
-    delete_confirm: String,
-    delete_password: String,
     crash: state::CrashState,
     admin: state::AdminState,
     kiosk: state::KioskState,
@@ -545,18 +532,9 @@ impl PinpointAppUI {
             place_watch: crate::place_alerts::PlaceWatch::default(),
             place_last_check: None,
             bookmarks: state::BookmarkState::default(),
-            profile_name: String::new(),
-            diagnostic_category: "map".to_string(),
-            diagnostic_message: String::new(),
-            sessions_requested: false,
-            mfa_code: String::new(),
+            account: state::AccountState::default(),
             emergency_lat: String::new(),
             emergency_lon: String::new(),
-            change_password_current: String::new(),
-            change_password_new: String::new(),
-            change_password_confirm: String::new(),
-            delete_confirm: String::new(),
-            delete_password: String::new(),
             crash: state::CrashState::default(),
             admin: state::AdminState::default(),
             kiosk: state::KioskState::default(),
@@ -741,11 +719,11 @@ impl PinpointAppUI {
         PinpointApp::start_auto_refresh(Arc::clone(&app));
         self.app = app;
         self.session_restore_attempted = false;
-        self.sessions_requested = false;
+        self.account.sessions_requested = false;
         self.login_password.clear();
         self.login_totp.clear();
-        self.mfa_code.clear();
-        self.profile_name.clear();
+        self.account.mfa_code.clear();
+        self.account.name.clear();
         self.prefs.server_url = if url == crate::platform::default_backend_url() {
             String::new()
         } else {
@@ -2375,8 +2353,8 @@ impl eframe::App for PinpointAppUI {
             }
         }
         if !self.app.is_signed_in() {
-            self.delete_confirm.clear();
-            self.delete_password.clear();
+            self.account.delete_confirm.clear();
+            self.account.delete_password.clear();
         }
         if !self.crash.checked {
             self.crash.checked = true;

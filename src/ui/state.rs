@@ -228,3 +228,38 @@ pub(super) struct RoutePlannerState {
     #[allow(dead_code)]
     pub(super) label: String,
 }
+
+/// State for the Account group. See `PinpointAppUI`.
+pub(super) struct AccountState {
+    // Profile
+    pub(super) name: String,
+    pub(super) diagnostic_category: String,
+    pub(super) diagnostic_message: String,
+    pub(super) sessions_requested: bool,
+    // MFA
+    pub(super) mfa_code: String,
+    // Password screen
+    pub(super) password_current: String,
+    pub(super) password_new: String,
+    pub(super) password_confirm: String,
+    // Account deletion
+    pub(super) delete_confirm: String,
+    pub(super) delete_password: String,
+}
+
+impl Default for AccountState {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            diagnostic_category: "map".to_string(),
+            diagnostic_message: String::new(),
+            sessions_requested: false,
+            mfa_code: String::new(),
+            password_current: String::new(),
+            password_new: String::new(),
+            password_confirm: String::new(),
+            delete_confirm: String::new(),
+            delete_password: String::new(),
+        }
+    }
+}

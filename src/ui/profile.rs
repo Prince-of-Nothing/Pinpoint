@@ -53,8 +53,8 @@ impl PinpointAppUI {
     }
 
     fn draw_profile_body(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        if !self.sessions_requested {
-            self.sessions_requested = true;
+        if !self.account.sessions_requested {
+            self.account.sessions_requested = true;
             self.spawn_action(PendingAction::RefreshSessions, ctx);
         }
         ui.heading("Profile & settings");
@@ -80,17 +80,17 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             theme::card_title(ui, "Display name");
             ui.add(
-                egui::TextEdit::singleline(&mut self.profile_name)
+                egui::TextEdit::singleline(&mut self.account.name)
                     .hint_text(&name)
                     .char_limit(100)
                     .desired_width(220.0),
             );
             if theme::primary_button(ui, "Save name").clicked()
-                && !self.profile_name.trim().is_empty()
+                && !self.account.name.trim().is_empty()
             {
                 self.spawn_action(
                     PendingAction::UpdateProfile {
-                        full_name: self.profile_name.clone(),
+                        full_name: self.account.name.clone(),
                     },
                     ctx,
                 );
@@ -428,18 +428,18 @@ impl PinpointAppUI {
                     "MFA is ON for this account. Enter a current authenticator code to disable it.",
                 );
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.mfa_code)
+                    egui::TextEdit::singleline(&mut self.account.mfa_code)
                         .hint_text("6-digit code")
                         .char_limit(6)
                         .desired_width(140.0),
                 );
-                if ui.button("Disable MFA").clicked() && self.mfa_code.trim().len() == 6 {
-                    let code = self.mfa_code.clone();
+                if ui.button("Disable MFA").clicked() && self.account.mfa_code.trim().len() == 6 {
+                    let code = self.account.mfa_code.clone();
                     let app = Arc::clone(&self.app);
                     self.rt.spawn(async move {
                         let _ = app.mfa_disable(code).await;
                     });
-                    self.mfa_code.clear();
+                    self.account.mfa_code.clear();
                 }
             } else if let Some(secret) = pending {
                 ui.label(
@@ -447,15 +447,15 @@ impl PinpointAppUI {
                 );
                 ui.monospace(&secret);
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.mfa_code)
+                    egui::TextEdit::singleline(&mut self.account.mfa_code)
                         .hint_text("6-digit code")
                         .char_limit(6)
                         .desired_width(140.0),
                 );
                 if theme::primary_button(ui, "Verify & enable").clicked()
-                    && !self.mfa_code.trim().is_empty()
+                    && !self.account.mfa_code.trim().is_empty()
                 {
-                    let code = self.mfa_code.clone();
+                    let code = self.account.mfa_code.clone();
                     let app = Arc::clone(&self.app);
                     self.rt.spawn(async move {
                         let _ = app.mfa_verify(code).await;
@@ -526,39 +526,41 @@ impl PinpointAppUI {
             theme::card_title(ui, "Help & diagnostics");
             ui.label("Sends only the category and message — no location, IP address or device ID.");
             egui::ComboBox::from_id_salt("diagnostic_category")
-                .selected_text(&self.diagnostic_category)
+                .selected_text(&self.account.diagnostic_category)
                 .show_ui(ui, |ui| {
                     for category in ["map", "routing", "connectivity", "crash", "other"] {
                         ui.selectable_value(
-                            &mut self.diagnostic_category,
+                            &mut self.account.diagnostic_category,
                             category.to_string(),
                             category,
                         );
                     }
                 });
             ui.add(
-                egui::TextEdit::multiline(&mut self.diagnostic_message)
+                egui::TextEdit::multiline(&mut self.account.diagnostic_message)
                     .hint_text("What happened?")
                     .desired_rows(3)
                     .desired_width(f32::INFINITY)
                     .char_limit(2000),
             );
-            if ui.button("Send report").clicked() && !self.diagnostic_message.trim().is_empty() {
+            if ui.button("Send report").clicked()
+                && !self.account.diagnostic_message.trim().is_empty()
+            {
                 self.spawn_action(
                     PendingAction::SubmitDiagnostic {
-                        category: self.diagnostic_category.clone(),
-                        message: self.diagnostic_message.trim().to_string(),
+                        category: self.account.diagnostic_category.clone(),
+                        message: self.account.diagnostic_message.trim().to_string(),
                     },
                     ctx,
                 );
             }
-            let email_ready = !self.diagnostic_message.trim().is_empty();
+            let email_ready = !self.account.diagnostic_message.trim().is_empty();
             if ui
                 .add_enabled(email_ready, egui::Button::new("Email report"))
                 .clicked()
             {
-                let summary = format!("User report: {}", self.diagnostic_category);
-                let note = self.diagnostic_message.trim().to_string();
+                let summary = format!("User report: {}", self.account.diagnostic_category);
+                let note = self.account.diagnostic_message.trim().to_string();
                 self.open_manual_report_with_note(&summary, &note);
             }
             ui.label(
@@ -583,7 +585,7 @@ impl PinpointAppUI {
                  This cannot be undone.",
             );
             ui.add(
-                egui::TextEdit::singleline(&mut self.delete_confirm)
+                egui::TextEdit::singleline(&mut self.account.delete_confirm)
                     .hint_text("Type DELETE")
                     .desired_width(160.0),
             );
@@ -598,7 +600,7 @@ impl PinpointAppUI {
                 .unwrap_or(false);
             if !anonymous {
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.delete_password)
+                    egui::TextEdit::singleline(&mut self.account.delete_password)
                         .password(true)
                         .hint_text("Current password")
                         .char_limit(128)
@@ -609,7 +611,7 @@ impl PinpointAppUI {
                 .button(RichText::new("Delete my account").color(theme::DANGER))
                 .clicked()
             {
-                let confirm = self.delete_confirm.trim().to_string();
+                let confirm = self.account.delete_confirm.trim().to_string();
                 if confirm != "DELETE" {
                     self.app
                         .set_error(Some("Type DELETE to confirm account deletion.".to_string()));
@@ -617,7 +619,7 @@ impl PinpointAppUI {
                     let password = if anonymous {
                         None
                     } else {
-                        Some(self.delete_password.clone())
+                        Some(self.account.delete_password.clone())
                     };
                     self.spawn_action(PendingAction::DeleteAccount { confirm, password }, ctx);
                 }

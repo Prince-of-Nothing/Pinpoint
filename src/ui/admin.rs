@@ -500,7 +500,7 @@ impl PinpointAppUI {
                 ui.label("Current password");
                 ui.add_space(4.0);
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.change_password_current)
+                    egui::TextEdit::singleline(&mut self.account.password_current)
                         .password(true)
                         .hint_text("Current Password")
                         .char_limit(128)
@@ -511,7 +511,7 @@ impl PinpointAppUI {
             ui.label("New password");
             ui.add_space(4.0);
             ui.add(
-                egui::TextEdit::singleline(&mut self.change_password_new)
+                egui::TextEdit::singleline(&mut self.account.password_new)
                     .password(true)
                     .hint_text("New Password")
                     .char_limit(128)
@@ -519,7 +519,7 @@ impl PinpointAppUI {
             );
             ui.add_space(8.0);
             ui.add(
-                egui::TextEdit::singleline(&mut self.change_password_confirm)
+                egui::TextEdit::singleline(&mut self.account.password_confirm)
                     .password(true)
                     .hint_text("Confirm New Password")
                     .char_limit(128)
@@ -527,9 +527,9 @@ impl PinpointAppUI {
             );
             ui.add_space(16.0);
             if ui.button("Update Password").clicked() {
-                let current = self.change_password_current.trim().to_string();
-                let new_password = self.change_password_new.clone();
-                let confirm = self.change_password_confirm.clone();
+                let current = self.account.password_current.trim().to_string();
+                let new_password = self.account.password_new.clone();
+                let confirm = self.account.password_confirm.clone();
 
                 // Same rules as the server: count characters, not UTF-8 bytes,
                 // so an emoji password is not rejected after a round trip.
@@ -543,9 +543,9 @@ impl PinpointAppUI {
                 if !check.is_valid() {
                     self.app.set_error(Some(check.errors.join("; ")));
                 } else {
-                    self.change_password_current.clear();
-                    self.change_password_new.clear();
-                    self.change_password_confirm.clear();
+                    self.account.password_current.clear();
+                    self.account.password_new.clear();
+                    self.account.password_confirm.clear();
                     self.spawn_action(
                         PendingAction::ChangePassword {
                             current: if forced { None } else { Some(current) },

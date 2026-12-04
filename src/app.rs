@@ -138,6 +138,9 @@ pub struct PinpointApp {
     rate_limiter: Arc<Mutex<RateLimiter>>,
     audit_logger: Arc<AuditLogger>,
     key_manager: Arc<KeyManager>,
+    /// Set when the keychain needs a passphrase first (Linux without a Secret
+    /// Service). The UI asks for it, then attaches the keychain.
+    keychain_passphrase_dir: Option<std::path::PathBuf>,
     /// Per-account message identity (X25519 + Ed25519). The keychain entry is
     /// namespaced by the account key so two accounts never share keys.
     message_identity: Arc<Mutex<Option<(String, MessageIdentity)>>>,
@@ -207,11 +210,20 @@ impl PinpointApp {
         // Persist the active encryption key in the OS keychain when one is
         // available (Windows Credential Manager / macOS Keychain / Linux
         // Secret Service), falling back to an in-memory key otherwise.
-        let key_manager =
-            match crate::security::keychain::open_default(crate::platform::app_data_dir()) {
-                Ok(kc) => KeyManager::with_keychain(kc),
-                Err(_) => KeyManager::new(),
-            };
+        let data_dir = crate::platform::app_data_dir();
+        let mut keychain_passphrase_dir = None;
+        let key_manager = match crate::security::keychain::open_default(data_dir.clone()) {
+            Ok(kc) => KeyManager::with_keychain(kc),
+            Err(error)
+                if error
+                    .downcast_ref::<crate::security::keychain::PassphraseRequired>()
+                    .is_some() =>
+            {
+                keychain_passphrase_dir = data_dir;
+                KeyManager::new()
+            }
+            Err(_) => KeyManager::new(),
+        };
         if key_manager.load_or_generate().is_none() {
             let _ = key_manager.generate_key();
         }
@@ -233,6 +245,7 @@ impl PinpointApp {
             rate_limiter: Arc::new(Mutex::new(RateLimiter::with_defaults())),
             audit_logger: Arc::new(AuditLogger::with_console()),
             key_manager: Arc::new(key_manager),
+            keychain_passphrase_dir,
             message_identity: Arc::new(Mutex::new(None)),
             message_key_published: Arc::new(AtomicBool::new(false)),
             auto_refresh_stop: Arc::new(AtomicBool::new(false)),
@@ -596,6 +609,11 @@ impl PinpointApp {
 
     pub fn key_manager(&self) -> Arc<KeyManager> {
         Arc::clone(&self.key_manager)
+    }
+
+    /// The data folder whose keychain waits for a passphrase, if one does.
+    pub fn keychain_passphrase_dir(&self) -> Option<&std::path::Path> {
+        self.keychain_passphrase_dir.as_deref()
     }
 
     /// Load (or generate) the current account's message identity. The keychain

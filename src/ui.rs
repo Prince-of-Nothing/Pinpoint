@@ -15,6 +15,7 @@ pub(crate) mod bookmarks;
 pub(crate) mod crash_dialog;
 pub(crate) mod emergency;
 pub(crate) mod friends;
+pub(crate) mod keychain_gate;
 pub(crate) mod kiosk;
 pub(crate) mod live_strip;
 pub(crate) mod map;
@@ -518,6 +519,8 @@ pub struct PinpointAppUI {
     /// Last point reported by the Android MapLibre WebView bridge.
     webview_map_click: Option<(f64, f64)>,
     pin: state::PinLockState,
+    /// Passphrase gate for the keychain, shown only when it must be unlocked first.
+    keychain_gate: Option<keychain_gate::KeychainGate>,
     /// Debounce the anonymous button so a double tap cannot create two accounts.
     anonymous_busy_until: Option<std::time::Instant>,
     // Backend server setting (empty saved value = platform default)
@@ -549,8 +552,12 @@ impl PinpointAppUI {
         } else {
             prefs.server_url.clone()
         };
+        let keychain_gate = app
+            .keychain_passphrase_dir()
+            .map(|dir| keychain_gate::KeychainGate::new(dir.to_path_buf()));
         let mut ui = Self {
             app,
+            keychain_gate,
             rt: Runtime::new().expect("Failed to create tokio runtime"),
             lang: Lang::system(),
             login_email: String::new(),
@@ -2414,6 +2421,13 @@ impl eframe::App for PinpointAppUI {
         }
         #[cfg(target_os = "android")]
         store_android_context(ctx);
+        // Nothing of the app is shown until the keychain is open (Linux only).
+        if let Some(gate) = self.keychain_gate.as_mut() {
+            if !gate.show(ctx, &self.app) {
+                return;
+            }
+            self.keychain_gate = None;
+        }
         if self.pin.enabled {
             self.update_focus_lock(ctx);
             if self.pin.locked {

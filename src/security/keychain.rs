@@ -215,10 +215,9 @@ pub fn open_default(dir: Option<PathBuf>) -> Result<Box<dyn Keychain>> {
     open_fallback(dir)
 }
 
-/// The answer the Linux launch prompt acts on: no Secret Service is running, so
-/// the caller asks for a passphrase and opens the keychain with
-/// [`open_with_passphrase`]. Not returned yet, because Linux still uses the
-/// plain `master.key` until that prompt is wired in.
+/// Returned by [`open_default`] on Linux when no Secret Service is running. The
+/// launch prompt asks for a passphrase and opens the keychain with
+/// [`open_with_passphrase`]. Nothing secret is stored unprotected meanwhile.
 #[derive(Debug, PartialEq, Eq)]
 pub struct PassphraseRequired;
 
@@ -256,10 +255,10 @@ const PASSPHRASE_CHECK_VALUE: &[u8] = b"pinpoint-keychain-passphrase-check-v1";
 /// - Windows refuses it. The owner chose this stricter policy on 2026-12-04, so
 ///   no secret is written to the app-data folder and the app keeps its key in
 ///   memory only.
-/// - Linux and other platforms keep [`FileKeychain`] with a `master.key` in
-///   `dir` (owner-only on Unix) for now. The owner chose a passphrase for Linux,
-///   and [`PassphraseRequired`] and [`open_with_passphrase`] are the building
-///   blocks. The launch prompt that switches Linux over is the next step.
+/// - Linux answers [`PassphraseRequired`]. The launch prompt then asks for the
+///   passphrase and opens [`open_with_passphrase`].
+/// - Other platforms keep [`FileKeychain`] with a `master.key` in `dir`
+///   (owner-only on Unix) until their own policy is set.
 fn open_fallback(dir: Option<PathBuf>) -> Result<Box<dyn Keychain>> {
     if cfg!(windows) {
         bail!("Windows Credential Manager is unavailable; no secret is stored on disk");
@@ -268,6 +267,9 @@ fn open_fallback(dir: Option<PathBuf>) -> Result<Box<dyn Keychain>> {
         Some(d) => d,
         None => bail!("no OS keychain available and no writable app data dir"),
     };
+    if cfg!(target_os = "linux") {
+        return Err(PassphraseRequired.into());
+    }
     let master_key = load_or_create_master_key(&dir.join("master.key"))?;
     Ok(Box::new(FileKeychain::new(dir, master_key)?))
 }
@@ -306,6 +308,12 @@ pub fn open_with_passphrase(dir: PathBuf, passphrase: &str) -> Result<Box<dyn Ke
         keychain.set(PASSPHRASE_CHECK_NAME, PASSPHRASE_CHECK_VALUE, true)?;
     }
     Ok(Box::new(keychain))
+}
+
+/// Whether a passphrase has been set in `dir`, so the next open asks for it
+/// rather than creating one.
+pub fn passphrase_is_set(dir: &std::path::Path) -> bool {
+    dir.join(PASSPHRASE_SALT_FILE).exists()
 }
 
 /// Argon2id with the crate defaults, the same parameters as account passwords.
@@ -441,6 +449,16 @@ mod tests {
             assert!(
                 !dir.exists(),
                 "no app-data folder or key file may be created"
+            );
+        } else if cfg!(target_os = "linux") {
+            let error = result.err().expect("Linux asks for a passphrase");
+            assert!(
+                error.downcast_ref::<PassphraseRequired>().is_some(),
+                "{error}"
+            );
+            assert!(
+                !dir.join("master.key").exists(),
+                "no plain key file on Linux"
             );
         } else {
             assert!(result.is_ok(), "other platforms keep the file fallback");

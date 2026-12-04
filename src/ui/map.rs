@@ -84,10 +84,10 @@ impl PinpointAppUI {
             || self.update_dialog_open
             || self.sharing.sheet.is_some()
             || self.route_plan.open
-            || self.mobile_publish_open
-            || self.mobile_selected_place.is_some()
+            || self.shell.publish_open
+            || self.shell.selected_place.is_some()
             || self.recovery_code_visible()
-            || (Self::is_compact(ctx) && self.mobile_nav_open);
+            || (Self::is_compact(ctx) && self.shell.nav_open);
         let slash = ctx.input(|input| input.key_pressed(egui::Key::Slash));
         if search_shortcut_fires(slash, modal_open, ctx.wants_keyboard_input()) {
             ctx.memory_mut(|memory| memory.request_focus(egui::Id::new(SEARCH_INPUT_ID)));
@@ -882,15 +882,12 @@ impl PinpointAppUI {
             || self.sharing.sheet.is_some()
             || self.route_plan.open
             || self.recovery_code_visible();
-        let map_blocked =
-            blocked || self.mobile_selected_place.is_some() || self.mobile_publish_open;
+        let map_blocked = blocked || self.shell.selected_place.is_some() || self.shell.publish_open;
         if super::escape_dismisses(ctx.input(|i| i.key_pressed(egui::Key::Escape)), blocked) {
-            match sheet_escape_target(
-                self.mobile_publish_open,
-                self.mobile_selected_place.is_some(),
-            ) {
-                Some(EscapableSheet::Publish) => self.mobile_publish_open = false,
-                Some(EscapableSheet::Place) => self.mobile_selected_place = None,
+            match sheet_escape_target(self.shell.publish_open, self.shell.selected_place.is_some())
+            {
+                Some(EscapableSheet::Publish) => self.shell.publish_open = false,
+                Some(EscapableSheet::Place) => self.shell.selected_place = None,
                 None => {}
             }
         }
@@ -955,7 +952,7 @@ impl PinpointAppUI {
         }
         if search.account_clicked {
             if signed_in {
-                self.mobile_nav_open = true;
+                self.shell.nav_open = true;
             } else {
                 self.app.set_screen(CurrentScreen::Login);
             }
@@ -968,7 +965,7 @@ impl PinpointAppUI {
         // "Sharing with you" strip above the tab bar. It steps aside for the
         // drawer, the sheets, the route planner and the measure tool.
         let measuring = self.app.data().lock().unwrap().measure_mode;
-        let strip_hidden = map_blocked || self.mobile_nav_open || self.route_plan.open || measuring;
+        let strip_hidden = map_blocked || self.shell.nav_open || self.route_plan.open || measuring;
         let mut strip_height = 0.0;
         if !strip_hidden {
             let entries = {
@@ -1066,9 +1063,9 @@ impl PinpointAppUI {
                 data.search_results.clear();
                 data.selected_place = Some(place.clone());
                 drop(data);
-                self.mobile_selected_place = Some(place);
-                self.place_focus = true;
-                self.mobile_publish_open = false;
+                self.shell.selected_place = Some(place);
+                self.shell.place_focus = true;
+                self.shell.publish_open = false;
             }
         }
 
@@ -1084,7 +1081,7 @@ impl PinpointAppUI {
         let webview_visible = crate::platform::map_webview_visible();
         // The controls sit bottom right, as on the web, and step aside while a
         // sheet owns the bottom of the map.
-        if !self.mobile_nav_open && !map_blocked {
+        if !self.shell.nav_open && !map_blocked {
             egui::Area::new(egui::Id::new("mobile_map_controls"))
                 .order(egui::Order::Foreground)
                 .anchor(
@@ -1175,7 +1172,7 @@ impl PinpointAppUI {
             self.request_locate(ctx);
         }
         if menu {
-            self.mobile_nav_open = !self.mobile_nav_open;
+            self.shell.nav_open = !self.shell.nav_open;
         }
         if open_route {
             self.route_plan.show();
@@ -1206,8 +1203,8 @@ impl PinpointAppUI {
         }
 
         // Bottom sheet: publish form or selected place.
-        if self.mobile_publish_open {
-            let focus_close = std::mem::take(&mut self.publish_focus);
+        if self.shell.publish_open {
+            let focus_close = std::mem::take(&mut self.shell.publish_focus);
             let outcome = draw_publish_sheet_view(
                 ctx,
                 self.lang,
@@ -1226,7 +1223,7 @@ impl PinpointAppUI {
                 self.spawn_action(pending, ctx);
             }
             if dispatch.close {
-                self.mobile_publish_open = false;
+                self.shell.publish_open = false;
             }
             if let Some(error) = dispatch.error {
                 self.app.set_error(Some(error));
@@ -1241,7 +1238,7 @@ impl PinpointAppUI {
                         .set_error(Some(format!("Could not open app settings: {error}")));
                 }
             }
-        } else if let Some(place) = self.mobile_selected_place.clone() {
+        } else if let Some(place) = self.shell.selected_place.clone() {
             let distance_m = {
                 let d = self.app.data();
                 let d = d.lock().unwrap();
@@ -1252,13 +1249,13 @@ impl PinpointAppUI {
                     place.longitude,
                 )
             };
-            let focus_close = take_place_focus(&mut self.place_focus);
+            let focus_close = take_place_focus(&mut self.shell.place_focus);
             let outcome = draw_place_sheet_view(ctx, &place, distance_m, width, focus_close);
             let store = crate::bookmarks::BookmarkStore::default_location();
             let dispatch = place_sheet_dispatch(outcome.action, &place, &store);
             if dispatch.close || dispatch.directions || dispatch.set_origin {
-                self.mobile_selected_place = None;
-                self.place_focus = false;
+                self.shell.selected_place = None;
+                self.shell.place_focus = false;
                 self.app.data().lock().unwrap().selected_place = None;
             }
             if dispatch.save_bookmark.is_some() {

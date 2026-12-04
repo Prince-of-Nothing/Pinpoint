@@ -5,6 +5,7 @@
 use super::crash_dialog::CrashDialog;
 use super::share_sheet;
 use super::track_card;
+use eframe::egui;
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -198,4 +199,19 @@ pub(super) struct MapViewState {
     pub(super) last_follow_fix: Option<std::time::Instant>,
     /// Last point reported by the Android MapLibre WebView bridge.
     pub(super) webview_click: Option<(f64, f64)>,
+}
+
+/// State for the Shell group. See `PinpointAppUI`.
+#[derive(Default)]
+pub(super) struct ShellState {
+    /// Last keyboard focus inside a modal sheet; restored if focus escapes.
+    pub(super) sheet_focus_guard: Option<egui::Id>,
+    // Mobile shell
+    pub(super) nav_open: bool,
+    pub(super) publish_open: bool,
+    /// Ask the compact publish sheet's close control for focus once.
+    pub(super) publish_focus: bool,
+    pub(super) selected_place: Option<crate::osm::SearchPlace>,
+    /// Ask the compact place sheet's close control for focus once.
+    pub(super) place_focus: bool,
 }

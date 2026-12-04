@@ -514,8 +514,8 @@ impl super::PinpointAppUI {
                 distance_m: None,
             };
             self.app.data().lock().unwrap().selected_place = Some(place.clone());
-            self.mobile_selected_place = Some(place);
-            self.place_focus = true;
+            self.shell.selected_place = Some(place);
+            self.shell.place_focus = true;
             self.center_map_at(latitude, longitude);
             tracing::info!("bookmark tapped");
             return;
@@ -577,8 +577,8 @@ impl super::PinpointAppUI {
         let blocked = self.crash.dialog.is_some()
             || self.update_dialog_open
             || self.sharing.sheet.is_some()
-            || self.mobile_publish_open
-            || self.mobile_selected_place.is_some()
+            || self.shell.publish_open
+            || self.shell.selected_place.is_some()
             || self.recovery_code_visible();
         if super::escape_dismisses(ctx.input(|i| i.key_pressed(egui::Key::Escape)), blocked) {
             self.route_plan.open = false;

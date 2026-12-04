@@ -483,16 +483,7 @@ pub struct PinpointAppUI {
     route_nav_gps_warned: bool,
     session_restore_attempted: bool,
     theme_installed: bool,
-    /// Last keyboard focus inside a modal sheet; restored if focus escapes.
-    sheet_focus_guard: Option<egui::Id>,
-    // Mobile shell
-    mobile_nav_open: bool,
-    mobile_publish_open: bool,
-    /// Ask the compact publish sheet's close control for focus once.
-    publish_focus: bool,
-    mobile_selected_place: Option<crate::osm::SearchPlace>,
-    /// Ask the compact place sheet's close control for focus once.
-    place_focus: bool,
+    shell: state::ShellState,
     messages: state::MessagesState,
     pin: state::PinLockState,
     /// Passphrase gate for the keychain, shown only when it must be unlocked first.
@@ -589,12 +580,7 @@ impl PinpointAppUI {
             route_nav_gps_warned: false,
             session_restore_attempted: false,
             theme_installed: false,
-            sheet_focus_guard: None,
-            mobile_nav_open: false,
-            mobile_publish_open: false,
-            publish_focus: false,
-            mobile_selected_place: None,
-            place_focus: false,
+            shell: state::ShellState::default(),
             messages: state::MessagesState::default(),
             pin: state::PinLockState::new(
                 lock_enabled,
@@ -678,7 +664,7 @@ impl PinpointAppUI {
         data.map_zoom = 13;
         // Evidence hook: open the drawer for the wide/narrow screenshots.
         if std::env::var("PINPOINT_SCREENSHOT_DRAWER").is_ok() {
-            self.mobile_nav_open = true;
+            self.shell.nav_open = true;
         }
         if std::env::var("PINPOINT_SCREENSHOT_ROUTE").is_ok() {
             self.route_plan.origin = Some(route::RoutePoint::new(47.0245, 28.8322, "Sam (start)"));
@@ -1599,7 +1585,7 @@ impl PinpointAppUI {
                 CurrentScreen::Login | CurrentScreen::Register
             );
             let mut back = false;
-            let mut nav_open = self.mobile_nav_open;
+            let mut nav_open = self.shell.nav_open;
             let mut sign_in = false;
             let avatar_name = self
                 .app
@@ -1646,7 +1632,7 @@ impl PinpointAppUI {
                     }
                 });
             });
-            self.mobile_nav_open = nav_open;
+            self.shell.nav_open = nav_open;
             if back {
                 self.app.set_screen(CurrentScreen::Map);
             }
@@ -1813,12 +1799,12 @@ impl PinpointAppUI {
             );
             if ui
                 .add(egui::Button::selectable(
-                    self.mobile_nav_open,
+                    self.shell.nav_open,
                     RichText::new("More ☰").size(14.0),
                 ))
                 .clicked()
             {
-                self.mobile_nav_open = !self.mobile_nav_open;
+                self.shell.nav_open = !self.shell.nav_open;
             }
             if ui.button(i18n::t(lang, key::REFRESH)).clicked() {
                 let app = self.app.clone();
@@ -2084,12 +2070,12 @@ impl PinpointAppUI {
             || self.update_dialog_open
             || self.sharing.sheet.is_some()
             || self.route_plan.open
-            || self.mobile_publish_open
-            || self.mobile_selected_place.is_some()
+            || self.shell.publish_open
+            || self.shell.selected_place.is_some()
             || self.recovery_code_visible();
         let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         if escape_dismisses(escape, modal_open) {
-            self.mobile_nav_open = false;
+            self.shell.nav_open = false;
             return;
         }
         let screen_width = ctx.screen_rect().width();
@@ -2104,13 +2090,13 @@ impl PinpointAppUI {
         });
         if compact {
             if !modal_open && sheet_click_dismisses(click, screen_height - compact_height) {
-                self.mobile_nav_open = false;
+                self.shell.nav_open = false;
                 return;
             }
         } else if drawer_overlays_map(screen_width)
             && overlay_click_dismisses(click, screen_width - 380.0)
         {
-            self.mobile_nav_open = false;
+            self.shell.nav_open = false;
             return;
         }
         let lang = self.lang;
@@ -2342,18 +2328,18 @@ impl PinpointAppUI {
             self.lang = lang;
         }
         if let Some(publish_open) = changes.publish_open {
-            self.mobile_publish_open = publish_open;
-            self.publish_focus = publish_open;
+            self.shell.publish_open = publish_open;
+            self.shell.publish_focus = publish_open;
         }
         if changes.close {
-            self.mobile_nav_open = false;
+            self.shell.nav_open = false;
         }
         if changes.refresh {
             self.spawn_action(PendingAction::RefreshAll, ctx);
         }
         if sign_out_requested {
             self.spawn_action(PendingAction::Logout, ctx);
-            self.mobile_nav_open = false;
+            self.shell.nav_open = false;
         }
     }
 }
@@ -2366,8 +2352,8 @@ impl PinpointAppUI {
         sheet_input_blocked(
             self.sharing.sheet.is_some(),
             on_map && self.route_plan.open,
-            on_map && compact && self.mobile_selected_place.is_some(),
-            on_map && compact && self.mobile_publish_open,
+            on_map && compact && self.shell.selected_place.is_some(),
+            on_map && compact && self.shell.publish_open,
         )
     }
 }
@@ -2442,9 +2428,9 @@ impl eframe::App for PinpointAppUI {
                 self.app.set_notice(Some(format!("Shared text: {text}")));
             }
         }
-        if Self::is_compact(ctx) && self.mobile_selected_place.is_none() {
+        if Self::is_compact(ctx) && self.shell.selected_place.is_none() {
             if let Some(place) = self.app.data().lock().unwrap().selected_place.clone() {
-                self.mobile_selected_place = Some(place);
+                self.shell.selected_place = Some(place);
             }
         }
         // Screenshot mode: request a real window capture once the first
@@ -2495,11 +2481,11 @@ impl eframe::App for PinpointAppUI {
             self.app.current_screen(),
             CurrentScreen::Login | CurrentScreen::Register
         );
-        if self.mobile_nav_open {
+        if self.shell.nav_open {
             self.draw_nav_drawer(ctx, compact);
         }
 
-        if compact && !auth_screen && !self.mobile_nav_open {
+        if compact && !auth_screen && !self.shell.nav_open {
             // Android 15 draws edge-to-edge; the bar reserves room for the
             // gesture navigation bar below its tabs.
             let unread = self.app.data().lock().unwrap().unread_messages;
@@ -2631,7 +2617,7 @@ impl eframe::App for PinpointAppUI {
         self.draw_crash_dialog(ctx);
         self.draw_update_dialog(ctx);
         let gate_active = self.sheet_gate_active(ctx);
-        sheet_focus_guard(ctx, gate_active, &mut self.sheet_focus_guard);
+        sheet_focus_guard(ctx, gate_active, &mut self.shell.sheet_focus_guard);
 
         // Request repaint for animation/screenshot
         if self.app.screenshot_mode() && !self.app.screenshot_taken() {

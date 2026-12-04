@@ -320,3 +320,23 @@ impl Default for PlacesState {
         }
     }
 }
+
+/// State for the Trips group. See `PinpointAppUI`.
+pub(super) struct TripsState {
+    // Trips / check-ins
+    pub(super) lat: String,
+    pub(super) lon: String,
+    pub(super) note: String,
+    pub(super) kind: String,
+}
+
+impl Default for TripsState {
+    fn default() -> Self {
+        Self {
+            lat: String::new(),
+            lon: String::new(),
+            note: String::new(),
+            kind: "manual".to_string(),
+        }
+    }
+}

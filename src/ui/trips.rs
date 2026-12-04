@@ -17,35 +17,35 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             theme::card_title(ui, "New check-in");
             ui.add(
-                egui::TextEdit::singleline(&mut self.checkin_lat)
+                egui::TextEdit::singleline(&mut self.trips.lat)
                     .hint_text("Latitude")
                     .desired_width(110.0),
             );
             ui.add(
-                egui::TextEdit::singleline(&mut self.checkin_lon)
+                egui::TextEdit::singleline(&mut self.trips.lon)
                     .hint_text("Longitude")
                     .desired_width(110.0),
             );
             ui.add(
-                egui::TextEdit::singleline(&mut self.checkin_note)
+                egui::TextEdit::singleline(&mut self.trips.note)
                     .hint_text("Note")
                     .char_limit(2000)
                     .desired_width(220.0),
             );
             for k in ["manual", "scheduled", "trip"] {
-                ui.selectable_value(&mut self.checkin_kind, k.to_string(), k);
+                ui.selectable_value(&mut self.trips.kind, k.to_string(), k);
             }
             if theme::primary_button(ui, "Check in").clicked() {
                 if let (Ok(lat), Ok(lon)) = (
-                    self.checkin_lat.trim().parse::<f64>(),
-                    self.checkin_lon.trim().parse::<f64>(),
+                    self.trips.lat.trim().parse::<f64>(),
+                    self.trips.lon.trim().parse::<f64>(),
                 ) {
                     self.spawn_action(
                         PendingAction::CreateCheckIn {
                             lat,
                             lon,
-                            note: self.checkin_note.clone(),
-                            kind: self.checkin_kind.clone(),
+                            note: self.trips.note.clone(),
+                            kind: self.trips.kind.clone(),
                         },
                         ctx,
                     );

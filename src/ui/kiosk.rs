@@ -27,12 +27,12 @@ impl PinpointAppUI {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.kiosk_token_input)
+                    egui::TextEdit::singleline(&mut self.kiosk.token_input)
                         .hint_text("Enter share token or check-in code")
                         .desired_width(280.0),
                 );
                 if theme::primary_button(ui, "Resolve Token").clicked() {
-                    let token = self.kiosk_token_input.trim().to_string();
+                    let token = self.kiosk.token_input.trim().to_string();
                     if !token.is_empty() {
                         self.spawn_action(PendingAction::KioskResolveToken { token }, ctx);
                     } else {
@@ -42,7 +42,7 @@ impl PinpointAppUI {
             });
         });
 
-        let qr_token = self.kiosk_token_input.trim().to_string();
+        let qr_token = self.kiosk.token_input.trim().to_string();
         if !qr_token.is_empty() {
             ui.add_space(8.0);
             theme::card(ui, |ui| {
@@ -74,14 +74,14 @@ impl PinpointAppUI {
                 if resolved.consent_required {
                     ui.add_space(4.0);
                     ui.checkbox(
-                        &mut self.kiosk_consent_accepted,
+                        &mut self.kiosk.consent_accepted,
                         "I consent to viewing location & submitting check-ins for this share link",
                     );
                 } else {
-                    self.kiosk_consent_accepted = true;
+                    self.kiosk.consent_accepted = true;
                 }
 
-                if !resolved.consent_required || self.kiosk_consent_accepted {
+                if !resolved.consent_required || self.kiosk.consent_accepted {
                     ui.add_space(8.0);
                     if let Some(loc) = &resolved.location {
                         ui.label(RichText::new("Shared Location:").strong());
@@ -103,12 +103,12 @@ impl PinpointAppUI {
 
             ui.add_space(12.0);
 
-            if !resolved.consent_required || self.kiosk_consent_accepted {
+            if !resolved.consent_required || self.kiosk.consent_accepted {
                 theme::card(ui, |ui| {
                     theme::card_title(ui, "Submit Kiosk Check-In");
                     ui.add_space(4.0);
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.kiosk_note_input)
+                        egui::TextEdit::singleline(&mut self.kiosk.note_input)
                             .hint_text("Optional check-in note (e.g. Arrived at station)")
                             .char_limit(2000)
                             .desired_width(320.0),
@@ -116,8 +116,8 @@ impl PinpointAppUI {
                     ui.add_space(8.0);
                     if theme::primary_button(ui, "Submit Check-In").clicked() {
                         let token = resolved.token.clone();
-                        let note = (!self.kiosk_note_input.trim().is_empty())
-                            .then(|| self.kiosk_note_input.trim().to_string());
+                        let note = (!self.kiosk.note_input.trim().is_empty())
+                            .then(|| self.kiosk.note_input.trim().to_string());
                         let req = crate::webapp::kiosk::KioskCheckInRequest {
                             token,
                             note,

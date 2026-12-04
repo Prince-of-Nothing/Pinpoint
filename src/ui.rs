@@ -496,10 +496,7 @@ pub struct PinpointAppUI {
     crash_dialog: Option<CrashDialog>,
     crash_checked: bool,
     admin: state::AdminState,
-    // Kiosk screen state
-    pub(crate) kiosk_token_input: String,
-    pub(crate) kiosk_note_input: String,
-    pub(crate) kiosk_consent_accepted: bool,
+    kiosk: state::KioskState,
     // Optional native MapLibre map window (feature `map-webview`).
     #[cfg(all(
         feature = "map-webview",
@@ -651,9 +648,7 @@ impl PinpointAppUI {
             crash_dialog: None,
             crash_checked: false,
             admin: state::AdminState::default(),
-            kiosk_token_input: String::new(),
-            kiosk_note_input: String::new(),
-            kiosk_consent_accepted: false,
+            kiosk: state::KioskState::default(),
             #[cfg(all(
                 feature = "map-webview",
                 not(target_arch = "wasm32"),
@@ -1102,7 +1097,7 @@ impl PinpointAppUI {
             crate::mobile::MobileDeepLink::Kiosk { token } => {
                 self.app.set_screen(CurrentScreen::Kiosk);
                 if let Some(token) = token {
-                    self.kiosk_token_input = token;
+                    self.kiosk.token_input = token;
                 }
             }
         }

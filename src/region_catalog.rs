@@ -15,8 +15,8 @@
 //!
 //! A remote catalog is accepted only with a detached Ed25519 signature at
 //! `<url>.sig`, checked against [`PINNED_CATALOG_KEY`] before it is parsed.
-//! Until a key is pinned, no remote catalog is accepted and the bundled
-//! catalog is used.
+//! A remote catalog that is unsigned or signed by another key is refused, and
+//! the bundled catalog is used instead.
 //!
 //! # Host policy (see `docs/offline/catalog-security.md`)
 //!

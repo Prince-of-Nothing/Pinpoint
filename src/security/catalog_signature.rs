@@ -16,10 +16,13 @@ use ed25519_dalek::{Signature, VerifyingKey};
 
 /// Ed25519 public key that verifies the remote offline catalog.
 ///
-/// `None` until the owner's key ceremony pins it. While it is `None`, every
-/// remote catalog is refused and the bundled catalog stays the only one used,
-/// so the installer fails closed rather than trusting an unsigned catalog.
-pub const PINNED_CATALOG_KEY: Option<[u8; 32]> = None;
+/// Pinned from the owner's key ceremony (`docs/offline/catalog-security.md`,
+/// section 8). The private key stays in the owner's `pinpoint-signing` folder
+/// and is never in the repository. A catalog signed by any other key is refused.
+pub const PINNED_CATALOG_KEY: Option<[u8; 32]> = Some([
+    0xf1, 0x70, 0xa7, 0xe7, 0xcf, 0xbf, 0x8a, 0x0b, 0x24, 0x70, 0xd9, 0xc1, 0xa4, 0xd3, 0x70, 0xb9,
+    0xf4, 0x9f, 0x0a, 0x0c, 0x48, 0x2a, 0x92, 0xef, 0xbf, 0x42, 0x4c, 0xa5, 0x3b, 0xd7, 0xf6, 0xcd,
+]);
 
 /// Why a catalog signature was refused.
 #[derive(Debug, PartialEq, Eq)]
@@ -60,9 +63,17 @@ pub fn verify_catalog(
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_signature_text, verify_catalog, CatalogSignatureError};
+    use super::{parse_signature_text, verify_catalog, CatalogSignatureError, PINNED_CATALOG_KEY};
     use base64::engine::{general_purpose::STANDARD, Engine as _};
-    use ed25519_dalek::{Signer, SigningKey};
+    use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
+
+    /// The owner's pinned key must be a real Ed25519 point. A mistyped byte in
+    /// the pasted key would otherwise show up only as a refused catalog.
+    #[test]
+    fn the_pinned_catalog_key_is_a_valid_ed25519_point() {
+        let key = PINNED_CATALOG_KEY.expect("the owner's catalog signing key is pinned");
+        assert!(VerifyingKey::from_bytes(&key).is_ok());
+    }
 
     /// A fresh key per test, so no key material is written into the source.
     fn fresh_key() -> SigningKey {

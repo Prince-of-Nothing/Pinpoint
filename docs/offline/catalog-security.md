@@ -47,9 +47,9 @@ assets share one trust domain.
   currently redirects catalog *and* assets).
 - **Signed catalog (SEC-48, issue #706):** a detached Ed25519 signature over the
   exact `catalog.json` bytes, at `catalog.json.sig`, checked against a public
-  key pinned in the app. Enforced in code; the key ceremony is still open. See
-  section 8. Until a key is pinned, remote catalogs are refused and the bundled
-  catalog is used.
+  key pinned in the app. Enforced in code, and the owner's key is pinned (see
+  section 8). A remote catalog is accepted only with a signature from that key;
+  an unsigned or foreign-signed catalog is refused and the bundled catalog is used.
 - **Defer:** TUF/`cosign` with root+targets roles. Accepted residual risk.
 - **Not feasible:** TLS pinning to `github.com`/`objects.githubusercontent.com`
   (shared CDN, rotating certs, mobile trust stores). Do not attempt; hashes are
@@ -160,6 +160,9 @@ same release. The steps were checked with OpenSSL 3.2 against the verifier
 release. A catalog signed by the old key stops being accepted once the new
 build ships, so sign with the new key from that release on.
 
-**Still open for the owner:** the key ceremony above, and the signing job in
-the `pinpoint-maps` release process. Until both are done, no remote catalog
+**Key status:** the owner's public key is pinned in `PINNED_CATALOG_KEY`. The
+private key stays in the owner's `pinpoint-signing` folder, outside the repository.
+
+**Still open:** the signing job in the `pinpoint-maps` release process. Until a
+`catalog.json.sig` is published next to `catalog.json` there, no remote catalog
 reaches users.

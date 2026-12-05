@@ -670,6 +670,22 @@ pub async fn mfa_disable(
     }
 }
 
+/// Replace a stored password hash only if the stored hash and must-change flag still
+/// match what the caller verified. Returns false and changes nothing otherwise.
+fn swap_password_hash(
+    stored_hash: &mut Option<String>,
+    must_change: &mut bool,
+    verified: (Option<&str>, bool),
+    new_hash: String,
+) -> bool {
+    if stored_hash.as_deref() != verified.0 || *must_change != verified.1 {
+        return false;
+    }
+    *stored_hash = Some(new_hash);
+    *must_change = false;
+    true
+}
+
 /// `POST /auth/password/change` and `/auth/password/force-change`.
 pub async fn change_password(
     State(state): State<AppState>,
@@ -700,7 +716,41 @@ pub async fn change_password(
             "password must be at least 8 characters",
         );
     }
-    {
+    // Argon2 takes tens of milliseconds, and the store lock is shared by every request.
+    // Read the stored hash under the lock, verify and hash outside it, then swap the
+    // new hash in only if the account still holds the hash that was verified.
+    let (verified_hash, verified_must_change) = {
+        let store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(user) = store.users.iter().find(|u| u.id == cu.user_id) else {
+            return unauthenticated();
+        };
+        (user.password_hash.clone(), user.must_change_password)
+    };
+    // A normal change must prove the current password; the force-change path is for
+    // accounts the server already flagged as must-change and has no current password
+    // to check.
+    if !verified_must_change {
+        let Some(hash) = verified_hash.as_deref() else {
+            return error_envelope("VALIDATION_FAILED", "This account has no password.");
+        };
+        if current_password.is_empty()
+            || !crate::security::password::verify_password(current_password, hash)
+        {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"error": {"code": "INVALID_CREDENTIALS", "message": "Current password is incorrect."}})),
+            )
+                .into_response();
+        }
+    }
+    let new_hash = crate::security::password::hash_password(
+        new_password,
+        crate::security::password::DEFAULT_ITERS,
+    );
+    let swapped = {
         let mut store = state
             .store
             .lock()
@@ -708,28 +758,19 @@ pub async fn change_password(
         let Some(user) = store.users.iter_mut().find(|u| u.id == cu.user_id) else {
             return unauthenticated();
         };
-        // A normal change must prove the current password; the force-change
-        // path is for accounts the server already flagged as must-change and
-        // has no current password to check.
-        if !user.must_change_password {
-            let Some(hash) = user.password_hash.as_deref() else {
-                return error_envelope("VALIDATION_FAILED", "This account has no password.");
-            };
-            if current_password.is_empty()
-                || !crate::security::password::verify_password(current_password, hash)
-            {
-                return (
-                    StatusCode::UNAUTHORIZED,
-                    Json(json!({"error": {"code": "INVALID_CREDENTIALS", "message": "Current password is incorrect."}})),
-                )
-                    .into_response();
-            }
-        }
-        user.password_hash = Some(crate::security::password::hash_password(
-            new_password,
-            crate::security::password::DEFAULT_ITERS,
-        ));
-        user.must_change_password = false;
+        swap_password_hash(
+            &mut user.password_hash,
+            &mut user.must_change_password,
+            (verified_hash.as_deref(), verified_must_change),
+            new_hash,
+        )
+    };
+    if !swapped {
+        return error_with_status(
+            StatusCode::CONFLICT,
+            "PASSWORD_CHANGED",
+            "The password changed while this request was running. Sign in again and retry.",
+        );
     }
     // Revoke every session for the user (regular + forced change).
     state.delete_user_sessions(cu.user_id).await;
@@ -1441,6 +1482,42 @@ mod registration_tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         json_body(response).await["mfa_enabled"].as_bool().unwrap()
+    }
+
+    #[test]
+    fn password_swap_only_happens_when_the_verified_state_still_holds() {
+        let mut hash = Some("old".to_string());
+        let mut must_change = false;
+        assert!(swap_password_hash(
+            &mut hash,
+            &mut must_change,
+            (Some("old"), false),
+            "new".to_string()
+        ));
+        assert_eq!(hash.as_deref(), Some("new"));
+        assert!(!must_change);
+
+        // Another request replaced the hash while this one was hashing: refuse.
+        let mut hash = Some("other".to_string());
+        assert!(!swap_password_hash(
+            &mut hash,
+            &mut must_change,
+            (Some("old"), false),
+            "new".to_string()
+        ));
+        assert_eq!(hash.as_deref(), Some("other"));
+
+        // A must-change flag set after verification also blocks the swap.
+        let mut hash = Some("old".to_string());
+        let mut must_change = true;
+        assert!(!swap_password_hash(
+            &mut hash,
+            &mut must_change,
+            (Some("old"), false),
+            "new".to_string()
+        ));
+        assert!(must_change);
+        assert_eq!(hash.as_deref(), Some("old"));
     }
 
     #[tokio::test]

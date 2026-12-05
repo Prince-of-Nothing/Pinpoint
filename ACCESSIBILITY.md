@@ -59,6 +59,9 @@ but **not yet checked on a device or with a screen reader**.
   44 pt.
 - Native: each sharing row names the share its buttons act on. Delete asks before it
   stops a share. Precision and expiry are written in words.
+- Native: the remaining text fields have a visible name linked to the field: server
+  address, bookmarks, Friends username and nickname, kiosk, places, today, tracks,
+  trips, and the map publish fields.
 - Native: text that was 10 pt is 12 pt.
 - Native: the "Send emergency alert" label is dark on the danger colour in the dark
   theme. The web "Delete my account" label is dark too.
@@ -71,17 +74,16 @@ but **not yet checked on a device or with a screen reader**.
 
 ### Blocking for Android
 
-- **TalkBack reads none of the native (egui) screens.** Only the offline-map close
-  button and the WebView are announced. Fixing this needs a decision on the Android
-  approach and a test on a real device before a release.
-- **Text does not follow the Android font-size setting.** This follows from the same
-  decision.
+- **TalkBack reads none of the native (egui) screens yet.** A GameActivity spike is
+  committed (ADR-0031, proposed). It has not been built with the Android NDK or run on
+  a device, so TalkBack is unverified. Until the device gate in ADR-0031 passes, the
+  store listing must not claim accessibility.
+- **Text does not follow the Android font-size setting.** Not started.
 
 ### Native client
 
-- Some text fields still use placeholder text as their only label: friend lookup
-  and nicknames, the chat draft, trip check-ins, bookmarks, track and kiosk fields,
-  place lookup, and today notes.
+- The chat draft and the two map search bars name themselves for screen readers but
+  show no visible label, because their placeholder is their only hint.
 
 ### Web client
 
@@ -90,9 +92,9 @@ but **not yet checked on a device or with a screen reader**.
 
 ## Planned order
 
-1. Android: choose the screen-reader route and test it with TalkBack on a device.
-2. Give the remaining placeholder-only fields a visible, linked name.
-3. Check NVDA, Orca, 200% zoom, 320 px reflow and the signed-in web views.
+1. Android: build the GameActivity spike with the NDK, test it with TalkBack on a device,
+   then accept or reject ADR-0031. If it fails, use the WebView route.
+2. Check NVDA, Orca, 200% zoom, 320 px reflow and the signed-in web views.
 
 ## Reporting an accessibility problem
 

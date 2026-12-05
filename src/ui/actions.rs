@@ -13,6 +13,8 @@ mod messages;
 
 mod admin;
 
+mod kiosk;
+
 use super::PendingAction;
 use crate::app::PinpointApp;
 use std::sync::Mutex;
@@ -171,36 +173,9 @@ pub(super) async fn run(
                 Err(e) => app.set_error(Some(e.to_string())),
             }
         }
-        PendingAction::KioskResolveToken { token } => {
-            let backend_url = app.backend().backend_url().to_string();
-            let routes = crate::webapp::kiosk::KioskRestRoutes::default();
-            if let Ok(adapter) =
-                crate::webapp::kiosk_rest::RestKioskAdapter::new(&backend_url, routes)
-            {
-                use crate::webapp::kiosk::KioskBackend;
-                match adapter.resolve_share_token(&token).await {
-                    Ok(view) => {
-                        app.set_notice(Some("Share token resolved.".into()));
-                        app.data().lock().unwrap().kiosk_resolved = Some(view);
-                    }
-                    Err(e) => app.set_error(Some(format!("Failed to resolve token: {e}"))),
-                }
-            }
-        }
+        PendingAction::KioskResolveToken { token } => kiosk::kiosk_resolve_token(app, token).await,
         PendingAction::KioskSubmitCheckIn { request } => {
-            let backend_url = app.backend().backend_url().to_string();
-            let routes = crate::webapp::kiosk::KioskRestRoutes::default();
-            if let Ok(adapter) =
-                crate::webapp::kiosk_rest::RestKioskAdapter::new(&backend_url, routes)
-            {
-                use crate::webapp::kiosk::KioskBackend;
-                match adapter.submit_check_in(request).await {
-                    Ok(()) => {
-                        app.set_notice(Some("Check-in submitted successfully.".into()));
-                    }
-                    Err(e) => app.set_error(Some(format!("Check-in failed: {e}"))),
-                }
-            }
+            kiosk::kiosk_submit_check_in(app, request).await
         }
         PendingAction::AdminLoadOverview => admin::admin_load_overview(app).await,
         PendingAction::AdminLoadUsers => admin::admin_load_users(app).await,

@@ -7,8 +7,9 @@
   --panel: #f8faf6; /* Chalk */
   --panel-2: #eef1eb;
   --border: #d3dacf;
+  --control-border: #6f8276; /* field and button edges: 3:1 on the panel */
   --text: #16261d;
-  --muted: #5e7266; /* Lichen */
+  --muted: #55685c; /* Lichen: 5:1 on the page */
   --accent: #18382a; /* Codru */
   --accent-ink: #f8faf6;
   --live: #f4c21b; /* Sunflower */
@@ -32,6 +33,7 @@
   --panel: #15291f;
   --panel-2: #1b3327;
   --border: #2a4334;
+  --control-border: #6e8c7a; /* field and button edges: 3.6:1 on the panel */
   --text: #e6eee6;
   --muted: #9fb2a5;
   --accent: #a7d8b6;

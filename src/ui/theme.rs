@@ -17,6 +17,9 @@ pub(crate) struct Palette {
     pub panel: Color32,
     pub panel_2: Color32,
     pub border: Color32,
+    /// The edge of a field or an outlined button. It must reach 3:1 against
+    /// the panel, because the edge is the only cue that a control is there.
+    pub control_border: Color32,
     pub text: Color32,
     pub muted: Color32,
     pub accent: Color32,
@@ -33,6 +36,7 @@ pub(crate) const DARK: Palette = Palette {
     panel: Color32::from_rgb(0x15, 0x29, 0x1f),
     panel_2: Color32::from_rgb(0x1b, 0x33, 0x27),
     border: Color32::from_rgb(0x2a, 0x43, 0x34),
+    control_border: Color32::from_rgb(0x6e, 0x8c, 0x7a),
     text: Color32::from_rgb(0xe6, 0xee, 0xe6),
     muted: Color32::from_rgb(0x9f, 0xb2, 0xa5),
     accent: Color32::from_rgb(0xa7, 0xd8, 0xb6),
@@ -48,8 +52,9 @@ pub(crate) const LIGHT: Palette = Palette {
     panel: Color32::from_rgb(0xf8, 0xfa, 0xf6),
     panel_2: Color32::from_rgb(0xee, 0xf1, 0xeb),
     border: Color32::from_rgb(0xd3, 0xda, 0xcf),
+    control_border: Color32::from_rgb(0x6f, 0x82, 0x76),
     text: Color32::from_rgb(0x16, 0x26, 0x1d),
-    muted: Color32::from_rgb(0x5e, 0x72, 0x66),
+    muted: Color32::from_rgb(0x55, 0x68, 0x5c),
     accent: Color32::from_rgb(0x18, 0x38, 0x2a),
     accent_ink: Color32::from_rgb(0xf8, 0xfa, 0xf6),
     live: Color32::from_rgb(0xf4, 0xc2, 0x1b),
@@ -60,6 +65,11 @@ pub const BG: Color32 = DARK.bg;
 pub const PANEL: Color32 = DARK.panel;
 pub const PANEL_2: Color32 = DARK.panel_2;
 pub const BORDER: Color32 = DARK.border;
+pub const CONTROL_BORDER: Color32 = DARK.control_border;
+/// The surface of a focused or pressed control. Text on it is `TEXT` (9.6:1);
+/// the focus itself is the 2 px accent ring around it. The accent fill used
+/// before put `TEXT` at 1.35:1 on the button.
+pub const FOCUS_FILL: Color32 = Color32::from_rgb(0x24, 0x40, 0x2f);
 pub const TEXT: Color32 = DARK.text;
 pub const MUTED: Color32 = DARK.muted;
 pub const ACCENT: Color32 = DARK.accent;
@@ -144,7 +154,7 @@ pub fn apply(ctx: &egui::Context) {
         inactive: egui::style::WidgetVisuals {
             bg_fill: PANEL_2,
             weak_bg_fill: Color32::TRANSPARENT,
-            bg_stroke: outline,
+            bg_stroke: Stroke::new(1.0_f32, CONTROL_BORDER),
             corner_radius: rounded,
             fg_stroke: Stroke::new(1.0_f32, TEXT),
             expansion: 0.0,
@@ -157,13 +167,14 @@ pub fn apply(ctx: &egui::Context) {
             fg_stroke: Stroke::new(1.0_f32, TEXT),
             expansion: 0.0,
         },
+        // Focused or pressed. The fill stays a dark surface so the label keeps
+        // `TEXT`, which `strong_text_color()` also reads. Focus is the 2 px
+        // accent ring. Primary buttons set their own accent fill and ink.
         active: egui::style::WidgetVisuals {
-            bg_fill: ACCENT,
-            weak_bg_fill: ACCENT,
-            bg_stroke: Stroke::new(1.0_f32, ACCENT),
+            bg_fill: FOCUS_FILL,
+            weak_bg_fill: FOCUS_FILL,
+            bg_stroke: Stroke::new(2.0_f32, ACCENT),
             corner_radius: rounded,
-            // `strong_text_color()` reads this; keep strong labels readable on
-            // dark surfaces. Primary buttons set their ink explicitly.
             fg_stroke: Stroke::new(1.0_f32, TEXT),
             expansion: 0.0,
         },
@@ -280,6 +291,65 @@ mod tests {
     /// The web shell stylesheet, the source both palettes must match.
     const WEB_CSS: &str = include_str!("../../web/app/app.css");
 
+    /// WCAG relative luminance of an opaque sRGB colour.
+    fn luminance(c: Color32) -> f32 {
+        let channel = |v: u8| {
+            let v = f32::from(v) / 255.0;
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
+    }
+
+    /// WCAG contrast ratio between two opaque colours, from 1 to 21.
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let (la, lb) = (luminance(a), luminance(b));
+        let (hi, lo) = if la > lb { (la, lb) } else { (lb, la) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    #[test]
+    fn focused_and_pressed_controls_keep_readable_text() {
+        let ctx = egui::Context::default();
+        apply(&ctx);
+        let active = ctx.style().visuals.widgets.active;
+        assert!(
+            contrast(TEXT, active.weak_bg_fill) >= 4.5,
+            "focused label {:.2}:1",
+            contrast(TEXT, active.weak_bg_fill)
+        );
+        assert!(contrast(active.fg_stroke.color, FOCUS_FILL) >= 4.5);
+        // The focus ring must stand out from the surface it sits on.
+        assert!(contrast(ACCENT, BG) >= 3.0);
+    }
+
+    #[test]
+    fn control_edges_reach_three_to_one_on_both_themes() {
+        for (name, palette) in [("dark", DARK), ("light", LIGHT)] {
+            assert!(
+                contrast(palette.control_border, palette.panel_2) >= 3.0,
+                "{name} control border on panel-2"
+            );
+            assert!(
+                contrast(palette.control_border, palette.bg) >= 3.0,
+                "{name} control border on bg"
+            );
+        }
+    }
+
+    #[test]
+    fn light_muted_text_reaches_four_point_five_on_every_surface() {
+        for surface in [LIGHT.bg, LIGHT.panel, LIGHT.panel_2] {
+            assert!(
+                contrast(LIGHT.muted, surface) >= 4.5,
+                "light muted on {surface:?}"
+            );
+        }
+    }
+
     fn strip_css_comments(css: &str) -> String {
         let mut out = String::new();
         let mut rest = css;
@@ -328,6 +398,7 @@ mod tests {
             ("panel", palette.panel),
             ("panel-2", palette.panel_2),
             ("border", palette.border),
+            ("control-border", palette.control_border),
             ("text", palette.text),
             ("muted", palette.muted),
             ("accent", palette.accent),

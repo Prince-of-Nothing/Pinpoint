@@ -468,9 +468,14 @@ impl AppState {
 
     async fn init_postgres(&self) {
         let Some(pool) = &self.pg else { return };
-        let applied = crate::server::migrations::apply_migrations(pool).await;
-        if !applied.is_empty() {
-            tracing::info!("applied migrations: {:?}", applied);
+        // Services never change the schema. The pinpoint_migrator role does, through
+        // pinpoint-migrate. A service whose schema is behind must not run on it.
+        let pending = crate::server::migrations::pending_migrations(pool).await;
+        if !pending.is_empty() {
+            panic!(
+                "the database schema is behind: migrations {pending:?} are not recorded. \
+                 Run pinpoint-migrate with the pinpoint_migrator role first."
+            );
         }
         if self.owner.owns_shares() {
             prune_orphaned_shares(pool).await;

@@ -47,6 +47,10 @@ name = "pinpoint-admin"
 path = "src/bin/admin.rs"
 
 [[bin]]
+name = "pinpoint-migrate"
+path = "src/bin/migrate.rs"
+
+[[bin]]
 name = "pinpoint-demo-client"
 path = "src/bin/demo_client.rs"
 

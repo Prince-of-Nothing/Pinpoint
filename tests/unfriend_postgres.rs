@@ -37,7 +37,14 @@ async fn an_unfriended_share_is_not_served_after_a_reload() {
 
     let mut test_url = Url::parse(&admin_url).expect("admin URL parses");
     test_url.set_path(&format!("/{database}"));
-    // Set before the state is built: `from_env_for` reads these and runs the migrations.
+    // The schema is the migrator's job, and services refuse to start on an old schema.
+    // This test is the superuser, so it plays the migrator and applies the schema first.
+    let migrator = PgPool::connect(test_url.as_str())
+        .await
+        .expect("migrator connection to the throwaway database");
+    pinpoint_desktop::server::migrations::apply_migrations(&migrator).await;
+    migrator.close().await;
+    // Set before the state is built: `from_env_for` reads these and checks the schema.
     std::env::set_var("DATABASE_URL", test_url.as_str());
     // 32 zero bytes in base64. A throwaway key for a throwaway database.
     std::env::set_var("DATA_ENCRYPTION_KEY", format!("{}=", "A".repeat(43)));

@@ -173,8 +173,13 @@ async fn erasing_an_account_as_the_users_role_leaves_no_row_that_names_it() {
     // 32 zero bytes in base64. A throwaway key for a throwaway database.
     std::env::set_var("DATA_ENCRYPTION_KEY", format!("{}=", "A".repeat(43)));
 
-    // The migrations run as the superuser, which owns the tables. The grants file then
-    // gives each service role what it needs, as the Docker bootstrap does.
+    // The migrator applies the schema, as pinpoint-migrate does in Docker. This test is
+    // the superuser, so it plays the migrator. Services refuse to start on an old schema.
+    let migrator = PgPool::connect(test_url.as_str())
+        .await
+        .expect("migrator connection to the throwaway database");
+    pinpoint_desktop::server::migrations::apply_migrations(&migrator).await;
+    migrator.close().await;
     drop(AppState::from_env_for(ServiceKind::All).await);
     let db = PgPool::connect(test_url.as_str())
         .await

@@ -148,8 +148,9 @@ the key secrets and caveats.
 ```bash
 docker compose up --build -d
 # gateway → http://127.0.0.1:8000/ (the web app)  · diagnostics /api/v1/diagnostics/ · admin API /api/v1/admin/ (local only)
-# first boot: wait until the services have created their tables, then apply
-# the least-privilege grants and the cross-domain foreign keys as superuser:
+# first boot: the `migrate` service creates the schema as the pinpoint_migrator role and
+# exits; the services start after it. Then apply the least-privilege grants and the
+# cross-domain foreign keys as superuser (an existing database: see docs/DEPLOYMENT.md):
 docker exec -i pinpoint-db psql -U pinpoint -d pinpoint < db/02-grants.sql
 docker exec -i pinpoint-db psql -U pinpoint -d pinpoint < db/init/03-fks.sql
 # Alice/Bob as real headless clients:

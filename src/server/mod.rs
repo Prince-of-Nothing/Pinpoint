@@ -31,7 +31,7 @@ mod locations_handlers;
 mod logs;
 mod mail;
 mod messages_handlers;
-mod migrations;
+pub mod migrations;
 mod oauth_handlers;
 mod offline_handlers;
 mod shutdown;

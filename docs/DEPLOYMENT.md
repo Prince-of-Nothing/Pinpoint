@@ -50,12 +50,14 @@ curl -fsS http://127.0.0.1:8000/health
 - Each app service runs two replicas by default; the gateway retries another healthy replica.
 - Only `gateway` (loopback) and, with the `public` profile, `caddy` publish a port. `diag` and `admin` are reached through the gateway at `/api/v1/diagnostics/` and `/api/v1/admin/`, and `db` has no host port unless `docker-compose.dev-db.yml` is added.
 - The gateway answers `/api/v1/admin/` only from the host and the Docker network (`allow`/`deny` in `docker/nginx-gateway.conf`). To administer from elsewhere, use an SSH tunnel to the host.
-- First boot: wait until the services have created their tables, then apply the least-privilege grants and the cross-domain foreign keys as the superuser:
+- First boot: the `migrate` service applies the schema as the `pinpoint_migrator` role and exits (it needs `MIGRATOR_DB_PWD` in `.env`). The services start only after it finishes, and they refuse to start on an old schema. The migrator owns every table, so the services can read and write data but cannot change the schema. Then apply the least-privilege grants and the cross-domain foreign keys as the superuser:
 
 ```bash
 docker exec -i pinpoint-db psql -U pinpoint -d pinpoint < db/02-grants.sql
 docker exec -i pinpoint-db psql -U pinpoint -d pinpoint < db/init/03-fks.sql
 ```
+
+- An existing database made before the migrator role: create the role with the `MIGRATOR_DB_PWD` password, then run `db/migrate-to-migrator.sql` once as the superuser. It moves ownership of the schema to the migrator and is safe to run twice.
 
 - Optional demo clients (real headless clients, not server-side seeds):
 

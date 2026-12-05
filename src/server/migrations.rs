@@ -425,6 +425,25 @@ pub async fn apply_migrations(pool: &sqlx::PgPool) -> Vec<u32> {
     newly
 }
 
+/// The versions the schema is missing: every migration that is not recorded,
+/// or every migration when the version table does not exist yet. Read-only, so
+/// a service can check the schema without any DDL rights.
+pub async fn pending_migrations(pool: &sqlx::PgPool) -> Vec<u32> {
+    let recorded: std::collections::HashSet<i32> =
+        match sqlx::query_as::<_, (i32,)>("SELECT version FROM pinpoint_schema_migrations")
+            .fetch_all(pool)
+            .await
+        {
+            Ok(rows) => rows.into_iter().map(|(version,)| version).collect(),
+            Err(_) => std::collections::HashSet::new(),
+        };
+    MIGRATIONS
+        .iter()
+        .map(|(version, _, _)| *version)
+        .filter(|version| !recorded.contains(&(*version as i32)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{owned_object, OwnedObject, MIGRATIONS};

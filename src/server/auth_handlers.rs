@@ -560,9 +560,20 @@ pub async fn mfa_enroll(
         );
     }
     set_mfa_memory(&state, cu.user_id, Some(secret.clone()), false, 0);
+    // The same URI as a QR code, so an authenticator app can scan it. `null` only when
+    // the URI is too long for the QR generator, which the manual key covers.
+    let qr_svg = crate::security::qrcode::qr_svg(&uri);
+    // `manual_key` is the base32 form authenticator apps read when a person types the
+    // key. `secret` stays base64, the form the server stores, for existing clients.
+    let manual_key = crate::security::mfa::manual_key(&secret).unwrap_or_default();
     (
         StatusCode::OK,
-        Json(json!({ "secret": secret, "otpauth_uri": uri })),
+        Json(json!({
+            "secret": secret,
+            "manual_key": manual_key,
+            "otpauth_uri": uri,
+            "qr_svg": qr_svg,
+        })),
     )
         .into_response()
 }
@@ -1683,6 +1694,52 @@ mod registration_tests {
             .collect();
         assert!(actions.contains(&"user.mfa_enable"), "{actions:?}");
         assert!(actions.contains(&"user.mfa_disable"), "{actions:?}");
+    }
+
+    #[tokio::test]
+    async fn mfa_enrolment_returns_a_scannable_code_and_the_manual_key() {
+        let app = crate::server::router(AppState::new());
+        let response = post_json(
+            &app,
+            "/api/v1/auth/register",
+            "",
+            "",
+            json!({
+                "email": "qr-enrol@example.com",
+                "password": "StrongPass!2026",
+                "full_name": "QR Enrol"
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let cookie = response_cookie(&response);
+        let csrf = json_body(response).await["csrf_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let response = post_json(&app, "/api/v1/auth/mfa/enroll", &cookie, &csrf, json!({})).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = json_body(response).await;
+        let manual_key = body["manual_key"].as_str().unwrap();
+        let uri = body["otpauth_uri"].as_str().unwrap();
+
+        // The typed key and the QR code carry the same base32 key.
+        assert!(uri.starts_with("otpauth://totp/Pinpoint:"), "{uri}");
+        assert!(uri.contains(&format!("secret={manual_key}&")), "{uri}");
+        assert!(
+            crate::security::mfa::base32_decode(manual_key).is_some(),
+            "manual key must be base32"
+        );
+        assert!(
+            crate::security::qrcode::qr_matrix(uri).is_some(),
+            "URI must fit the QR generator"
+        );
+        let svg = body["qr_svg"]
+            .as_str()
+            .expect("qr_svg is present for a normal address");
+        assert!(svg.starts_with("<svg "), "not an SVG document");
+        assert!(svg.contains("<rect"), "no modules drawn");
     }
 
     #[tokio::test]

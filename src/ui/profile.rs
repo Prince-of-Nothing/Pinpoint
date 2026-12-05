@@ -422,10 +422,14 @@ impl PinpointAppUI {
                     .size(14.0)
                     .strong(),
             );
-            let (enabled, pending) = {
+            let (enabled, pending, pending_uri) = {
                 let d = self.app.data();
                 let d = d.lock().unwrap();
-                (d.mfa_enabled, d.totp_pending_secret.clone())
+                (
+                    d.mfa_enabled,
+                    d.totp_pending_secret.clone(),
+                    d.totp_pending_uri.clone(),
+                )
             };
             if enabled {
                 ui.label(
@@ -446,11 +450,15 @@ impl PinpointAppUI {
                     });
                     self.account.mfa_code.clear();
                 }
-            } else if let Some(secret) = pending {
+            } else if let Some(key) = pending {
                 ui.label(
-                    "Scan this secret in your authenticator app, then enter the 6-digit code:",
+                    "Scan this code in your authenticator app, then enter the 6-digit code it shows.",
                 );
-                ui.monospace(&secret);
+                if let Some(uri) = pending_uri.as_deref() {
+                    super::qr::draw_qr(ui, uri, 200.0);
+                }
+                ui.label("If you cannot scan it, type this key into the app:");
+                ui.monospace(&key);
                 theme::labelled_field(ui, "Authenticator code", |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.account.mfa_code)

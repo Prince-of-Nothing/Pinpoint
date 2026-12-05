@@ -2136,8 +2136,10 @@ impl PinpointApp {
     pub async fn mfa_enroll(&self) -> anyhow::Result<()> {
         let result = self.backend.mfa_enroll().await;
         match result {
-            Ok((secret, _uri)) => {
-                self.data.lock().unwrap().totp_pending_secret = Some(secret);
+            Ok((key, uri)) => {
+                let mut data = self.data.lock().unwrap();
+                data.totp_pending_secret = Some(key);
+                data.totp_pending_uri = Some(uri);
                 Ok(())
             }
             Err(e) => {
@@ -2154,6 +2156,7 @@ impl PinpointApp {
                 let mut data = self.data.lock().unwrap();
                 data.mfa_enabled = true;
                 data.totp_pending_secret = None;
+                data.totp_pending_uri = None;
                 Ok(())
             }
             Err(e) => {
@@ -2174,6 +2177,7 @@ impl PinpointApp {
                 let mut data = self.data.lock().unwrap();
                 data.mfa_enabled = false;
                 data.totp_pending_secret = None;
+                data.totp_pending_uri = None;
                 Ok(())
             }
             Err(e) => {

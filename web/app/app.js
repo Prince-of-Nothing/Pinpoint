@@ -321,6 +321,22 @@ function renderMfa(enabled) {
   show($("mfa-disable-form"), enabled);
   show($("mfa-setup"), false);
   $("mfa-secret").textContent = "";
+  clearMfaQr();
+}
+
+function clearMfaQr() {
+  $("mfa-qr").replaceChildren();
+}
+
+/** Show the enrolment QR code. The SVG comes from our own server and holds only square
+ * modules. It is parsed as SVG and checked before it is inserted, so nothing else can
+ * reach the page. A missing code leaves the manual key on its own. */
+function showMfaQr(svg) {
+  clearMfaQr();
+  if (typeof svg !== "string" || !svg.startsWith("<svg")) return;
+  const root = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
+  if (!root || root.nodeName.toLowerCase() !== "svg") return;
+  $("mfa-qr").append(document.importNode(root, true));
 }
 
 async function loadMfaStatus() {
@@ -339,7 +355,8 @@ async function loadMfaStatus() {
 async function startMfaSetup() {
   try {
     const body = await api("/api/v1/auth/mfa/enroll", { method: "POST" });
-    $("mfa-secret").textContent = body.secret;
+    $("mfa-secret").textContent = body.manual_key || body.secret;
+    showMfaQr(body.qr_svg);
     show($("mfa-enable"), false);
     show($("mfa-setup"), true);
     $("mfa-code").value = "";

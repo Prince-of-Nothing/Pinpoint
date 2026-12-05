@@ -520,8 +520,11 @@ pub struct AppData {
     pub bookmarks_count: usize,
     /// Saved places drawn as blue pins on the map: (name, latitude, longitude).
     pub map_bookmark_pins: Vec<(String, f64, f64)>,
-    /// Pending MFA enrolment secret (set by enroll, cleared on verify).
+    /// Pending MFA enrolment key in base32, the form an authenticator app takes typed in
+    /// (set by enroll, cleared on verify).
     pub totp_pending_secret: Option<String>,
+    /// The otpauth URI for the pending enrolment, drawn as a QR code (same lifetime).
+    pub totp_pending_uri: Option<String>,
     /// Whether the signed-in user's account has MFA enabled (from login/status).
     pub mfa_enabled: bool,
     /// Interactive map zoom level (2..=18; 0 means uninitialized → defaults to 13).

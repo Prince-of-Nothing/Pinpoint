@@ -363,6 +363,9 @@ button:hover { filter: brightness(1.05); }
 
 .muted { color: var(--muted); font-size: 0.85rem; }
 .hidden { display: none !important; }
+/* Two-factor enrolment: the QR code is drawn with a white quiet zone of its own. */
+.mfa-qr:empty { display: none; }
+.mfa-qr svg { display: block; width: 200px; height: 200px; margin: 0.5rem 0; }
 
 .auth-alt { margin: 0.25rem 0 0.75rem; }
 

@@ -475,15 +475,20 @@ impl ApiClient {
         Ok(body["id"].as_i64().unwrap_or(0))
     }
 
-    /// MFA: start enrolment; returns (secret, otpauth_uri).
+    /// MFA: start enrolment; returns (base32 manual key, otpauth_uri). The key falls back
+    /// to `secret` for a server that predates `manual_key`.
     pub async fn mfa_enroll(&self) -> anyhow::Result<(String, String)> {
         let response = self
             .request(reqwest::Method::POST, "/api/v1/auth/mfa/enroll", None)
             .await?;
         let response = Self::check(response, "MFA enrolment failed").await?;
         let body: serde_json::Value = response.json().await?;
+        let key = body["manual_key"]
+            .as_str()
+            .or_else(|| body["secret"].as_str())
+            .unwrap_or("");
         Ok((
-            body["secret"].as_str().unwrap_or("").to_string(),
+            key.to_string(),
             body["otpauth_uri"].as_str().unwrap_or("").to_string(),
         ))
     }

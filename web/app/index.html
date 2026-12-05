@@ -646,7 +646,9 @@
               <h3>Two-factor sign-in</h3>
               <p class="muted" id="mfa-status">Checking two-factor status…</p>
               <div id="mfa-setup" class="hidden">
-                <p class="muted">Add this key to an authenticator app, then enter the 6-digit code the app shows.</p>
+                <p class="muted">Scan this code with an authenticator app, or enter the key by hand. Then enter the 6-digit code the app shows.</p>
+                <div id="mfa-qr" class="mfa-qr" role="img" aria-label="QR code for your authenticator app"></div>
+                <p class="muted">Key, if you cannot scan:</p>
                 <p><code id="mfa-secret"></code></p>
                 <div class="row">
                   <button type="button" id="mfa-copy-secret" class="secondary">Copy key</button>

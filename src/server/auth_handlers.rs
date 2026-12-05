@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::security_events::{self, Signal};
-use super::state::{AppState, MFA_CODE_LIMIT};
+use super::state::{AppState, PasswordSaved, MFA_CODE_LIMIT};
 use super::{error_envelope, error_with_status, CurrentUser, IntoResponse};
 
 /// One valid Argon2id hash used only to equalize login timing for unknown or
@@ -713,22 +713,6 @@ pub async fn mfa_disable(
     (StatusCode::OK, Json(json!({ "mfa_enabled": false }))).into_response()
 }
 
-/// Replace a stored password hash only if the stored hash and must-change flag still
-/// match what the caller verified. Returns false and changes nothing otherwise.
-fn swap_password_hash(
-    stored_hash: &mut Option<String>,
-    must_change: &mut bool,
-    verified: (Option<&str>, bool),
-    new_hash: String,
-) -> bool {
-    if stored_hash.as_deref() != verified.0 || *must_change != verified.1 {
-        return false;
-    }
-    *stored_hash = Some(new_hash);
-    *must_change = false;
-    true
-}
-
 /// `POST /auth/password/change` and `/auth/password/force-change`.
 pub async fn change_password(
     State(state): State<AppState>,
@@ -798,27 +782,34 @@ pub async fn change_password(
         new_password,
         crate::security::password::DEFAULT_ITERS,
     );
-    let swapped = {
-        let mut store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(user) = store.users.iter_mut().find(|u| u.id == cu.user_id) else {
-            return unauthenticated();
-        };
-        swap_password_hash(
-            &mut user.password_hash,
-            &mut user.must_change_password,
+    // One AppState operation saves the change: PostgreSQL first, then this replica's
+    // memory. The store reloads from PostgreSQL every few seconds, so a hash held only
+    // in memory is lost at the next reload: the old password comes back and the new
+    // one stops working.
+    match state
+        .change_password_hash(
+            cu.user_id,
             (verified_hash.as_deref(), verified_must_change),
             new_hash,
         )
-    };
-    if !swapped {
-        return error_with_status(
-            StatusCode::CONFLICT,
-            "PASSWORD_CHANGED",
-            "The password changed while this request was running. Sign in again and retry.",
-        );
+        .await
+    {
+        PasswordSaved::Saved => {}
+        PasswordSaved::Missing => return unauthenticated(),
+        PasswordSaved::Stale => {
+            return error_with_status(
+                StatusCode::CONFLICT,
+                "PASSWORD_CHANGED",
+                "The password changed while this request was running. Sign in again and retry.",
+            );
+        }
+        PasswordSaved::Unavailable => {
+            return error_with_status(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "STORE_UNAVAILABLE",
+                "The new password could not be saved. Nothing changed; try again.",
+            );
+        }
     }
     super::admin_handlers::record_admin_action(
         &state,
@@ -1573,42 +1564,6 @@ mod registration_tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         json_body(response).await["mfa_enabled"].as_bool().unwrap()
-    }
-
-    #[test]
-    fn password_swap_only_happens_when_the_verified_state_still_holds() {
-        let mut hash = Some("old".to_string());
-        let mut must_change = false;
-        assert!(swap_password_hash(
-            &mut hash,
-            &mut must_change,
-            (Some("old"), false),
-            "new".to_string()
-        ));
-        assert_eq!(hash.as_deref(), Some("new"));
-        assert!(!must_change);
-
-        // Another request replaced the hash while this one was hashing: refuse.
-        let mut hash = Some("other".to_string());
-        assert!(!swap_password_hash(
-            &mut hash,
-            &mut must_change,
-            (Some("old"), false),
-            "new".to_string()
-        ));
-        assert_eq!(hash.as_deref(), Some("other"));
-
-        // A must-change flag set after verification also blocks the swap.
-        let mut hash = Some("old".to_string());
-        let mut must_change = true;
-        assert!(!swap_password_hash(
-            &mut hash,
-            &mut must_change,
-            (Some("old"), false),
-            "new".to_string()
-        ));
-        assert!(must_change);
-        assert_eq!(hash.as_deref(), Some("old"));
     }
 
     #[tokio::test]

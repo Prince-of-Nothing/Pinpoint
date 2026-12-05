@@ -28,6 +28,7 @@ pub use rate_limit::{auth_limit, client_ip, map_limit, AuthRateLimiter};
 pub use sessions::session_idle_seconds;
 pub use sessions::StoredSession;
 pub use store::Store;
+pub use users::PasswordSaved;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};

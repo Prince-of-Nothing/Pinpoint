@@ -13,6 +13,35 @@ fn new_account_nonce() -> String {
     format!("{:032x}", rand::random::<u128>())
 }
 
+/// What saving a password change found. Only `Saved` changed anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasswordSaved {
+    /// The new hash is in PostgreSQL and in this replica's memory.
+    Saved,
+    /// The account no longer holds the hash the request verified.
+    Stale,
+    /// The account does not exist.
+    Missing,
+    /// The database write failed; nothing changed.
+    Unavailable,
+}
+
+/// Replace a stored password hash only if the stored hash and must-change flag still
+/// match what the caller verified. Returns false and changes nothing otherwise.
+fn swap_password_hash(
+    stored_hash: &mut Option<String>,
+    must_change: &mut bool,
+    verified: (Option<&str>, bool),
+    new_hash: String,
+) -> bool {
+    if stored_hash.as_deref() != verified.0 || *must_change != verified.1 {
+        return false;
+    }
+    *stored_hash = Some(new_hash);
+    *must_change = false;
+    true
+}
+
 impl AppState {
     pub(super) async fn load_users(&self, store: &mut Store) -> bool {
         let Some(pool) = &self.pg else {
@@ -565,6 +594,80 @@ impl AppState {
         .is_ok()
     }
 
+    /// Save a self-service or forced password change: PostgreSQL first (a compare-and-set
+    /// on the hash the request verified), then this replica's memory. See `PasswordSaved`.
+    pub async fn change_password_hash(
+        &self,
+        id: i64,
+        verified: (Option<&str>, bool),
+        new_hash: String,
+    ) -> PasswordSaved {
+        let (verified_hash, verified_must_change) = verified;
+        let present = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .users
+            .iter()
+            .any(|u| u.id == id);
+        if !present {
+            return PasswordSaved::Missing;
+        }
+        match self
+            .sql_set_password_hash(id, verified_hash, &new_hash)
+            .await
+        {
+            Ok(true) => {}
+            Ok(false) => return PasswordSaved::Stale,
+            Err(error) => {
+                tracing::error!(%error, "sign-in change could not be saved");
+                return PasswordSaved::Unavailable;
+            }
+        }
+        let mut store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(user) = store.users.iter_mut().find(|u| u.id == id) else {
+            return PasswordSaved::Missing;
+        };
+        if swap_password_hash(
+            &mut user.password_hash,
+            &mut user.must_change_password,
+            (verified_hash, verified_must_change),
+            new_hash,
+        ) {
+            PasswordSaved::Saved
+        } else {
+            PasswordSaved::Stale
+        }
+    }
+
+    /// Self-service or forced password change. The row is written only while it still
+    /// holds the hash the request verified (`verified`, `None` when there was none), so
+    /// two changes racing each other cannot both land. `Ok(false)` means the row has
+    /// moved on; `Err` means the write failed and nothing changed. In-memory mode has no
+    /// row to write, so it reports success.
+    pub async fn sql_set_password_hash(
+        &self,
+        id: i64,
+        verified: Option<&str>,
+        new_hash: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let Some(pool) = &self.pg else {
+            return Ok(true);
+        };
+        let result = sqlx::query(
+            "UPDATE pinpoint_users SET password_hash=$3, must_change_password=false              WHERE id=$1 AND password_hash IS NOT DISTINCT FROM $2",
+        )
+        .bind(id)
+        .bind(verified)
+        .bind(new_hash)
+        .execute(pool)
+        .await?;
+        Ok(result.rows_affected() == 1)
+    }
+
     /// Direct user delete; no-op in in-memory mode (store handles it).
     ///
     /// Delete the account row and every row that references it, in one transaction.
@@ -845,5 +948,41 @@ mod tests {
                 "an account no replica knows fails closed"
             );
         });
+    }
+
+    #[test]
+    fn password_swap_only_happens_when_the_verified_state_still_holds() {
+        let mut hash = Some("old".to_string());
+        let mut must_change = false;
+        assert!(swap_password_hash(
+            &mut hash,
+            &mut must_change,
+            (Some("old"), false),
+            "new".to_string()
+        ));
+        assert_eq!(hash.as_deref(), Some("new"));
+        assert!(!must_change);
+
+        // Another request replaced the hash while this one was hashing: refuse.
+        let mut hash = Some("other".to_string());
+        assert!(!swap_password_hash(
+            &mut hash,
+            &mut must_change,
+            (Some("old"), false),
+            "new".to_string()
+        ));
+        assert_eq!(hash.as_deref(), Some("other"));
+
+        // A must-change flag set after verification also blocks the swap.
+        let mut hash = Some("old".to_string());
+        let mut must_change = true;
+        assert!(!swap_password_hash(
+            &mut hash,
+            &mut must_change,
+            (Some("old"), false),
+            "new".to_string()
+        ));
+        assert!(must_change);
+        assert_eq!(hash.as_deref(), Some("old"));
     }
 }

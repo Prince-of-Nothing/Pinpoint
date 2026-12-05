@@ -243,7 +243,8 @@ public class PinpointActivity extends NativeActivity {
         Button close = new Button(this);
         close.setText("Close map");
         close.setAllCaps(false);
-        close.setContentDescription("Close the offline map");
+        // Said the way the button reads, so a spoken "Close map" matches it.
+        close.setContentDescription("Close map");
         FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,

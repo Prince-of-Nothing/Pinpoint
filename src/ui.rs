@@ -17,6 +17,7 @@ mod chrome;
 pub(crate) mod crash_dialog;
 mod drawer_state;
 pub(crate) mod emergency;
+mod frame;
 pub(crate) mod friends;
 pub(crate) mod keychain_gate;
 pub(crate) mod kiosk;
@@ -571,122 +572,13 @@ impl PinpointAppUI {
 
 impl eframe::App for PinpointAppUI {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if !self.theme_installed {
-            self.theme_installed = true;
-            theme::apply(ctx);
-            // Live signals arrive on background threads; they wake the UI through this.
-            let repaint_ctx = ctx.clone();
-            self.app
-                .set_repaint_hook(move || repaint_ctx.request_repaint());
+        if self.start_frame(ctx) {
+            return;
         }
-        #[cfg(target_os = "android")]
-        store_android_context(ctx);
-        // Nothing of the app is shown until the keychain is open (Linux only).
-        if let Some(gate) = self.keychain_gate.as_mut() {
-            if !gate.show(ctx, &self.app) {
-                return;
-            }
-            self.keychain_gate = None;
+        self.tick_background(ctx);
+        if self.capture_screenshot(ctx) {
+            return;
         }
-        if self.pin.enabled {
-            self.update_focus_lock(ctx);
-            if self.pin.locked {
-                self.draw_lock_screen(ctx);
-                return;
-            }
-        }
-        if !self.app.is_signed_in() {
-            self.account.delete_confirm.clear();
-            self.account.delete_password.clear();
-        }
-        if !self.crash.checked {
-            self.crash.checked = true;
-            if let Some(stored) = crate::crash::pending_report() {
-                self.crash.dialog = Some(CrashDialog::from_pending(stored));
-            }
-        }
-        if !self.updates.check_started {
-            self.updates.check_started = true;
-            if self.prefs.update_check_on_launch
-                && crate::prefs::update_check_due_for(
-                    self.prefs.last_update_check_unix,
-                    crate::prefs::now_unix(),
-                    &self.prefs.last_update_check_version,
-                    crate::update::current_version(),
-                )
-            {
-                self.request_update_check(ctx);
-            }
-        }
-        self.maybe_open_update_dialog();
-        self.sync_route_results();
-        self.tick_navigation();
-        self.tick_track_recording(ctx);
-        self.tick_place_alerts(ctx);
-        if !self.session_restore_attempted {
-            self.session_restore_attempted = true;
-            if self.app.has_persisted_session() && !self.app.is_backend_unavailable() {
-                self.spawn_action(PendingAction::RestorePersistedSession, ctx);
-            }
-        }
-        #[cfg(target_os = "android")]
-        if let Some(text) = crate::platform::take_shared_text() {
-            if let Some(link) = crate::mobile::MobileDeepLink::parse_shared(&text) {
-                tracing::info!(?link, "android: applied shared deep link");
-                self.apply_deep_link(link);
-            } else {
-                tracing::warn!("android: shared text had no location or kiosk link");
-                self.app.set_notice(Some(format!("Shared text: {text}")));
-            }
-        }
-        if Self::is_compact(ctx) && self.shell.selected_place.is_none() {
-            if let Some(place) = self.app.data().lock().unwrap().selected_place.clone() {
-                self.shell.selected_place = Some(place);
-            }
-        }
-        // Screenshot mode: request a real window capture once the first
-        // frames have settled, then write it and close.
-        if self.app.screenshot_mode() && !self.app.screenshot_taken() {
-            self.app.increment_screenshot_counter();
-            let frame = self.app.screenshot_counter();
-            if frame == 121 {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
-                ctx.request_repaint();
-            } else if frame > 121 {
-                let captured = ctx.input(|input| {
-                    input.events.iter().find_map(|event| match event {
-                        egui::Event::Screenshot { image, .. } => Some(Arc::clone(image)),
-                        _ => None,
-                    })
-                });
-                if let Some(image) = captured {
-                    if let Some(path) = self.app.screenshot_path().clone() {
-                        let mut rgba = Vec::with_capacity(image.pixels.len().saturating_mul(4));
-                        for pixel in &image.pixels {
-                            rgba.extend_from_slice(&pixel.to_array());
-                        }
-                        if let Some(buffer) = image::RgbaImage::from_raw(
-                            image.size[0] as u32,
-                            image.size[1] as u32,
-                            rgba,
-                        ) {
-                            let _ = buffer.save(&path);
-                        }
-                    }
-                    self.app.set_screenshot_taken(true);
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    return;
-                }
-                if frame > 400 {
-                    // A backend without readback support must not hang CI.
-                    self.app.set_screenshot_taken(true);
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    return;
-                }
-                ctx.request_repaint();
-            }
-        }
-
         let compact = Self::is_compact(ctx);
         let auth_screen = matches!(
             self.app.current_screen(),

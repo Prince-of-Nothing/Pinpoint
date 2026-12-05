@@ -5,11 +5,12 @@ use super::map::{
 };
 use super::route::{RoutePlan, RoutePoint, RouteSheetData};
 use super::share_sheet::{ShareSheet, ShareSheetAction, ShareSheetOutcome};
+use super::sheet_gate::gate_consumes_scroll;
 use super::{
     compact_nav_height, draw_sheet_input_gate, drawer_changes, drawer_overlays_map, egui,
-    escape_dismisses, gate_consumes_scroll, is_wide_width, overlay_click_dismisses,
-    sheet_click_dismisses, sheet_focus_guard, sheet_input_blocked, CurrentScreen, DrawerChanges,
-    Lang, PendingAction, PinpointAppUI,
+    escape_dismisses, is_wide_width, overlay_click_dismisses, sheet_click_dismisses,
+    sheet_focus_guard, sheet_input_blocked, CurrentScreen, DrawerChanges, Lang, PendingAction,
+    PinpointAppUI,
 };
 
 #[test]

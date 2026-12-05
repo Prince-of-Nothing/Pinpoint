@@ -108,6 +108,14 @@ const sosCard = createSos({ $, show, api, setStatus, refresh, fmtTime });
 // The one-time recovery code dialog. The flow lives in recovery.js.
 const recoveryDialog = createRecoveryDialog({ $, show, setStatus });
 
+// 401 codes that do not end the session (see api() below).
+const SESSION_FREE_401_CODES = [
+  "INVALID_CREDENTIALS",
+  "INVALID_MFA_CODE",
+  "INVALID_RECOVERY_CODE",
+  "MFA_REQUIRED",
+];
+
 async function api(path, { method = "GET", body } = {}) {
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -126,9 +134,10 @@ async function api(path, { method = "GET", body } = {}) {
     const err = await res.json().catch(() => ({}));
     const msg = err?.error?.message || `HTTP ${res.status}`;
     // An expired or revoked session must not leave a signed-in shell full of
-    // failed actions; return to the login form on the first 401. A wrong or
-    // already-used authenticator code is also a 401, but the session is fine.
-    if (res.status === 401 && err?.error?.code !== "INVALID_MFA_CODE") resetToLogin();
+    // failed actions; return to the login form on the first 401. A wrong password,
+    // a wrong or already-used authenticator code and a missing second factor are
+    // also 401s, but the session is fine and the form that sent them keeps its place.
+    if (res.status === 401 && !SESSION_FREE_401_CODES.includes(err?.error?.code)) resetToLogin();
     throw new Error(msg);
   }
   if (res.status === 204) return null;

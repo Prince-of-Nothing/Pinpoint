@@ -9,19 +9,19 @@ impl PinpointAppUI {
     pub fn draw_server_settings(&mut self, ui: &mut egui::Ui) {
         ui.label(format!("Current: {}", self.app.backend_url()));
         ui.add(
-            egui::TextEdit::singleline(&mut self.server_url_input)
+            egui::TextEdit::singleline(&mut self.server.url_input)
                 .hint_text("https://pinpoint-uj4y.onrender.com")
                 .char_limit(2048)
                 .desired_width(300.0),
         );
         ui.horizontal_wrapped(|ui| {
             if theme::primary_button(ui, "Save & reconnect").clicked() {
-                let url = self.server_url_input.clone();
+                let url = self.server.url_input.clone();
                 match self.switch_backend(&url) {
                     Ok(()) => self
                         .app
                         .set_notice(Some(format!("Connected to {}", self.app.backend_url()))),
-                    Err(error) => self.server_error = Some(error),
+                    Err(error) => self.server.error = Some(error),
                 }
             }
             if ui.button("Reset to default").clicked() {
@@ -29,11 +29,11 @@ impl PinpointAppUI {
                     Ok(()) => self
                         .app
                         .set_notice(Some(format!("Connected to {}", self.app.backend_url()))),
-                    Err(error) => self.server_error = Some(error),
+                    Err(error) => self.server.error = Some(error),
                 }
             }
         });
-        if let Some(error) = &self.server_error {
+        if let Some(error) = &self.server.error {
             ui.colored_label(theme::DANGER, error);
         }
         ui.label(

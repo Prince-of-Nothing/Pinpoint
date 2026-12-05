@@ -348,3 +348,20 @@ pub(super) struct EmergencyState {
     pub(super) lat: String,
     pub(super) lon: String,
 }
+
+/// State for the Server group. See `PinpointAppUI`.
+pub(super) struct ServerState {
+    // Backend server setting (empty saved value = platform default)
+    pub(super) url_input: String,
+    pub(super) error: Option<String>,
+}
+
+impl ServerState {
+    /// Starts from the saved server address, or the platform default when none is saved.
+    pub(super) fn new(url_input: String) -> Self {
+        Self {
+            url_input,
+            error: None,
+        }
+    }
+}

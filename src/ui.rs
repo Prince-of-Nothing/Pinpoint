@@ -444,9 +444,7 @@ pub struct PinpointAppUI {
     pin: state::PinLockState,
     /// Passphrase gate for the keychain, shown only when it must be unlocked first.
     keychain_gate: Option<keychain_gate::KeychainGate>,
-    // Backend server setting (empty saved value = platform default)
-    server_url_input: String,
-    server_error: Option<String>,
+    server: state::ServerState,
     // On-device preferences and launch update check
     prefs: crate::prefs::LocalPrefs,
     prefs_store: crate::prefs::PrefsStore,
@@ -511,8 +509,7 @@ impl PinpointAppUI {
                 lock_enabled,
                 lock_remaining.map(|remaining| std::time::Instant::now() + remaining),
             ),
-            server_url_input: initial_server_url,
-            server_error: None,
+            server: state::ServerState::new(initial_server_url),
             prefs,
             prefs_store,
             update_check_started: false,
@@ -687,8 +684,8 @@ impl PinpointAppUI {
             url.clone()
         };
         self.save_prefs();
-        self.server_url_input = url;
-        self.server_error = None;
+        self.server.url_input = url;
+        self.server.error = None;
         self.app.set_screen(crate::app::CurrentScreen::Login);
         Ok(())
     }

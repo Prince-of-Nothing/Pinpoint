@@ -199,23 +199,26 @@ impl PinpointAppUI {
             });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.admin.search_query)
-                    .hint_text("Filter by email, name or role")
-                    .desired_width(260.0),
-            );
+            theme::labelled_field(ui, "Filter users", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.admin.search_query)
+                        .hint_text("email, name or role")
+                        .desired_width(260.0),
+                )
+            });
             if ui.button("Refresh").clicked() {
                 self.spawn_action(PendingAction::AdminLoadUsers, ctx);
             }
         });
         ui.horizontal_wrapped(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.admin.reset_password)
-                    .hint_text("Temporary password for resets")
-                    .password(true)
-                    .char_limit(128)
-                    .desired_width(220.0),
-            );
+            theme::labelled_field(ui, "Temporary password for resets", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.admin.reset_password)
+                        .password(true)
+                        .char_limit(128)
+                        .desired_width(220.0),
+                )
+            });
             ui.checkbox(&mut self.admin.reset_mfa, "Also clear MFA");
         });
         ui.label(

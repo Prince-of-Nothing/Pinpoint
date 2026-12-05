@@ -26,11 +26,12 @@ impl PinpointAppUI {
             );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.kiosk.token_input)
-                        .hint_text("Enter share token or check-in code")
-                        .desired_width(280.0),
-                );
+                theme::labelled_field(ui, "Share token or check-in code", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.kiosk.token_input)
+                            .desired_width(280.0),
+                    )
+                });
                 if theme::primary_button(ui, "Resolve Token").clicked() {
                     let token = self.kiosk.token_input.trim().to_string();
                     if !token.is_empty() {
@@ -107,12 +108,14 @@ impl PinpointAppUI {
                 theme::card(ui, |ui| {
                     theme::card_title(ui, "Submit Kiosk Check-In");
                     ui.add_space(4.0);
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.kiosk.note_input)
-                            .hint_text("Optional check-in note (e.g. Arrived at station)")
-                            .char_limit(2000)
-                            .desired_width(320.0),
-                    );
+                    theme::labelled_field(ui, "Check-in note (optional)", |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.kiosk.note_input)
+                                .hint_text("e.g. Arrived at station")
+                                .char_limit(2000)
+                                .desired_width(320.0),
+                        )
+                    });
                     ui.add_space(8.0);
                     if theme::primary_button(ui, "Submit Check-In").clicked() {
                         let token = resolved.token.clone();

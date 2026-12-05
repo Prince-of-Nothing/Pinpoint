@@ -116,12 +116,13 @@ impl PinpointAppUI {
     }
 
     fn draw_track_start(&mut self, ui: &mut egui::Ui) {
-        ui.add(
-            egui::TextEdit::singleline(&mut self.tracks.name)
-                .hint_text("Track name (optional)")
-                .char_limit(tracks::MAX_NAME_CHARS)
-                .desired_width(240.0),
-        );
+        theme::labelled_field(ui, "Track name (optional)", |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.tracks.name)
+                    .char_limit(tracks::MAX_NAME_CHARS)
+                    .desired_width(240.0),
+            )
+        });
         if theme::primary_button(ui, "Start recording").clicked() {
             self.start_track_recording();
         }
@@ -385,13 +386,14 @@ impl PinpointAppUI {
                     ui,
                     "Paste the text of a GPX or KML file, up to 4 MB. Its tracks are saved on this device.",
                 );
-                ui.add(
-                    egui::TextEdit::multiline(&mut self.tracks.import_text)
-                        .hint_text("<gpx ...> or <kml ...>")
-                        .char_limit(MAX_IMPORT_CHARS)
-                        .desired_rows(6)
-                        .desired_width(f32::INFINITY),
-                );
+                theme::labelled_field(ui, "GPX or KML to import", |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.tracks.import_text)
+                            .char_limit(MAX_IMPORT_CHARS)
+                            .desired_rows(6)
+                            .desired_width(f32::INFINITY),
+                    )
+                });
                 if theme::primary_button(ui, "Import tracks").clicked() {
                     self.import_track_text();
                 }

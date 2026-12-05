@@ -180,11 +180,13 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             theme::card_title(ui, "Add Friend");
             ui.add_space(4.0);
-            ui.add(
-                egui::TextEdit::singleline(&mut self.friends.handle)
-                    .hint_text("Username (calm-otter-42)")
-                    .desired_width(220.0),
-            );
+            theme::labelled_field(ui, "Username", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.friends.handle)
+                        .hint_text("calm-otter-42")
+                        .desired_width(220.0),
+                )
+            });
             ui.label("Usernames are exact-match; badges shown here are handles.");
             ui.add_space(8.0);
             if theme::primary_button(ui, "Send Request").clicked()
@@ -266,11 +268,12 @@ impl PinpointAppUI {
                 "Nickname, on this device only. Your friend never sees it.",
             );
             ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.friends.nickname_draft)
-                        .char_limit(crate::nicknames::MAX_NICKNAME_CHARS)
-                        .hint_text("Nickname"),
-                );
+                theme::labelled_field(ui, "Nickname", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.friends.nickname_draft)
+                            .char_limit(crate::nicknames::MAX_NICKNAME_CHARS),
+                    )
+                });
                 if theme::primary_button(ui, "Save").clicked() {
                     self.save_nickname(target);
                 }

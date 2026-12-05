@@ -370,16 +370,18 @@ impl PinpointAppUI {
             theme::caption(ui, "Manual coordinates or a fresh GPS fix.");
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.map_view.publish_lat)
-                        .hint_text(i18n::t(lang, key::LATITUDE))
-                        .desired_width(110.0),
-                );
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.map_view.publish_lon)
-                        .hint_text(i18n::t(lang, key::LONGITUDE))
-                        .desired_width(110.0),
-                );
+                theme::labelled_field(ui, &i18n::t(lang, key::LATITUDE), |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.map_view.publish_lat)
+                            .desired_width(110.0),
+                    )
+                });
+                theme::labelled_field(ui, &i18n::t(lang, key::LONGITUDE), |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.map_view.publish_lon)
+                            .desired_width(110.0),
+                    )
+                });
             });
             ui.add_space(4.0);
             ui.horizontal(|ui| {
@@ -525,13 +527,23 @@ impl PinpointAppUI {
                 let data = binding.lock().unwrap();
                 (data.search_results.clone(), data.search_error.clone())
             };
-            ui.add(
+            let search = ui.add(
                 egui::TextEdit::singleline(&mut self.map_view.search_query)
                     .id(egui::Id::new(SEARCH_INPUT_ID))
                     .hint_text(i18n::t(lang, key::SEARCH_PLACES))
                     .char_limit(120)
                     .desired_width((ui.available_width() - 16.0).max(120.0)),
             );
+            // The placeholder is the only hint on the search bar, so name it too.
+            search.widget_info(|| egui::WidgetInfo {
+                label: Some("Search places".to_owned()),
+                ..egui::WidgetInfo::text_edit(
+                    true,
+                    &self.map_view.search_query,
+                    &self.map_view.search_query,
+                    i18n::t(lang, key::SEARCH_PLACES),
+                )
+            });
             ui.add_space(4.0);
             if theme::primary_button(ui, i18n::t(lang, key::SEARCH)).clicked()
                 && !self.map_view.search_query.trim().is_empty()
@@ -1336,6 +1348,16 @@ pub(crate) fn draw_mobile_map_search(
                                 .char_limit(120)
                                 .desired_width((ui.available_width() - 52.0).max(100.0)),
                         );
+                        // The placeholder is the only hint on this bar, so name it too.
+                        edit.widget_info(|| egui::WidgetInfo {
+                            label: Some("Search places".to_owned()),
+                            ..egui::WidgetInfo::text_edit(
+                                true,
+                                query.as_str(),
+                                query.as_str(),
+                                "Search places…",
+                            )
+                        });
                         let search_button = map_icon_cell(ui, MapIcon::Search, "Search", false);
                         outcome.search_id = Some(search_button.id);
                         outcome.submit = search_button.clicked()
@@ -1418,18 +1440,20 @@ pub(crate) fn draw_publish_sheet_view(
                         });
                     });
                     ui.horizontal(|ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(lat)
-                                .id(egui::Id::new("publish_lat"))
-                                .hint_text(i18n::t(lang, key::LATITUDE))
-                                .desired_width(120.0),
-                        );
-                        ui.add(
-                            egui::TextEdit::singleline(lon)
-                                .id(egui::Id::new("publish_lon"))
-                                .hint_text(i18n::t(lang, key::LONGITUDE))
-                                .desired_width(120.0),
-                        );
+                        theme::labelled_field(ui, &i18n::t(lang, key::LATITUDE), |ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(lat)
+                                    .id(egui::Id::new("publish_lat"))
+                                    .desired_width(120.0),
+                            )
+                        });
+                        theme::labelled_field(ui, &i18n::t(lang, key::LONGITUDE), |ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(lon)
+                                    .id(egui::Id::new("publish_lon"))
+                                    .desired_width(120.0),
+                            )
+                        });
                     });
                     ui.horizontal_wrapped(|ui| {
                         let publish_button = ui.button(i18n::t(lang, key::PUBLISH));

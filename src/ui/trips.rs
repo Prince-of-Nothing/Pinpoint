@@ -16,22 +16,19 @@ impl PinpointAppUI {
         ui.add_space(8.0);
         theme::card(ui, |ui| {
             theme::card_title(ui, "New check-in");
-            ui.add(
-                egui::TextEdit::singleline(&mut self.trips.lat)
-                    .hint_text("Latitude")
-                    .desired_width(110.0),
-            );
-            ui.add(
-                egui::TextEdit::singleline(&mut self.trips.lon)
-                    .hint_text("Longitude")
-                    .desired_width(110.0),
-            );
-            ui.add(
-                egui::TextEdit::singleline(&mut self.trips.note)
-                    .hint_text("Note")
-                    .char_limit(2000)
-                    .desired_width(220.0),
-            );
+            theme::labelled_field(ui, "Latitude", |ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.trips.lat).desired_width(110.0))
+            });
+            theme::labelled_field(ui, "Longitude", |ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.trips.lon).desired_width(110.0))
+            });
+            theme::labelled_field(ui, "Note", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.trips.note)
+                        .char_limit(2000)
+                        .desired_width(220.0),
+                )
+            });
             for k in ["manual", "scheduled", "trip"] {
                 ui.selectable_value(&mut self.trips.kind, k.to_string(), k);
             }

@@ -8,12 +8,14 @@ impl PinpointAppUI {
     /// Backend URL editor shared by Settings and the sign-in screen.
     pub fn draw_server_settings(&mut self, ui: &mut egui::Ui) {
         ui.label(format!("Current: {}", self.app.backend_url()));
-        ui.add(
-            egui::TextEdit::singleline(&mut self.server.url_input)
-                .hint_text("https://pinpoint-uj4y.onrender.com")
-                .char_limit(2048)
-                .desired_width(300.0),
-        );
+        theme::labelled_field(ui, "Server address", |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.server.url_input)
+                    .hint_text("https://pinpoint-uj4y.onrender.com")
+                    .char_limit(2048)
+                    .desired_width(300.0),
+            )
+        });
         ui.horizontal_wrapped(|ui| {
             if theme::primary_button(ui, "Save & reconnect").clicked() {
                 let url = self.server.url_input.clone();

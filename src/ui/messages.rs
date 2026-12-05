@@ -336,6 +336,17 @@ impl PinpointAppUI {
                     .hint_text("Message (1-2000 characters)")
                     .char_limit(2000),
             );
+            // The placeholder is the only hint on this compact bar, so the
+            // field is also named for screen readers.
+            input.widget_info(|| egui::WidgetInfo {
+                label: Some("Message".to_owned()),
+                ..egui::WidgetInfo::text_edit(
+                    true,
+                    &self.messages.draft,
+                    &self.messages.draft,
+                    "Message (1-2000 characters)",
+                )
+            });
             let enter = input.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
             if composer_should_focus(self.messages.focus_composer, peer.is_some()) {
                 input.request_focus();

@@ -74,11 +74,13 @@ impl PinpointAppUI {
         // Reverse form
         theme::card(ui, |ui| {
             theme::card_title(ui, "Reverse geocode");
-            ui.add(
-                egui::TextEdit::singleline(&mut self.places.reverse_label)
-                    .hint_text("lat,lon e.g. 41.89,-87.63")
-                    .desired_width(220.0),
-            );
+            theme::labelled_field(ui, "Coordinates", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.places.reverse_label)
+                        .hint_text("lat,lon e.g. 41.89,-87.63")
+                        .desired_width(220.0),
+                )
+            });
             if theme::primary_button(ui, "Lookup address").clicked() {
                 let s = self.places.reverse_label.clone();
                 {

@@ -90,22 +90,24 @@ impl PinpointAppUI {
                 theme::full_card(ui, |ui| {
                     theme::card_title(ui, "Add a private note");
                     ui.add_space(4.0);
-                    ui.label("Label (optional)");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.today.label)
-                            .hint_text("Cafe, viewpoint, parking...")
-                            .char_limit(120)
-                            .desired_width(f32::INFINITY),
-                    );
+                    theme::labelled_field(ui, "Label (optional)", |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.today.label)
+                                .hint_text("Cafe, viewpoint, parking...")
+                                .char_limit(120)
+                                .desired_width(f32::INFINITY),
+                        )
+                    });
                     ui.add_space(4.0);
-                    ui.label("Message");
-                    ui.add(
-                        egui::TextEdit::multiline(&mut self.today.message)
-                            .hint_text("What happened here?")
-                            .desired_rows(3)
-                            .desired_width(f32::INFINITY)
-                            .char_limit(2000),
-                    );
+                    theme::labelled_field(ui, "Message", |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.today.message)
+                                .hint_text("What happened here?")
+                                .desired_rows(3)
+                                .desired_width(f32::INFINITY)
+                                .char_limit(2000),
+                        )
+                    });
                     theme::caption(ui, "Saved at the map centre. Photos are web-only for now.");
                     ui.horizontal(|ui| {
                         if theme::primary_button(ui, "Add note here").clicked() {

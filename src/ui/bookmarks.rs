@@ -76,21 +76,15 @@ impl PinpointAppUI {
         ui.add_space(8.0);
         theme::card(ui, |ui| {
             theme::card_title(ui, "Add place");
-            ui.add(
-                egui::TextEdit::singleline(&mut self.bookmarks.name)
-                    .hint_text("Name")
-                    .desired_width(200.0),
-            );
-            ui.add(
-                egui::TextEdit::singleline(&mut self.bookmarks.lat)
-                    .hint_text("Latitude")
-                    .desired_width(120.0),
-            );
-            ui.add(
-                egui::TextEdit::singleline(&mut self.bookmarks.lon)
-                    .hint_text("Longitude")
-                    .desired_width(120.0),
-            );
+            theme::labelled_field(ui, "Name", |ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.bookmarks.name).desired_width(200.0))
+            });
+            theme::labelled_field(ui, "Latitude", |ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.bookmarks.lat).desired_width(120.0))
+            });
+            theme::labelled_field(ui, "Longitude", |ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.bookmarks.lon).desired_width(120.0))
+            });
             if theme::primary_button(ui, "Save").clicked() {
                 match parse_bookmark_location(&self.bookmarks.lat, &self.bookmarks.lon) {
                     Ok((lat, lon)) => {
@@ -122,12 +116,14 @@ impl PinpointAppUI {
                 .size(12.0)
                 .color(theme::MUTED),
             );
-            ui.add(
-                egui::TextEdit::multiline(&mut self.bookmarks.import_text)
-                    .hint_text("{\"type\":\"FeatureCollection\",...}")
-                    .desired_rows(6)
-                    .desired_width(ui.available_width()),
-            );
+            theme::labelled_field(ui, "GeoJSON to import", |ui| {
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.bookmarks.import_text)
+                        .hint_text("{\"type\":\"FeatureCollection\",...}")
+                        .desired_rows(6)
+                        .desired_width(ui.available_width()),
+                )
+            });
             if ui.button("Import GeoJSON").clicked() {
                 match store.import_geojson(&self.bookmarks.import_text) {
                     Ok(summary) => {

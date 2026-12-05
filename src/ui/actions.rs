@@ -11,6 +11,8 @@ mod geo;
 
 mod messages;
 
+mod admin;
+
 use super::PendingAction;
 use crate::app::PinpointApp;
 use std::sync::Mutex;
@@ -200,65 +202,32 @@ pub(super) async fn run(
                 }
             }
         }
-        PendingAction::AdminLoadOverview => {
-            let _ = app.admin_load_overview().await;
-        }
-        PendingAction::AdminLoadUsers => {
-            let _ = app.admin_load_users().await;
-        }
-        PendingAction::AdminLoadAudit => {
-            let _ = app.admin_load_audit().await;
-        }
+        PendingAction::AdminLoadOverview => admin::admin_load_overview(app).await,
+        PendingAction::AdminLoadUsers => admin::admin_load_users(app).await,
+        PendingAction::AdminLoadAudit => admin::admin_load_audit(app).await,
         PendingAction::AdminLoadDiagnostics { status } => {
-            let _ = app.admin_load_diagnostics(status).await;
+            admin::admin_load_diagnostics(app, status).await
         }
         PendingAction::AdminUpdateUser {
             id,
             role,
             is_active,
             must_change_password,
-        } => {
-            let mut body = serde_json::json!({});
-            if let Some(role) = role {
-                body["role"] = serde_json::Value::String(role);
-            }
-            if let Some(active) = is_active {
-                body["is_active"] = serde_json::Value::Bool(active);
-            }
-            if let Some(flag) = must_change_password {
-                body["must_change_password"] = serde_json::Value::Bool(flag);
-            }
-            let _ = app.admin_update_user(id, body).await;
-        }
-        PendingAction::AdminDeleteUser { id } => {
-            let _ = app.admin_delete_user(id).await;
-        }
+        } => admin::admin_update_user(app, id, role, is_active, must_change_password).await,
+        PendingAction::AdminDeleteUser { id } => admin::admin_delete_user(app, id).await,
         PendingAction::AdminResetPassword {
             id,
             password,
             reset_mfa,
-        } => match app.admin_reset_password(id, password, reset_mfa).await {
-            Ok(()) => app.set_notice(Some(
-                "Temporary password issued. Share it securely.".to_string(),
-            )),
-            Err(error) => app.set_error(Some(error.to_string())),
-        },
+        } => admin::admin_reset_password(app, id, password, reset_mfa).await,
         PendingAction::AdminCreateUser {
             email,
             full_name,
             role,
             password,
-        } => match app
-            .admin_create_user(email, full_name, role, password)
-            .await
-        {
-            Ok(()) => app.set_notice(Some(
-                "User created. Share the temporary password securely.".to_string(),
-            )),
-            Err(error) => app.set_error(Some(error.to_string())),
-        },
+        } => admin::admin_create_user(app, email, full_name, role, password).await,
         PendingAction::AdminUpdateReport { id, status } => {
-            let _ = app.admin_update_report(id, status).await;
+            admin::admin_update_report(app, id, status).await
         }
     }
 }

@@ -19,6 +19,7 @@ pub(crate) mod emergency;
 pub(crate) mod friends;
 pub(crate) mod keychain_gate;
 pub(crate) mod kiosk;
+mod layout;
 pub(crate) mod live_strip;
 mod lock_screen;
 pub(crate) mod map;
@@ -33,6 +34,7 @@ pub(crate) mod route;
 pub(crate) mod share_sheet;
 pub(crate) mod sharing;
 mod state;
+use layout::{central_margin, compact_nav_height, drawer_overlays_map, is_wide_width};
 pub(crate) mod theme;
 pub(crate) mod today;
 pub(crate) mod track_card;
@@ -47,42 +49,9 @@ use eframe::egui::{self, Align, RichText};
 use std::sync::Arc;
 use tokio::runtime::Runtime;
 
-/// Desktop width (pt) at which the drawer moves from a bottom sheet to a
-/// right-hand side panel.
-const WIDE_LAYOUT_MIN_WIDTH: f32 = 820.0;
-
-/// Below this width the open drawer overlays the map instead of reserving
-/// 380 pt. The map screen needs 300 pt for details + 320 pt for the map +
-/// 24 pt gap, so a 380 pt panel leaves too little room below 1100 pt.
-const DRAWER_OVERLAY_MAX_WIDTH: f32 = 1100.0;
-
-fn is_wide_width(width: f32) -> bool {
-    width >= WIDE_LAYOUT_MIN_WIDTH
-}
-
-/// Side margin of the central panel. Phone screens other than the map keep a
-/// 16 pt gutter, so headings and cards share one left edge. The map stays
-/// full bleed, and desktop keeps its own layout.
-fn central_margin(compact: bool, on_map: bool) -> egui::Margin {
-    if compact && !on_map {
-        egui::Margin::symmetric(16, 0)
-    } else {
-        egui::Margin::same(0)
-    }
-}
-
-fn drawer_overlays_map(width: f32) -> bool {
-    width < DRAWER_OVERLAY_MAX_WIDTH
-}
-
 /// A click left of the overlay panel dismisses it; clicks on the panel do not.
 fn overlay_click_dismisses(click: Option<egui::Pos2>, panel_left: f32) -> bool {
     matches!(click, Some(pos) if pos.x < panel_left)
-}
-
-/// Bottom-sheet height used by the compact "More" drawer.
-fn compact_nav_height(screen_height: f32) -> f32 {
-    (screen_height * 0.82).clamp(320.0, 520.0)
 }
 
 /// A tap above the compact bottom sheet dismisses it; taps on the sheet do not.

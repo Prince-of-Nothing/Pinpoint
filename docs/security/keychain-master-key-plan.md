@@ -1,10 +1,11 @@
 # Plan: keep the fallback keychain master key out of the app-data folder
 
-Status: **Windows and Linux done. Android and macOS open.** This is finding F-10 in
+Status: **Windows, Linux and Android are built. Android still needs a device run.
+macOS refuses the file fallback.** This is finding F-10 in
 [threat-model-publish-readiness.md](threat-model-publish-readiness.md) and is
 tracked as SEC-47 (issue #705).
 
-Decisions from the owner, 2026-12-04:
+Decisions from the owner, 2026-12-04 and 2026-12-05:
 
 - **Windows: stricter.** No file fallback. Without Windows Credential Manager
   the app writes no secret to the app-data folder and keeps its key in memory.
@@ -17,10 +18,15 @@ Decisions from the owner, 2026-12-04:
   later opens. The launch screen is `src/ui/keychain_gate.rs`. It was tested
   with unit tests on Windows only. It has not been run on a Linux desktop.
   Losing the passphrase means losing the keychain. Nothing recovers it.
-- **Android:** not decided. The owner has not answered whether to wait for the
-  Keystore bridge. The bridge needs a device to test.
-- **macOS:** unchanged, still a plain `master.key` fallback until the owner
-  decides.
+- **Android: wait for the secure Keystore.** Built: the master key is wrapped by
+  an AES-GCM key in Android Keystore. Only `master.key.wrapped` is written to the
+  app sandbox. The Java side is `KeystoreWrapper.java`, and the Rust bridge is
+  `platform::android_keystore_wrap` and `_unwrap`. It type-checks for
+  `aarch64-linux-android`, and the wrapping logic has tests on Windows with a
+  stand-in wrapper. It still needs a run on a device, and its Keystore behaviour
+  is unverified until then.
+- **macOS:** the file fallback is refused, as plan step 1 says. Without the
+  macOS Keychain no secret is stored on disk.
 
 A legacy `master.key` in `%USERPROFILE%\.pinpoint` from an earlier build is no
 longer read. The app does not delete them. The

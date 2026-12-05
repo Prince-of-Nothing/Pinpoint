@@ -365,3 +365,11 @@ impl ServerState {
         }
     }
 }
+
+/// State for the Updates group. See `PinpointAppUI`.
+#[derive(Default)]
+pub(super) struct UpdateState {
+    pub(super) check_started: bool,
+    pub(super) dialog_open: bool,
+    pub(super) dialog_for: Option<String>,
+}

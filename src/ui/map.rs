@@ -81,7 +81,7 @@ impl PinpointAppUI {
         }
         self.tick_follow(ctx);
         let modal_open = self.crash.dialog.is_some()
-            || self.update_dialog_open
+            || self.updates.dialog_open
             || self.sharing.sheet.is_some()
             || self.route_planner.plan.open
             || self.shell.publish_open
@@ -166,7 +166,7 @@ impl PinpointAppUI {
         // Place/publish sheets are compact-only; desktop keeps the map live
         // while a search result is shown in the details column.
         let map_blocked = self.crash.dialog.is_some()
-            || self.update_dialog_open
+            || self.updates.dialog_open
             || self.sharing.sheet.is_some()
             || self.route_planner.plan.open
             || self.recovery_code_visible();
@@ -880,7 +880,7 @@ impl PinpointAppUI {
         let lang = self.lang;
 
         let blocked = self.crash.dialog.is_some()
-            || self.update_dialog_open
+            || self.updates.dialog_open
             || self.sharing.sheet.is_some()
             || self.route_planner.plan.open
             || self.recovery_code_visible();

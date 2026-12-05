@@ -151,7 +151,7 @@ impl super::PinpointAppUI {
             return;
         }
         let blocked =
-            self.crash.dialog.is_some() || self.update_dialog_open || self.recovery_code_visible();
+            self.crash.dialog.is_some() || self.updates.dialog_open || self.recovery_code_visible();
         if super::escape_dismisses(ctx.input(|i| i.key_pressed(egui::Key::Escape)), blocked) {
             self.sharing.sheet = None;
             return;

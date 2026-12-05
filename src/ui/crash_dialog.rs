@@ -83,7 +83,7 @@ impl PinpointAppUI {
         // Escape closes the report like "Close" (mark seen, keep the file).
         if super::escape_dismisses(
             ctx.input(|i| i.key_pressed(egui::Key::Escape)),
-            self.update_dialog_open,
+            self.updates.dialog_open,
         ) {
             if let Some(dialog) = self.crash.dialog.as_ref() {
                 if let Some(path) = dialog.path.as_ref() {

@@ -138,7 +138,7 @@ impl PinpointAppUI {
         let Some(code) = self.app.data().lock().unwrap().recovery_code.clone() else {
             return;
         };
-        let blocked = self.update_dialog_open || self.crash.dialog.is_some();
+        let blocked = self.updates.dialog_open || self.crash.dialog.is_some();
         if super::escape_dismisses(ctx.input(|i| i.key_pressed(egui::Key::Escape)), blocked) {
             self.app.data().lock().unwrap().recovery_code = None;
             self.auth.show_recover_form = false;

@@ -582,7 +582,7 @@ impl super::PinpointAppUI {
             return;
         }
         let blocked = self.crash.dialog.is_some()
-            || self.update_dialog_open
+            || self.updates.dialog_open
             || self.sharing.sheet.is_some()
             || self.shell.publish_open
             || self.shell.selected_place.is_some()

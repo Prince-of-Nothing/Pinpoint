@@ -448,9 +448,7 @@ pub struct PinpointAppUI {
     // On-device preferences and launch update check
     prefs: crate::prefs::LocalPrefs,
     prefs_store: crate::prefs::PrefsStore,
-    update_check_started: bool,
-    update_dialog_open: bool,
-    update_dialog_for: Option<String>,
+    updates: state::UpdateState,
 }
 
 impl PinpointAppUI {
@@ -512,9 +510,7 @@ impl PinpointAppUI {
             server: state::ServerState::new(initial_server_url),
             prefs,
             prefs_store,
-            update_check_started: false,
-            update_dialog_open: false,
-            update_dialog_for: None,
+            updates: state::UpdateState::default(),
         };
         if ui.app.screenshot_mode() {
             ui.seed_screenshot_state();
@@ -784,15 +780,15 @@ impl PinpointAppUI {
                 .map(|latest| latest.tag.clone())
         };
         if let Some(tag) = tag {
-            if self.update_dialog_for.as_deref() != Some(tag.as_str()) {
-                self.update_dialog_for = Some(tag);
-                self.update_dialog_open = true;
+            if self.updates.dialog_for.as_deref() != Some(tag.as_str()) {
+                self.updates.dialog_for = Some(tag);
+                self.updates.dialog_open = true;
             }
         }
     }
 
     fn draw_update_dialog(&mut self, ctx: &egui::Context) {
-        if !self.update_dialog_open {
+        if !self.updates.dialog_open {
             return;
         }
         let latest = {
@@ -804,17 +800,17 @@ impl PinpointAppUI {
             }
         };
         let Some(latest) = latest else {
-            self.update_dialog_open = false;
+            self.updates.dialog_open = false;
             return;
         };
         // The dialog is topmost; Escape dismisses it like "Later" does.
         if escape_dismisses(ctx.input(|i| i.key_pressed(egui::Key::Escape)), false) {
-            self.update_dialog_open = false;
+            self.updates.dialog_open = false;
             self.dismiss_update_banner();
-            self.update_dialog_for = None;
+            self.updates.dialog_for = None;
             return;
         }
-        let mut open = self.update_dialog_open;
+        let mut open = self.updates.dialog_open;
         let mut close_and_dismiss = false;
         egui::Window::new(format!("Pinpoint {} is available", latest.tag))
             .open(&mut open)
@@ -873,10 +869,10 @@ impl PinpointAppUI {
                     }
                 }
             });
-        self.update_dialog_open = open && !close_and_dismiss;
-        if close_and_dismiss || !self.update_dialog_open {
+        self.updates.dialog_open = open && !close_and_dismiss;
+        if close_and_dismiss || !self.updates.dialog_open {
             self.dismiss_update_banner();
-            self.update_dialog_for = None;
+            self.updates.dialog_for = None;
         }
     }
 
@@ -1989,7 +1985,7 @@ impl PinpointAppUI {
     /// side panel on wide desktop windows.
     fn draw_nav_drawer(&mut self, ctx: &egui::Context, compact: bool) {
         let modal_open = self.crash.dialog.is_some()
-            || self.update_dialog_open
+            || self.updates.dialog_open
             || self.sharing.sheet.is_some()
             || self.route_planner.plan.open
             || self.shell.publish_open
@@ -2316,8 +2312,8 @@ impl eframe::App for PinpointAppUI {
                 self.crash.dialog = Some(CrashDialog::from_pending(stored));
             }
         }
-        if !self.update_check_started {
-            self.update_check_started = true;
+        if !self.updates.check_started {
+            self.updates.check_started = true;
             if self.prefs.update_check_on_launch
                 && crate::prefs::update_check_due_for(
                     self.prefs.last_update_check_unix,

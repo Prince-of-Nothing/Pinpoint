@@ -2287,6 +2287,9 @@ document.addEventListener("keydown", (event) => {
 $("account-open")?.addEventListener("click", () => {
   setScreen("account");
   setDrawer(true);
+  // The session list is only fetched by refresh(). Refresh on open so a device
+  // that signed in after the last refresh shows up here, with its Revoke button.
+  refresh();
 });
 $("logout-all").addEventListener("click", logoutAll);
 

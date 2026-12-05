@@ -15,6 +15,8 @@ mod admin;
 
 mod kiosk;
 
+mod system;
+
 use super::PendingAction;
 use crate::app::PinpointApp;
 use std::sync::Mutex;
@@ -139,26 +141,7 @@ pub(super) async fn run(
             zoom,
         } => geo::download_tile_pack(app, center_lat, center_lon, zoom).await,
         PendingAction::RefreshAll => today::refresh_all(app).await,
-        PendingAction::CheckForUpdates => {
-            {
-                app.data().lock().unwrap().update_status = crate::update::UpdateStatus::Checking;
-            }
-            let next = match crate::update::check_latest().await {
-                Ok(Some(latest)) => {
-                    let current = crate::update::current_version().to_string();
-                    if crate::update::is_newer(&current, &latest.tag) {
-                        crate::update::UpdateStatus::Available { current, latest }
-                    } else {
-                        crate::update::UpdateStatus::UpToDate { current }
-                    }
-                }
-                Ok(None) => crate::update::UpdateStatus::NoReleases,
-                Err(_) => crate::update::UpdateStatus::Error(
-                    "Could not reach github.com. Check your connection and try again.".to_string(),
-                ),
-            };
-            app.data().lock().unwrap().update_status = next;
-        }
+        PendingAction::CheckForUpdates => system::check_for_updates(app).await,
         PendingAction::RefreshSessions => account::refresh_sessions(app).await,
         PendingAction::RevokeSession { id, current } => {
             account::revoke_session(app, id, current).await
@@ -168,10 +151,7 @@ pub(super) async fn run(
             account::delete_account(app, confirm, password).await
         }
         PendingAction::SubmitDiagnostic { category, message } => {
-            match app.submit_diagnostic(category, message).await {
-                Ok(id) => app.set_notice(Some(format!("Report #{id} sent. Thank you."))),
-                Err(e) => app.set_error(Some(e.to_string())),
-            }
+            system::submit_diagnostic(app, category, message).await
         }
         PendingAction::KioskResolveToken { token } => kiosk::kiosk_resolve_token(app, token).await,
         PendingAction::KioskSubmitCheckIn { request } => {

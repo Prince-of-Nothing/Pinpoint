@@ -22,6 +22,7 @@ mod users;
 
 #[cfg(test)]
 pub(crate) use rate_limit::AuthLimit;
+pub(crate) use rate_limit::MESSAGE_SEND_LIMIT;
 pub use rate_limit::{auth_limit, client_ip, map_limit, AuthRateLimiter};
 pub use sessions::session_idle_seconds;
 pub use sessions::StoredSession;

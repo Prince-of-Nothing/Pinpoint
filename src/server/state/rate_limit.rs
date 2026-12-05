@@ -282,12 +282,23 @@ impl AuthRateLimiter {
     }
 }
 
+/// Per-account message sends. Shared like the other account and client limits.
+pub(crate) const MESSAGE_SEND_LIMIT: AuthLimit = AuthLimit {
+    max: 60,
+    window_secs: 60,
+};
+
 impl super::AppState {
-    /// Record one attempt against an auth bucket and return the seconds to wait
-    /// when it is over `limit`. With Postgres the counter is shared, so two auth
-    /// replicas cannot each grant the full allowance; without it the local
-    /// window applies.
-    pub async fn throttle_auth(&self, bucket: &str, client: &str, limit: AuthLimit) -> Option<u64> {
+    /// Record one attempt against a bucket and return the seconds to wait when it
+    /// is over `limit`. With Postgres the counter is shared, so replicas cannot
+    /// each grant the full allowance; without it the local window applies. Every
+    /// per-client and per-account limit goes through here, so none is per replica.
+    pub async fn throttle_shared(
+        &self,
+        bucket: &str,
+        client: &str,
+        limit: AuthLimit,
+    ) -> Option<u64> {
         match &self.pg {
             Some(pool) => {
                 self.auth_rate
@@ -296,6 +307,18 @@ impl super::AppState {
             }
             None => self.auth_rate.allow(bucket, client, limit),
         }
+    }
+
+    /// Record one authenticated write for an account. Same counter key as the
+    /// local `allow_write`, so the two paths agree on the window.
+    pub async fn throttle_write(&self, user_id: i64) -> Option<u64> {
+        self.throttle_shared("write", &format!("user:{user_id}"), WRITE_LIMIT)
+            .await
+    }
+
+    /// Record one attempt against an auth bucket. See [`Self::throttle_shared`].
+    pub async fn throttle_auth(&self, bucket: &str, client: &str, limit: AuthLimit) -> Option<u64> {
+        self.throttle_shared(bucket, client, limit).await
     }
 }
 

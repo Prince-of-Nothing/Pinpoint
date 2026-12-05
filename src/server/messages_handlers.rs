@@ -8,32 +8,13 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use serde::Deserialize;
 use serde_json::json;
-use std::sync::{Mutex, OnceLock};
 
 use super::events::EventKind;
 use super::handlers::{not_found, require_current_user};
-use super::state::AppState;
+use super::state::{AppState, MESSAGE_SEND_LIMIT};
 use super::{error_envelope, CurrentUser, IntoResponse};
 use crate::models::Message;
 use crate::security::message_crypto::{MessagePublicBundle, SealedMessage};
-use crate::security::rate_limit::{RateLimitResult, RateLimiter};
-
-const MAX_MESSAGES_PER_MINUTE: u32 = 60;
-
-fn message_limiter() -> &'static Mutex<RateLimiter> {
-    static LIMITER: OnceLock<Mutex<RateLimiter>> = OnceLock::new();
-    LIMITER.get_or_init(|| {
-        let mut limiter = RateLimiter::with_defaults();
-        limiter.register_config(
-            "message_send",
-            crate::security::rate_limit::RateLimitConfig {
-                max_requests: MAX_MESSAGES_PER_MINUTE,
-                window_seconds: 60,
-            },
-        );
-        Mutex::new(limiter)
-    })
-}
 
 fn rate_limited() -> axum::response::Response {
     (
@@ -168,16 +149,17 @@ pub async fn send(
     if !valid_envelope(&body.message) {
         return error_envelope("INVALID_ENVELOPE", "The sealed message is malformed.");
     }
+    // Counted in the shared store, so every replica enforces the same sends per minute.
+    if state
+        .throttle_shared(
+            "message_send",
+            &format!("user:{}", cu.user_id),
+            MESSAGE_SEND_LIMIT,
+        )
+        .await
+        .is_some()
     {
-        let limiter = message_limiter()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if matches!(
-            limiter.check(&format!("message_send:{}", cu.user_id)),
-            RateLimitResult::RateLimited { .. }
-        ) {
-            return rate_limited();
-        }
+        return rate_limited();
     }
     let message = Message {
         id: 0,

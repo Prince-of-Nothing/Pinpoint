@@ -171,7 +171,7 @@ pub async fn session_auth(
                 }
             }
             if unsafe_method && !starts_session && req.uri().path().starts_with("/api/") {
-                if let Some(wait) = state.auth_rate.allow_write(session.user_id) {
+                if let Some(wait) = state.throttle_write(session.user_id).await {
                     return rate_limited(wait, "Too many writes. Try again later.");
                 }
             }
@@ -230,7 +230,7 @@ pub async fn map_rate_limit(
 ) -> axum::response::Response {
     if let Some((bucket, limit)) = state::map_limit(req.uri().path()) {
         let ip = rate_limit_client(&req, state.trust_proxy);
-        if let Some(wait) = state.auth_rate.allow(bucket, &ip, limit) {
+        if let Some(wait) = state.throttle_shared(bucket, &ip, limit).await {
             return rate_limited(wait, "Too many map requests. Try again later.");
         }
     }

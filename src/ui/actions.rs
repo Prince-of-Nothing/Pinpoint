@@ -5,8 +5,10 @@ mod account;
 
 mod social;
 
+mod today;
+
 use super::PendingAction;
-use crate::app::{LocateOutcome, PinpointApp};
+use crate::app::PinpointApp;
 use crate::osm::OsmClient;
 use std::sync::Mutex;
 
@@ -54,38 +56,16 @@ pub(super) async fn run(
             confirm,
         } => account::change_password(app, current, new_password, confirm).await,
         PendingAction::PublishLocation { lat, lon, accuracy } => {
-            let _ = app.publish_location(lat, lon, accuracy).await;
+            today::publish_location(app, lat, lon, accuracy).await
         }
         PendingAction::CreateNote {
             latitude,
             longitude,
             label,
             message,
-        } => {
-            match app
-                .create_place_note(latitude, longitude, label.clone(), message.clone())
-                .await
-            {
-                Ok(_) => {
-                    *note_saved.lock().unwrap() = Some((label, message));
-                    app.set_notice(Some("Note saved.".to_string()));
-                }
-                Err(e) => app.set_error(Some(e.to_string())),
-            }
-        }
-        PendingAction::DeleteNote { id } => match app.delete_place_note(id).await {
-            Ok(()) => app.set_notice(Some("Note deleted.".to_string())),
-            Err(e) => app.set_error(Some(e.to_string())),
-        },
-        PendingAction::RefreshToday => {
-            app.set_loading(true);
-            let result = app.refresh_today().await;
-            app.set_loading(false);
-            match result {
-                Ok(()) => app.set_notice(Some("Today refreshed.".to_string())),
-                Err(e) => app.set_error(Some(e.to_string())),
-            }
-        }
+        } => today::create_note(app, note_saved, latitude, longitude, label, message).await,
+        PendingAction::DeleteNote { id } => today::delete_note(app, id).await,
+        PendingAction::RefreshToday => today::refresh_today(app).await,
         PendingAction::SearchPlaces { query } => {
             let v = crate::security::validation::validate_search_query(&query);
             if !v.is_valid() {
@@ -164,11 +144,9 @@ pub(super) async fn run(
             lon,
             note,
             kind,
-        } => {
-            let _ = app.create_check_in(lat, lon, note, kind).await;
-        }
+        } => today::create_check_in(app, lat, lon, note, kind).await,
         PendingAction::TriggerEmergency { lat, lon } => {
-            let _ = app.trigger_emergency(lat, lon).await;
+            today::trigger_emergency(app, lat, lon).await
         }
         PendingAction::Route { from, to, mode } => {
             match app.map_route(from, to, &mode, &[], &[], true).await {
@@ -231,34 +209,8 @@ pub(super) async fn run(
             Err(e) => app.set_error(Some(e.to_string())),
         },
         PendingAction::UpdateProfile { full_name } => account::update_profile(app, full_name).await,
-        PendingAction::PublishGpsLocation => {
-            let _ = app.publish_my_location().await;
-        }
-        PendingAction::Locate => {
-            let outcome = app
-                .locate_me(|| {
-                    app.set_notice(Some("Getting your location...".to_string()));
-                })
-                .await;
-            match outcome {
-                LocateOutcome::PermissionDenied => {
-                    app.set_notice(Some(
-                        "Allow location access in system settings, then tap Locate again."
-                            .to_string(),
-                    ));
-                }
-                LocateOutcome::Located {
-                    latitude,
-                    longitude,
-                } => {
-                    app.set_notice(Some(format!("Located: {latitude:.5}, {longitude:.5}")));
-                }
-                LocateOutcome::NoFix => app.set_error(Some(
-                    "No location fix yet. Check that device Location is on, then try again."
-                        .to_string(),
-                )),
-            }
-        }
+        PendingAction::PublishGpsLocation => today::publish_gps_location(app).await,
+        PendingAction::Locate => today::locate(app).await,
         PendingAction::RefreshMessages => {
             let _ = app.refresh_messages().await;
         }
@@ -300,13 +252,7 @@ pub(super) async fn run(
                 (z + 1).min(18)
             )));
         }
-        PendingAction::RefreshAll => {
-            let _ = app.refresh_all().await;
-            let _ = app.refresh_my_location().await;
-            let _ = app.refresh_check_ins().await;
-            let _ = app.refresh_emergencies().await;
-            let _ = app.refresh_users().await;
-        }
+        PendingAction::RefreshAll => today::refresh_all(app).await,
         PendingAction::CheckForUpdates => {
             {
                 app.data().lock().unwrap().update_status = crate::update::UpdateStatus::Checking;

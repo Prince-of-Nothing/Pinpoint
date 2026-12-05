@@ -1,3 +1,4 @@
+use super::drawer_state::DrawerChanges;
 use super::layout::{DRAWER_OVERLAY_MAX_WIDTH, WIDE_LAYOUT_MIN_WIDTH};
 use super::map::{
     draw_mobile_map_search, draw_place_sheet_view, draw_publish_sheet_view, PlaceSheetAction,
@@ -9,8 +10,7 @@ use super::sheet_gate::gate_consumes_scroll;
 use super::{
     compact_nav_height, draw_sheet_input_gate, drawer_changes, drawer_overlays_map, egui,
     escape_dismisses, is_wide_width, overlay_click_dismisses, sheet_click_dismisses,
-    sheet_focus_guard, sheet_input_blocked, CurrentScreen, DrawerChanges, Lang, PendingAction,
-    PinpointAppUI,
+    sheet_focus_guard, sheet_input_blocked, CurrentScreen, Lang, PendingAction, PinpointAppUI,
 };
 
 #[test]

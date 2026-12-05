@@ -15,6 +15,7 @@ pub(crate) mod auth;
 pub(crate) mod bookmarks;
 mod chrome;
 pub(crate) mod crash_dialog;
+mod drawer_state;
 pub(crate) mod emergency;
 pub(crate) mod friends;
 pub(crate) mod keychain_gate;
@@ -35,6 +36,7 @@ pub(crate) mod share_sheet;
 pub(crate) mod sharing;
 mod sheet_gate;
 mod state;
+use drawer_state::{drawer_changes, escape_dismisses};
 use layout::{central_margin, compact_nav_height, drawer_overlays_map, is_wide_width};
 use sheet_gate::{
     draw_sheet_input_gate, overlay_click_dismisses, sheet_click_dismisses, sheet_focus_guard,
@@ -53,49 +55,6 @@ use crash_dialog::CrashDialog;
 use eframe::egui::{self, Align, RichText};
 use std::sync::Arc;
 use tokio::runtime::Runtime;
-
-/// Plain state changes requested by one frame of the "More" drawer.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct DrawerChanges {
-    screen: Option<CurrentScreen>,
-    lang: Option<Lang>,
-    publish_open: Option<bool>,
-    refresh: bool,
-    close: bool,
-}
-
-/// Escape dismisses a surface unless a dialog or sheet above it owns the
-/// keyboard.
-fn escape_dismisses(escape: bool, blocked: bool) -> bool {
-    escape && !blocked
-}
-
-fn drawer_changes(
-    chosen: Option<CurrentScreen>,
-    chosen_lang: Option<Lang>,
-    publish: bool,
-    refresh: bool,
-    compact: bool,
-) -> DrawerChanges {
-    let mut changes = DrawerChanges {
-        screen: chosen,
-        lang: chosen_lang,
-        ..Default::default()
-    };
-    changes.close = changes.screen.is_some();
-    if publish {
-        changes.screen = Some(CurrentScreen::Map);
-        // The sheet flag only feeds the compact map; desktop already shows the
-        // publish card in the map details column.
-        changes.publish_open = Some(compact);
-        changes.close = true;
-    }
-    if refresh {
-        changes.refresh = true;
-        changes.close = true;
-    }
-    changes
-}
 
 #[derive(Clone, Debug, PartialEq)]
 #[allow(dead_code)]

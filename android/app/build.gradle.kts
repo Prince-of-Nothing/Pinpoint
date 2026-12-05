@@ -78,6 +78,13 @@ android {
     }
 }
 
+dependencies {
+    // GameActivity (AndroidX Games) is the base class, so the AccessKit Android
+    // adapter can reach the UI. 4.4.0 is the version android-activity 0.6 names
+    // in its README. Keep the two in step.
+    implementation("androidx.games:games-activity:4.4.0")
+}
+
 val cargoApkBuilds = rustTargets.mapIndexed { index, target ->
     tasks.register<Exec>("cargoApkBuild$index") {
         group = "rust"

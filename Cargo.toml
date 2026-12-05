@@ -185,7 +185,12 @@ wry = { version = "0.57", optional = true }
 tao = { version = "0.37", optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
-eframe = { version = "0.32", default-features = false, features = ["glow", "default_fonts", "android-native-activity"] }
+# GameActivity, not NativeActivity: AccessKit's Android adapter needs the
+# GameActivity view tree to expose the egui UI to TalkBack (review C1).
+eframe = { version = "0.32", default-features = false, features = ["glow", "default_fonts", "android-game-activity", "accesskit"] }
+# eframe's accesskit feature does not switch on accesskit_winit's Android
+# adapter. Its version must match the one egui-winit 0.32 uses (0.27).
+accesskit_winit = { version = "0.27", features = ["accesskit_android"] }
 winit = "0.30"
 jni = "0.22"
 ndk-context = "0.1"

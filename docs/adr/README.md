@@ -56,6 +56,7 @@ Examples: backend framework, real-time transport (WebSockets vs. MQTT), authenti
 | 0028 | [Handlers Reach Storage Through AppState Operations](./0028-handlers-reach-storage-through-app-state.md) | Accepted |
 | 0029 | [Finish Moving Persistence Behind AppState Incrementally](./0029-incremental-persistence-after-app-state.md) | Proposed |
 | 0030 | [Live Updates Over Server-Sent Events](./0030-live-updates-over-server-sent-events.md) | Accepted |
+| 0031 | [Android Uses GameActivity So TalkBack Can Read the UI](./0031-android-gameactivity-for-talkback.md) | Proposed |
 
 See the table above; the current architecture summary is in
 [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md). Design and SDLC context is in the

@@ -2,7 +2,6 @@ package com.pinpoint.desktop;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
-import android.app.NativeActivity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -23,9 +22,10 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.Toast;
+import com.google.androidgamesdk.GameActivity;
 
 /**
- * Thin Java bridge around {@link NativeActivity}.
+ * Thin Java bridge around {@link GameActivity}.
  *
  * <p>Android delivers shares, deep links and notification taps to
  * {@code onNewIntent} while the activity is alive. Plain {@code NativeActivity}
@@ -38,9 +38,9 @@ import android.widget.Toast;
  * the WebView only loads the loopback origin chosen by the Rust map server and
  * never receives session or CSRF material.
  */
-public class PinpointActivity extends NativeActivity {
+public class PinpointActivity extends GameActivity {
     static {
-        // NativeActivity loads the library for android_main; registering it with
+        // GameActivity loads the library for android_main; registering it with
         // the class loader too makes JNI native methods resolvable.
         System.loadLibrary("pinpoint_desktop");
     }

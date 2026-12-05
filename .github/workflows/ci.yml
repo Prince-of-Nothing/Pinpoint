@@ -82,6 +82,23 @@ jobs:
           # transitive crates with no fixed upgrade in the current tree.
           ignore: RUSTSEC-2026-0620,RUSTSEC-2026-0543,RUSTSEC-2024-0436,RUSTSEC-2024-0370,RUSTSEC-2026-0192,RUSTSEC-2026-0371,RUSTSEC-2026-0370,RUSTSEC-2026-0372,RUSTSEC-2024-0429
 
+  cargo-deny:
+    # Licences, banned crates and sources for the locked graph. Advisories are checked by
+    # the audit step in the rust job. Non-blocking until its first run has been checked:
+    # the tree has licence strings that are not SPDX (for example "MIT/Apache-2.0"), which
+    # cargo-deny may need clarified. Remove continue-on-error once the job is green.
+    name: cargo-deny (licences, bans, sources)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check licences, bans and sources (cargo-deny)
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check bans licenses sources
+
   web-tests:
     # Pure Node checks for the web client: sharing consent helpers, the
     # admin users form wiring, the message poll guard and the password

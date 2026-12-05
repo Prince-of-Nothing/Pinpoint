@@ -482,7 +482,9 @@ services:
       gateway:
         condition: service_healthy
     networks:
-      - pinpoint-net
+      pinpoint-net:
+        # The gateway trusts this one address for X-Forwarded-For (docker/nginx-gateway.conf).
+        ipv4_address: 10.66.44.10
     ports:
       - "80:80"
       - "443:443"
@@ -514,6 +516,11 @@ services:
 networks:
   pinpoint-net:
     driver: bridge
+    # A fixed subnet, so the gateway can trust X-Forwarded-For from caddy's address alone
+    # (docker/nginx-gateway.conf). Recreate the network after changing it: docker compose down.
+    ipam:
+      config:
+        - subnet: 10.66.44.0/24
 
 volumes:
   pinpoint-db-data:

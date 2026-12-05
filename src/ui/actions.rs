@@ -1,6 +1,8 @@
 //! Background work for `PendingAction`s. `run` is the exhaustive router: a new
 //! action does not compile until it is routed here. The arms are the bodies that
 //! `spawn_action` used to run inline; domain modules take them over one at a time.
+mod account;
+
 use super::PendingAction;
 use crate::app::{LocateOutcome, PinpointApp};
 use crate::osm::OsmClient;
@@ -19,33 +21,16 @@ pub(super) async fn run(
             email,
             password,
             totp,
-        } => {
-            let _ = app.login(email, password, totp).await;
-        }
+        } => account::login(app, email, password, totp).await,
         PendingAction::Register {
             email,
             password,
             full_name,
-        } => {
-            let _ = app.register(email, password, full_name).await;
-        }
-        PendingAction::Logout => {
-            let _ = app.logout().await;
-        }
-        PendingAction::RestorePersistedSession => {
-            let _ = app.restore_persisted_session().await;
-        }
-        PendingAction::AnonymousSignIn => {
-            let device = format!("Pinpoint {}", crate::platform::Platform::current().label());
-            if let Ok(code) = app.sign_in_anonymous(device).await {
-                app.data().lock().unwrap().recovery_code = Some(code);
-            }
-        }
-        PendingAction::RecoverAnonymous { code } => {
-            if let Ok(new_code) = app.recover_anonymous(code).await {
-                app.data().lock().unwrap().recovery_code = Some(new_code);
-            }
-        }
+        } => account::register(app, email, password, full_name).await,
+        PendingAction::Logout => account::logout(app).await,
+        PendingAction::RestorePersistedSession => account::restore_persisted_session(app).await,
+        PendingAction::AnonymousSignIn => account::anonymous_sign_in(app).await,
+        PendingAction::RecoverAnonymous { code } => account::recover_anonymous(app, code).await,
         PendingAction::SendFriendRequest { handle } => {
             let _ = app.send_friend_request(handle).await;
         }
@@ -71,9 +56,7 @@ pub(super) async fn run(
             current,
             new_password,
             confirm,
-        } => {
-            let _ = app.change_password(current, new_password, confirm).await;
-        }
+        } => account::change_password(app, current, new_password, confirm).await,
         PendingAction::PublishLocation { lat, lon, accuracy } => {
             let _ = app.publish_location(lat, lon, accuracy).await;
         }
@@ -274,9 +257,7 @@ pub(super) async fn run(
             }
             Err(e) => app.set_error(Some(e.to_string())),
         },
-        PendingAction::UpdateProfile { full_name } => {
-            let _ = app.update_profile(full_name).await;
-        }
+        PendingAction::UpdateProfile { full_name } => account::update_profile(app, full_name).await,
         PendingAction::PublishGpsLocation => {
             let _ = app.publish_my_location().await;
         }
@@ -373,23 +354,13 @@ pub(super) async fn run(
             };
             app.data().lock().unwrap().update_status = next;
         }
-        PendingAction::RefreshSessions => {
-            let _ = app.refresh_sessions().await;
-        }
+        PendingAction::RefreshSessions => account::refresh_sessions(app).await,
         PendingAction::RevokeSession { id, current } => {
-            if current {
-                let _ = app.logout().await;
-            } else {
-                let _ = app.revoke_session(id).await;
-            }
+            account::revoke_session(app, id, current).await
         }
-        PendingAction::LogoutAll => {
-            let _ = app.logout_all().await;
-        }
+        PendingAction::LogoutAll => account::logout_all(app).await,
         PendingAction::DeleteAccount { confirm, password } => {
-            if let Err(error) = app.delete_my_account(confirm, password).await {
-                app.set_error(Some(error.to_string()));
-            }
+            account::delete_account(app, confirm, password).await
         }
         PendingAction::SubmitDiagnostic { category, message } => {
             match app.submit_diagnostic(category, message).await {

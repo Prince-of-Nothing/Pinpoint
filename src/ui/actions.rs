@@ -9,6 +9,8 @@ mod today;
 
 mod geo;
 
+mod messages;
+
 use super::PendingAction;
 use crate::app::PinpointApp;
 use std::sync::Mutex;
@@ -119,19 +121,12 @@ pub(super) async fn run(
         PendingAction::UpdateProfile { full_name } => account::update_profile(app, full_name).await,
         PendingAction::PublishGpsLocation => today::publish_gps_location(app).await,
         PendingAction::Locate => today::locate(app).await,
-        PendingAction::RefreshMessages => {
-            let _ = app.refresh_messages().await;
-        }
+        PendingAction::RefreshMessages => messages::refresh_messages(app).await,
         PendingAction::LoadMessageThread { friend_id } => {
-            let _ = app.load_message_thread(friend_id).await;
+            messages::load_message_thread(app, friend_id).await
         }
         PendingAction::SendMessage { friend_id, text } => {
-            if let Err(error) = app.send_message(friend_id, text.clone()).await {
-                app.set_error(Some(format!("Could not send: {error}")));
-                // The composer clears on submit; keep the text so a
-                // transient failure does not lose the message.
-                *restore_draft.lock().unwrap() = Some(text);
-            }
+            messages::send_message(app, restore_draft, friend_id, text).await
         }
         PendingAction::ExportGpx { name } => geo::export_gpx(app, name).await,
         PendingAction::DownloadTilePack {

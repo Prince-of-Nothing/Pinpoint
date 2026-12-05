@@ -338,7 +338,7 @@ image is not distorted, but the empty bars are visible on screen and in the PDF.
 `docs/midterm2/slides.html:315`
 
 ```html
-<img class="shot fit-width" src="assets/map-clean.png"
+<img class="shot fit-width" src="https://github.com/Prince-of-Nothing/Pinpoint/releases/download/v3.0.0/map-clean.png"
      alt="Pinpoint map with search and OSM attribution" />
 ```
 

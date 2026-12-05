@@ -567,13 +567,13 @@ impl AppState {
 
     /// Direct user delete; no-op in in-memory mode (store handles it).
     ///
-    /// Delete the account row and every row that references it. Statements run
-    /// independently on purpose: a restricted runtime role, an append-only
-    /// audit policy, or one optional table must never abort the cleanup and
-    /// leave the account usable. Failures are logged by domain only (never
-    /// credentials or coordinates). If the user row cannot be physically
-    /// removed because of a foreign key, its personal fields are scrubbed and
-    /// the account is disabled instead.
+    /// Delete the account row and every row that references it, in one transaction.
+    /// The account row is locked first, so a child row that another service is
+    /// inserting cannot appear after the cleanup has looked. Each statement runs in
+    /// a savepoint: a restricted role or an append-only table must never abort the
+    /// rest of the cleanup. Failures are logged by domain only (never credentials or
+    /// coordinates). If the user row still cannot be removed, its personal fields are
+    /// scrubbed and the account is disabled instead.
     pub async fn sql_delete_user(&self, id: i64) {
         // Tombstone first: a persist that snapshotted the store just before
         // this call must not upsert the account back afterwards.
@@ -582,6 +582,24 @@ impl AppState {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(id);
         let Some(pool) = &self.pg else { return };
+        let mut tx = match pool.begin().await {
+            Ok(tx) => tx,
+            Err(error) => {
+                tracing::warn!("delete user {id}: could not start the cleanup: {error}");
+                return;
+            }
+        };
+        // Lock the account row before any child row goes. A child insert from another
+        // service (a location publish, a share) takes a key-share lock on this row
+        // through its foreign key, so it waits here and then fails once the row is gone.
+        if let Err(error) = sqlx::query("SELECT id FROM pinpoint_users WHERE id=$1 FOR UPDATE")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+        {
+            tracing::warn!("delete user {id}: could not lock the account row: {error}");
+            return;
+        }
         let statements = [
             // Shares owned by the user, or attached to a friendship involving
             // the user, must go before the friendship/user rows.
@@ -596,6 +614,7 @@ impl AppState {
             ("message-keys", "DELETE FROM pinpoint_message_keys WHERE user_id=$1"),
             ("diagnostic-reports", "DELETE FROM pinpoint_diagnostic_reports WHERE user_id=$1"),
             ("sessions", "DELETE FROM pinpoint_sessions WHERE user_id=$1"),
+            ("email-changes", "DELETE FROM pinpoint_email_changes WHERE user_id=$1"),
             ("admin-audit", "DELETE FROM pinpoint_admin_audit WHERE actor_id=$1"),
             // The JSONB rollback snapshot can predate normalized deletes; drop
             // it so a restart cannot restore the erased account.
@@ -603,9 +622,9 @@ impl AppState {
             ("user", "DELETE FROM pinpoint_users WHERE id=$1"),
         ];
         for (domain, statement) in statements {
-            match sqlx::query(statement).bind(id).execute(pool).await {
-                Ok(result) if result.rows_affected() > 0 => {
-                    tracing::info!("delete user {id}: {domain} rows={}", result.rows_affected());
+            match in_savepoint(&mut tx, sqlx::query(statement).bind(id)).await {
+                Ok(rows) if rows > 0 => {
+                    tracing::info!("delete user {id}: {domain} rows={rows}");
                 }
                 Ok(_) => {}
                 Err(error) => {
@@ -622,16 +641,15 @@ impl AppState {
                             "UPDATE pinpoint_admin_audit SET actor_id=0, actor_username='deleted', detail=NULL WHERE actor_id=$1",
                         ),
                         "user" => Some(
-                            "UPDATE pinpoint_users SET email=concat('deleted-', id, '@erased.invalid'), full_name='Deleted user', role='resident', is_active=false, must_change_password=false, password_hash=NULL, totp_secret=NULL, mfa_enabled=false, mfa_last_step=0, failed_login_attempts=0, locked_until=NULL, auth_method='deleted', public_key=NULL, recovery_code_hash=NULL, identity_subject=NULL WHERE id=$1",
+                            "UPDATE pinpoint_users SET email=concat('deleted-', id, '@erased.invalid'), full_name='Deleted user', username='', role='resident', is_active=false, must_change_password=false, password_hash=NULL, totp_secret=NULL, mfa_enabled=false, mfa_last_step=0, failed_login_attempts=0, locked_until=NULL, auth_method='deleted', public_key=NULL, recovery_code_hash=NULL, identity_subject=NULL WHERE id=$1",
                         ),
                         _ => None,
                     };
                     if let Some(fallback) = fallback {
-                        match sqlx::query(fallback).bind(id).execute(pool).await {
-                            Ok(result) => tracing::info!(
-                                "delete user {id}: {domain} fallback rows={}",
-                                result.rows_affected()
-                            ),
+                        match in_savepoint(&mut tx, sqlx::query(fallback).bind(id)).await {
+                            Ok(rows) => {
+                                tracing::info!("delete user {id}: {domain} fallback rows={rows}")
+                            }
                             Err(error) => {
                                 tracing::warn!(
                                     "delete user {id}: {domain} fallback failed: {error}"
@@ -642,14 +660,30 @@ impl AppState {
                 }
             }
         }
+        // Shared rate-limit counters for the account. The keys are digests, so the rows
+        // are found by key rather than by a join.
+        let [write_key, message_key] = self.account_rate_keys(id);
+        let limits = sqlx::query(
+            "DELETE FROM pinpoint_rate_limits WHERE bucket_key = $1 OR bucket_key = $2",
+        )
+        .bind(write_key)
+        .bind(message_key);
+        match in_savepoint(&mut tx, limits).await {
+            Ok(rows) if rows > 0 => tracing::info!("delete user {id}: rate-limits rows={rows}"),
+            Ok(_) => {}
+            Err(error) => tracing::warn!("delete user {id}: rate-limits cleanup failed: {error}"),
+        }
         match sqlx::query_as::<_, (i64,)>("SELECT id FROM pinpoint_users WHERE id=$1")
             .bind(id)
-            .fetch_optional(pool)
+            .fetch_optional(&mut *tx)
             .await
         {
             Ok(Some(_)) => tracing::warn!("delete user {id}: user row retained after scrub"),
             Ok(None) => {}
             Err(error) => tracing::warn!("delete user {id}: verification failed: {error}"),
+        }
+        if let Err(error) = tx.commit().await {
+            tracing::warn!("delete user {id}: the cleanup did not commit: {error}");
         }
     }
 
@@ -673,6 +707,26 @@ impl AppState {
         self.delete_user_sessions(id).await;
         self.sql_delete_user(id).await;
         Some(handle)
+    }
+}
+
+/// Run one statement in a savepoint. A failure undoes that statement only, so the rest
+/// of the account cleanup still runs and the outer transaction stays usable.
+async fn in_savepoint(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    query: sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
+) -> Result<u64, sqlx::Error> {
+    use sqlx::Acquire as _;
+    let mut step = tx.begin().await?;
+    match query.execute(&mut *step).await {
+        Ok(result) => {
+            step.commit().await?;
+            Ok(result.rows_affected())
+        }
+        Err(error) => {
+            let _ = step.rollback().await;
+            Err(error)
+        }
     }
 }
 

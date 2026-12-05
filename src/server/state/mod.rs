@@ -422,6 +422,15 @@ impl AppState {
         }
     }
 
+    /// State over an existing Postgres pool, without running migrations or loading
+    /// the store. The Postgres tests use it to act as one restricted role: their
+    /// pool runs `SET ROLE` on every connection.
+    pub fn over_pool_for(owner: ServiceKind, pool: sqlx::PgPool) -> Self {
+        let mut app = Self::for_owner(owner);
+        app.pg = Some(pool);
+        app
+    }
+
     pub async fn from_env() -> Self {
         Self::from_env_for(ServiceKind::All).await
     }

@@ -268,6 +268,17 @@ impl AuthRateLimiter {
         self.allow("write", &format!("user:{user_id}"), WRITE_LIMIT)
     }
 
+    /// Shared-counter keys for one account's per-user limits: the write limit and
+    /// the message-send limit (see `throttle_write` and the messages handler). They
+    /// are keyed digests, so only this limiter can name them; erasure deletes them.
+    pub(crate) fn account_bucket_keys(&self, user_id: i64) -> [String; 2] {
+        let client = format!("user:{user_id}");
+        [
+            self.digest("write", &client),
+            self.digest("message_send", &client),
+        ]
+    }
+
     fn digest(&self, bucket: &str, client: &str) -> String {
         type HmacSha256 = Hmac<Sha256>;
         let mut mac = HmacSha256::new_from_slice(&self.key).expect("HMAC accepts any key length");
@@ -319,6 +330,12 @@ impl super::AppState {
     /// Record one attempt against an auth bucket. See [`Self::throttle_shared`].
     pub async fn throttle_auth(&self, bucket: &str, client: &str, limit: AuthLimit) -> Option<u64> {
         self.throttle_shared(bucket, client, limit).await
+    }
+
+    /// Shared-counter keys for one account's per-user limits. Account deletion
+    /// removes the rows under these keys; see [`AuthRateLimiter::account_bucket_keys`].
+    pub fn account_rate_keys(&self, user_id: i64) -> [String; 2] {
+        self.auth_rate.account_bucket_keys(user_id)
     }
 }
 

@@ -229,8 +229,8 @@ fn place_notes_are_granted_to_the_services_that_use_them() {
         "the locations role needs its place-note table"
     );
     assert!(
-        text.contains("GRANT DELETE ON pinpoint_place_notes TO pinpoint_users"),
-        "account deletion removes place notes through the users role"
+        text.contains("GRANT SELECT, DELETE ON pinpoint_place_notes TO pinpoint_users"),
+        "account deletion removes place notes through the users role (a DELETE with a WHERE clause also needs SELECT)"
     );
 }
 
@@ -251,7 +251,25 @@ fn location_history_is_granted_to_the_services_that_use_it() {
         "the locations role needs the history id sequence to insert rows"
     );
     assert!(
-        text.contains("GRANT DELETE ON pinpoint_location_history TO pinpoint_users"),
-        "account deletion removes the location history through the users role"
+        text.contains("GRANT SELECT, DELETE ON pinpoint_location_history TO pinpoint_users"),
+        "account deletion removes the location history through the users role (a DELETE with a WHERE clause also needs SELECT)"
     );
+}
+
+#[test]
+fn account_deletion_can_remove_every_row_it_owns_through_the_users_role() {
+    // Account deletion runs as the users role. A DELETE whose WHERE clause reads a column
+    // needs SELECT as well as DELETE, and the friendship and user rows cannot go while the
+    // shares, location, check-in, emergency or e-mail-change rows that reference them remain.
+    let text: String = read("db/02-grants.sql")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    for grant in [
+        "GRANT SELECT, DELETE ON pinpoint_messages, pinpoint_message_keys TO pinpoint_users",
+        "GRANT SELECT, DELETE ON pinpoint_shares, pinpoint_locations, pinpoint_checkins, pinpoint_emergencies, pinpoint_email_changes TO pinpoint_users",
+        "GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_diagnostic_reports TO pinpoint_users",
+    ] {
+        assert!(text.contains(grant), "missing grant: {grant}");
+    }
 }

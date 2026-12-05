@@ -691,6 +691,80 @@ pub async fn delete_note(
 /// `GET /locations/friends` â€” locations visible to the caller.
 /// Consent model: only an accepted friendship plus an active, non-expired
 /// `to_friend`/`mutual` share owned by the location owner. Fail closed.
+/// One friend's location as the viewer may see it, copied out of the store.
+struct Visible {
+    location: crate::models::FriendLocation,
+    precision_level: String,
+    expires_at: Option<String>,
+    sos: Option<crate::models::EmergencyAlert>,
+}
+
+/// The locations `me` may see, by the same rule as `visible_share`: an accepted friendship
+/// and an active, unexpired share from the owner. Each table is read once, so the cost is
+/// linear in the stored data rather than one scan per location.
+fn visible_locations(store: &Store, me: i64) -> Vec<Visible> {
+    let now = chrono::Utc::now();
+    // The first accepted friendship with each other user, which `visible_share` also finds.
+    let mut friendship_of = std::collections::HashMap::new();
+    for f in &store.friendships {
+        if f.status != "accepted" {
+            continue;
+        }
+        let other = if f.requester_id == me {
+            f.receiver_id
+        } else if f.receiver_id == me {
+            f.requester_id
+        } else {
+            continue;
+        };
+        friendship_of.entry(other).or_insert(f.id);
+    }
+    // The first share per (owner, friendship) that `visible_share` would accept.
+    let mut share_of = std::collections::HashMap::new();
+    for s in &store.shares {
+        let visible = s.is_active
+            && s.direction != "from_friend"
+            && ["exact", "approximate", "city_only"].contains(&s.precision_level.as_str())
+            && s.expires_at.as_deref().is_none_or(|raw| {
+                chrono::DateTime::parse_from_rfc3339(raw)
+                    .map(|expiry| expiry.with_timezone(&chrono::Utc) > now)
+                    .unwrap_or(false)
+            });
+        if visible {
+            share_of.entry((s.owner_id, s.friendship_id)).or_insert(s);
+        }
+    }
+    // The latest unresolved alert per owner.
+    let mut sos_of: std::collections::HashMap<i64, &crate::models::EmergencyAlert> =
+        std::collections::HashMap::new();
+    for e in store.emergencies.iter().filter(|e| !e.resolved) {
+        sos_of
+            .entry(e.user_id)
+            .and_modify(|current| {
+                if e.id > current.id {
+                    *current = e;
+                }
+            })
+            .or_insert(e);
+    }
+    store
+        .locations
+        .iter()
+        .filter(|l| l.user_id != me)
+        .filter_map(|l| {
+            let friendship = *friendship_of.get(&l.user_id)?;
+            let share = share_of.get(&(l.user_id, friendship))?;
+            Some(Visible {
+                location: l.clone(),
+                precision_level: share.precision_level.clone(),
+                expires_at: share.expires_at.clone(),
+                // The owner's latest unresolved SOS follows the same consent as the location.
+                sos: sos_of.get(&l.user_id).map(|alert| (*alert).clone()),
+            })
+        })
+        .collect()
+}
+
 pub async fn list_friend_locations(
     State(state): State<AppState>,
     cu: Option<Extension<CurrentUser>>,
@@ -699,37 +773,35 @@ pub async fn list_friend_locations(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    let store = state
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let me = cu.user_id;
-    let locations: Vec<Value> = store
-        .locations
+    // Copy what the response needs under the store lock, then build the JSON after releasing
+    // it: the lock is shared by every request.
+    let rows: Vec<Visible> = {
+        let store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        visible_locations(&store, me)
+    };
+    let locations: Vec<Value> = rows
         .iter()
-        .filter(|l| l.user_id != me)
-        .filter_map(|l| {
-            let share = visible_share(&store, me, l.user_id)?;
-            let (lat, lon) = round_for_precision(l.latitude, l.longitude, &share.precision_level);
-            // The owner's latest unresolved SOS travels with their location, so it
-            // follows the same consent: a friend sees it only through a visible share.
-            let emergency = store
-                .emergencies
-                .iter()
-                .filter(|e| e.user_id == l.user_id && !e.resolved)
-                .max_by_key(|e| e.id)
-                .map(|e| json!({"id": e.id, "created_at": e.created_at, "resolved": e.resolved}));
-            Some(json!({
+        .map(|row| {
+            let l = &row.location;
+            let (lat, lon) = round_for_precision(l.latitude, l.longitude, &row.precision_level);
+            json!({
                 "user_id": l.user_id,
                 "user_name": l.user_name,
                 "latitude": lat,
                 "longitude": lon,
                 "accuracy": l.accuracy,
                 "updated_at": l.updated_at,
-                "precision_level": share.precision_level,
-                "expires_at": share.expires_at,
-                "emergency": emergency,
-            }))
+                "precision_level": row.precision_level,
+                "expires_at": row.expires_at,
+                "emergency": row
+                    .sos
+                    .as_ref()
+                    .map(|e| json!({"id": e.id, "created_at": e.created_at, "resolved": e.resolved})),
+            })
         })
         .collect();
     (StatusCode::OK, Json(locations)).into_response()

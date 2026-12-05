@@ -35,6 +35,8 @@ pub const KEEP_ALIVE: Duration = Duration::from_secs(20);
 
 /// Signals a stream may fall behind by before it is told to fetch everything again.
 const BUFFER: usize = 16;
+/// Open streams one user may hold for one kind of signal (their devices and tabs, with room to spare).
+pub const MAX_STREAMS_PER_KIND: usize = 8;
 
 /// The two areas a client can subscribe to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -106,6 +108,27 @@ impl EventHub {
         }
     }
 
+    /// Like `subscribe`, but `None` once the user already holds `MAX_STREAMS_PER_KIND`
+    /// open streams for this kind. Each open stream holds a task and a receiver, so a
+    /// signed-in client must not be able to open them without limit.
+    pub fn try_subscribe(self: &Arc<Self>, user_id: i64, kind: EventKind) -> Option<Subscription> {
+        let key = (user_id, kind);
+        let mut channels = self.lock();
+        let sender = channels
+            .entry(key)
+            .or_insert_with(|| broadcast::channel(BUFFER).0);
+        if sender.receiver_count() >= MAX_STREAMS_PER_KIND {
+            return None;
+        }
+        let receiver = sender.subscribe();
+        drop(channels);
+        Some(Subscription {
+            hub: Arc::clone(self),
+            key,
+            receiver,
+        })
+    }
+
     /// Signal `kind` to each listed user who has a stream open.
     pub fn publish(&self, users: impl IntoIterator<Item = i64>, kind: EventKind) {
         self.publish_changes(users.into_iter().map(|user| (user, kind)));
@@ -151,6 +174,15 @@ impl Drop for Subscription {
 /// How often an open event stream re-checks its session. A revoked, expired or
 /// deactivated session stops receiving signals within this window.
 pub const SESSION_RECHECK: Duration = Duration::from_secs(30);
+
+/// The refusal for a user who already holds the maximum number of open streams of a kind.
+fn too_many_streams() -> Response {
+    super::error_with_status(
+        axum::http::StatusCode::TOO_MANY_REQUESTS,
+        "TOO_MANY_STREAMS",
+        "Too many open live-update streams. Close one and try again.",
+    )
+}
 
 /// Answer a subscription as an SSE response that stays open while its session is live.
 fn live_stream(
@@ -216,7 +248,9 @@ pub async fn messages_stream(
         Ok(cu) => cu,
         Err(response) => return response,
     };
-    let subscription = state.events.subscribe(cu.user_id, EventKind::Messages);
+    let Some(subscription) = state.events.try_subscribe(cu.user_id, EventKind::Messages) else {
+        return too_many_streams();
+    };
     live_stream(state, cu.session_id, subscription, EventKind::Messages)
 }
 
@@ -229,7 +263,9 @@ pub async fn locations_stream(
         Ok(cu) => cu,
         Err(response) => return response,
     };
-    let subscription = state.events.subscribe(cu.user_id, EventKind::Locations);
+    let Some(subscription) = state.events.try_subscribe(cu.user_id, EventKind::Locations) else {
+        return too_many_streams();
+    };
     live_stream(state, cu.session_id, subscription, EventKind::Locations)
 }
 
@@ -603,6 +639,34 @@ mod tests {
         axum::http::Request::get("/api/v1/messages/stream")
             .body(axum::body::Body::empty())
             .unwrap()
+    }
+
+    #[test]
+    fn a_user_cannot_hold_unlimited_streams_of_one_kind() {
+        let hub = Arc::new(EventHub::new());
+        let held: Vec<Subscription> = (0..MAX_STREAMS_PER_KIND)
+            .map(|_| {
+                hub.try_subscribe(7, EventKind::Messages)
+                    .expect("within the cap")
+            })
+            .collect();
+        assert!(
+            hub.try_subscribe(7, EventKind::Messages).is_none(),
+            "one stream past the cap is refused"
+        );
+        assert!(
+            hub.try_subscribe(7, EventKind::Locations).is_some(),
+            "the cap is per kind"
+        );
+        assert!(
+            hub.try_subscribe(8, EventKind::Messages).is_some(),
+            "the cap is per user"
+        );
+        drop(held);
+        assert!(
+            hub.try_subscribe(7, EventKind::Messages).is_some(),
+            "closing streams frees their slots"
+        );
     }
 
     #[tokio::test]

@@ -7,9 +7,10 @@ mod social;
 
 mod today;
 
+mod geo;
+
 use super::PendingAction;
 use crate::app::PinpointApp;
-use crate::osm::OsmClient;
 use std::sync::Mutex;
 
 /// Runs one action on the runtime. `note_saved` and `restore_draft` are the two
@@ -66,50 +67,7 @@ pub(super) async fn run(
         } => today::create_note(app, note_saved, latitude, longitude, label, message).await,
         PendingAction::DeleteNote { id } => today::delete_note(app, id).await,
         PendingAction::RefreshToday => today::refresh_today(app).await,
-        PendingAction::SearchPlaces { query } => {
-            let v = crate::security::validation::validate_search_query(&query);
-            if !v.is_valid() {
-                app.set_error(Some(v.errors.join("; ")));
-                return;
-            }
-            let (lat, lon) = {
-                let d = app.data();
-                let d = d.lock().unwrap();
-                (d.map_center_lat, d.map_center_lon)
-            };
-            match app.map_search(&query, Some(lat), Some(lon), 8).await {
-                Ok(results) => {
-                    let data = app.data();
-                    let mut d = data.lock().unwrap();
-                    d.search_results = results;
-                    d.search_error = None;
-                }
-                Err(e) => {
-                    // The server cannot be reached: answer from the place index
-                    // installed on this device, so search still works offline.
-                    let local = crate::offline_search::search_installed(&query, 8).map(|hits| {
-                        crate::offline_search::to_search_places(&hits, Some((lat, lon)))
-                    });
-                    match local {
-                        Ok(results) if !results.is_empty() => {
-                            {
-                                let data = app.data();
-                                let mut d = data.lock().unwrap();
-                                d.search_results = results;
-                                d.search_error = None;
-                            }
-                            app.set_notice(Some(
-                                "The server cannot be reached, so these places come from the offline index on this device."
-                                    .to_string(),
-                            ));
-                        }
-                        _ => {
-                            app.data().lock().unwrap().search_error = Some(e.to_string());
-                        }
-                    }
-                }
-            }
-        }
+        PendingAction::SearchPlaces { query } => geo::search_places(app, query).await,
         PendingAction::DeleteShare { share_id } => social::delete_share(app, share_id).await,
         PendingAction::CreateShareEx {
             friendship_id,
@@ -148,66 +106,16 @@ pub(super) async fn run(
         PendingAction::TriggerEmergency { lat, lon } => {
             today::trigger_emergency(app, lat, lon).await
         }
-        PendingAction::Route { from, to, mode } => {
-            match app.map_route(from, to, &mode, &[], &[], true).await {
-                Ok(routes) => match routes.into_iter().next() {
-                    Some(route) => {
-                        let mins = (route.duration_s / 60.0) as i64;
-                        app.set_notice(Some(format!(
-                            "Route: {:.2} km, ~{} min.",
-                            route.distance_m / 1000.0,
-                            mins
-                        )));
-                        app.data().lock().unwrap().last_route = Some(route);
-                    }
-                    None => app.set_error(Some("No route found.".to_string())),
-                },
-                Err(e) => app.set_error(Some(e.to_string())),
-            }
-        }
+        PendingAction::Route { from, to, mode } => geo::route(app, from, to, mode).await,
         PendingAction::PlanRoute {
             from,
             to,
             mode,
             via,
             avoid,
-        } => {
-            let result = app.map_route(from, to, &mode, &via, &avoid, true).await;
-            let data = app.data();
-            let mut d = data.lock().unwrap();
-            match result {
-                Ok(routes) => {
-                    d.route_results = routes;
-                    d.route_error = None;
-                }
-                Err(e) => {
-                    d.route_error = Some(e.to_string());
-                }
-            }
-            d.route_result_seq = d.route_result_seq.wrapping_add(1);
-        }
-        PendingAction::Poi { lat, lon, category } => {
-            if let Ok(client) = OsmClient::new() {
-                match client.pois(lat, lon, &category).await {
-                    Ok(pois) => {
-                        let count = pois.len();
-                        app.data().lock().unwrap().poi_results = pois;
-                        app.set_notice(Some(format!(
-                            "Found {} {} place(s) nearby",
-                            count, category
-                        )));
-                    }
-                    Err(e) => app.set_error(Some(e.to_string())),
-                }
-            }
-        }
-        PendingAction::Reverse { lat, lon } => match app.map_reverse(lat, lon).await {
-            Ok(place) => {
-                app.set_notice(Some(format!("Address: {}", place.display_name)));
-                app.data().lock().unwrap().selected_place = Some(place);
-            }
-            Err(e) => app.set_error(Some(e.to_string())),
-        },
+        } => geo::plan_route(app, from, to, mode, via, avoid).await,
+        PendingAction::Poi { lat, lon, category } => geo::poi(app, lat, lon, category).await,
+        PendingAction::Reverse { lat, lon } => geo::reverse(app, lat, lon).await,
         PendingAction::UpdateProfile { full_name } => account::update_profile(app, full_name).await,
         PendingAction::PublishGpsLocation => today::publish_gps_location(app).await,
         PendingAction::Locate => today::locate(app).await,
@@ -225,33 +133,12 @@ pub(super) async fn run(
                 *restore_draft.lock().unwrap() = Some(text);
             }
         }
-        PendingAction::ExportGpx { name } => {
-            let route = app.data().lock().unwrap().last_route.clone();
-            match route {
-                Some(route) => match crate::osm::export_route_gpx(&route, &name) {
-                    Ok(path) => app.set_notice(Some(format!("GPX exported to {}", path.display()))),
-                    Err(e) => app.set_error(Some(format!("GPX export failed: {e}"))),
-                },
-                None => app.set_error(Some("No route to export.".to_string())),
-            }
-        }
+        PendingAction::ExportGpx { name } => geo::export_gpx(app, name).await,
         PendingAction::DownloadTilePack {
             center_lat,
             center_lon,
             zoom,
-        } => {
-            let delta = 0.02;
-            let z = zoom.clamp(10, 15);
-            let triples = crate::tilepacks::area_pack_tiles(center_lat, center_lon, zoom, delta);
-            let backend_url = app.backend().backend_url().to_string();
-            let (ok, skipped, failed) =
-                crate::tilepacks::download_pack(&triples, None, Some(&backend_url)).await;
-            app.set_notice(Some(format!(
-                "Offline tile pack (z{}–z{}): {ok} downloaded, {skipped} cached, {failed} failed.",
-                z.saturating_sub(1),
-                (z + 1).min(18)
-            )));
-        }
+        } => geo::download_tile_pack(app, center_lat, center_lon, zoom).await,
         PendingAction::RefreshAll => today::refresh_all(app).await,
         PendingAction::CheckForUpdates => {
             {

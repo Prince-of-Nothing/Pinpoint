@@ -3,6 +3,8 @@
 //! `spawn_action` used to run inline; domain modules take them over one at a time.
 mod account;
 
+mod social;
+
 use super::PendingAction;
 use crate::app::{LocateOutcome, PinpointApp};
 use crate::osm::OsmClient;
@@ -32,26 +34,20 @@ pub(super) async fn run(
         PendingAction::AnonymousSignIn => account::anonymous_sign_in(app).await,
         PendingAction::RecoverAnonymous { code } => account::recover_anonymous(app, code).await,
         PendingAction::SendFriendRequest { handle } => {
-            let _ = app.send_friend_request(handle).await;
+            social::send_friend_request(app, handle).await
         }
         PendingAction::RespondFriendship { id, action } => {
-            let _ = app.respond_friendship(id, action).await;
+            social::respond_friendship(app, id, action).await
         }
         PendingAction::CreateShare {
             friendship_id,
             direction,
             precision,
-        } => {
-            let _ = app.create_share(friendship_id, direction, precision).await;
-        }
+        } => social::create_share(app, friendship_id, direction, precision).await,
         PendingAction::ToggleShare {
             share_id,
             is_active,
-        } => {
-            let _ = app
-                .update_share(share_id, Some(is_active), None, None, None)
-                .await;
-        }
+        } => social::toggle_share(app, share_id, is_active).await,
         PendingAction::ChangePassword {
             current,
             new_password,
@@ -134,22 +130,16 @@ pub(super) async fn run(
                 }
             }
         }
-        PendingAction::DeleteShare { share_id } => {
-            let _ = app.delete_share(share_id).await;
-        }
+        PendingAction::DeleteShare { share_id } => social::delete_share(app, share_id).await,
         PendingAction::CreateShareEx {
             friendship_id,
             direction,
             precision,
             duration_hours,
         } => {
-            let _ = app
-                .create_share_with_expiry(friendship_id, direction, precision, duration_hours, None)
-                .await;
+            social::create_share_ex(app, friendship_id, direction, precision, duration_hours).await
         }
-        PendingAction::DeleteFriendship { id } => {
-            let _ = app.delete_friendship(id).await;
-        }
+        PendingAction::DeleteFriendship { id } => social::delete_friendship(app, id).await,
         PendingAction::SaveShare {
             friendship_id,
             share_id,
@@ -158,33 +148,16 @@ pub(super) async fn run(
             duration_hours,
             label,
         } => {
-            if let Some(share_id) = share_id {
-                let _ = app
-                    .update_share(
-                        share_id,
-                        Some(enabled),
-                        Some(precision),
-                        duration_hours,
-                        Some(label),
-                    )
-                    .await;
-            } else if enabled {
-                let expiry = duration_hours.filter(|hours| *hours > 0);
-                let label = if label.trim().is_empty() {
-                    None
-                } else {
-                    Some(label)
-                };
-                let _ = app
-                    .create_share_with_expiry(
-                        friendship_id,
-                        "to_friend".to_string(),
-                        precision,
-                        expiry,
-                        label,
-                    )
-                    .await;
-            }
+            social::save_share(
+                app,
+                friendship_id,
+                share_id,
+                enabled,
+                precision,
+                duration_hours,
+                label,
+            )
+            .await
         }
         PendingAction::CreateCheckIn {
             lat,

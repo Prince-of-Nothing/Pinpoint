@@ -233,3 +233,25 @@ fn place_notes_are_granted_to_the_services_that_use_them() {
         "account deletion removes place notes through the users role"
     );
 }
+
+#[test]
+fn location_history_is_granted_to_the_services_that_use_it() {
+    // locations writes, reads and prunes the trail; account deletion (users) removes it.
+    // Without these grants the trail is unreachable for the role that owns it, and
+    // deleting an account leaves its rows behind.
+    let text = read("db/02-grants.sql");
+    assert!(
+        text.contains(
+            "GRANT SELECT, INSERT, DELETE ON pinpoint_location_history TO pinpoint_locations"
+        ),
+        "the locations role needs to write, read and prune the location history"
+    );
+    assert!(
+        text.contains("GRANT USAGE, SELECT ON SEQUENCE pinpoint_location_history_id_seq TO pinpoint_locations"),
+        "the locations role needs the history id sequence to insert rows"
+    );
+    assert!(
+        text.contains("GRANT DELETE ON pinpoint_location_history TO pinpoint_users"),
+        "account deletion removes the location history through the users role"
+    );
+}

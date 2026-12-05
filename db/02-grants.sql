@@ -52,6 +52,12 @@ GRANT SELECT, UPDATE ON pinpoint_sessions TO pinpoint_locations;
 GRANT ALL ON pinpoint_place_notes TO pinpoint_locations;
 GRANT USAGE, SELECT ON SEQUENCE pinpoint_place_notes_id_seq TO pinpoint_locations;
 GRANT DELETE ON pinpoint_place_notes TO pinpoint_users;
+-- Location history (the private trail): written, read and pruned by locations;
+-- account deletion removes it through the users role. The file revokes from PUBLIC
+-- at the end, so without these grants no service role can reach the table.
+GRANT SELECT, INSERT, DELETE ON pinpoint_location_history TO pinpoint_locations;
+GRANT USAGE, SELECT ON SEQUENCE pinpoint_location_history_id_seq TO pinpoint_locations;
+GRANT DELETE ON pinpoint_location_history TO pinpoint_users;
 --
 -- messages service (pinpoint-messages): bundles + opaque envelopes; read-only
 -- users/friendships for the accepted-friends check and display names; shared

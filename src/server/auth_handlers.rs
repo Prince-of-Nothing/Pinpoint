@@ -8,7 +8,7 @@ use rand::RngCore;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::state::AppState;
+use super::state::{AppState, MFA_CODE_LIMIT};
 use super::{error_envelope, error_with_status, CurrentUser, IntoResponse};
 
 /// One valid Argon2id hash used only to equalize login timing for unknown or
@@ -555,6 +555,19 @@ pub async fn mfa_enroll(
         .into_response()
 }
 
+/// Refuse an authenticator-code guess once the account's window is full. The check
+/// runs before any code is verified, so a refused request learns nothing, not even
+/// whether the code it sent was right.
+async fn mfa_code_throttled(state: &AppState, user_id: i64) -> Option<axum::response::Response> {
+    let wait = state
+        .throttle_shared("mfa-code", &format!("user:{user_id}"), MFA_CODE_LIMIT)
+        .await?;
+    Some(super::rate_limited(
+        wait,
+        "Too many authenticator code attempts. Try again later.",
+    ))
+}
+
 /// `POST /auth/mfa/verify` {code} — confirm enrolment / consume the step.
 pub async fn mfa_verify(
     State(state): State<AppState>,
@@ -565,6 +578,9 @@ pub async fn mfa_verify(
         return unauthenticated();
     };
     let code = body.get("code").and_then(Value::as_str).unwrap_or("");
+    if let Some(refused) = mfa_code_throttled(&state, cu.user_id).await {
+        return refused;
+    }
     let now = chrono::Utc::now().timestamp() as u64;
     let Some((secret, _enabled, last_step)) = mfa_state(&state, cu.user_id).await else {
         return unauthenticated();
@@ -621,6 +637,9 @@ pub async fn mfa_disable(
         return unauthenticated();
     };
     let code = body.get("code").and_then(Value::as_str).unwrap_or("");
+    if let Some(refused) = mfa_code_throttled(&state, cu.user_id).await {
+        return refused;
+    }
     let now = chrono::Utc::now().timestamp() as u64;
     let Some((secret, _enabled, last_step)) = mfa_state(&state, cu.user_id).await else {
         return unauthenticated();
@@ -1422,6 +1441,75 @@ mod registration_tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         json_body(response).await["mfa_enabled"].as_bool().unwrap()
+    }
+
+    #[tokio::test]
+    async fn mfa_code_guesses_stop_once_the_account_window_is_full() {
+        let app = crate::server::router(AppState::new());
+        let response = post_json(
+            &app,
+            "/api/v1/auth/register",
+            "",
+            "",
+            json!({
+                "email": "totp-window@example.com",
+                "password": "StrongPass!2026",
+                "full_name": "TOTP Window"
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let cookie = response_cookie(&response);
+        let csrf = json_body(response).await["csrf_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let response = post_json(&app, "/api/v1/auth/mfa/enroll", &cookie, &csrf, json!({})).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let secret = json_body(response).await["secret"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // The enrolment proof is the first attempt and uses one slot of the window.
+        let now = chrono::Utc::now().timestamp() as u64;
+        let code = crate::security::mfa::totp(&secret, now).unwrap();
+        let response = post_json(
+            &app,
+            "/api/v1/auth/mfa/verify",
+            &cookie,
+            &csrf,
+            json!({ "code": code }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        // Spend the rest of the window on wrong codes. Each one is an ordinary 401.
+        for _ in 1..MFA_CODE_LIMIT.max {
+            let response = post_json(
+                &app,
+                "/api/v1/auth/mfa/disable",
+                &cookie,
+                &csrf,
+                json!({ "code": "000000" }),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        }
+
+        // The next guess is refused before any code is checked, so a right code fails too.
+        let response = post_json(
+            &app,
+            "/api/v1/auth/mfa/disable",
+            &cookie,
+            &csrf,
+            json!({ "code": code }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(response.headers().get("retry-after").is_some());
+        assert!(mfa_status(&app, &cookie).await, "MFA must stay enabled");
     }
 
     #[tokio::test]

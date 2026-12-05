@@ -278,7 +278,7 @@ pub async fn converge(
 
 /// 429 with the `Retry-After` seconds RFC 6585 asks for, so a well-behaved
 /// client waits for the window instead of retrying immediately.
-fn rate_limited(retry_after_secs: u64, message: &str) -> axum::response::Response {
+pub(crate) fn rate_limited(retry_after_secs: u64, message: &str) -> axum::response::Response {
     let mut res = (
         StatusCode::TOO_MANY_REQUESTS,
         Json(json!({"error": {"code": "RATE_LIMITED", "message": message}})),

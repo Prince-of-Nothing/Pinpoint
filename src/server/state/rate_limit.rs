@@ -52,6 +52,14 @@ const USER_LOOKUP_LIMIT: AuthLimit = AuthLimit {
     max: 60,
     window_secs: 60,
 };
+/// Authenticator-code guesses per account, shared by `/auth/mfa/verify` and
+/// `/auth/mfa/disable`. A 6-digit code has a million values, so a stolen session
+/// cookie must not get unlimited tries. Ten attempts per 15 minutes leaves room
+/// for normal typos and still makes a full guess sweep take months per account.
+pub(crate) const MFA_CODE_LIMIT: AuthLimit = AuthLimit {
+    max: 10,
+    window_secs: 900,
+};
 const DIAGNOSTIC_LIMIT: AuthLimit = AuthLimit {
     max: 10,
     window_secs: 3600,
@@ -268,14 +276,16 @@ impl AuthRateLimiter {
         self.allow("write", &format!("user:{user_id}"), WRITE_LIMIT)
     }
 
-    /// Shared-counter keys for one account's per-user limits: the write limit and
-    /// the message-send limit (see `throttle_write` and the messages handler). They
-    /// are keyed digests, so only this limiter can name them; erasure deletes them.
-    pub(crate) fn account_bucket_keys(&self, user_id: i64) -> [String; 2] {
+    /// Shared-counter keys for one account's per-user limits: the write limit, the
+    /// message-send limit (see `throttle_write` and the messages handler) and the
+    /// authenticator-code limit (see `MFA_CODE_LIMIT`). They are keyed digests, so
+    /// only this limiter can name them; erasure deletes them.
+    pub(crate) fn account_bucket_keys(&self, user_id: i64) -> [String; 3] {
         let client = format!("user:{user_id}");
         [
             self.digest("write", &client),
             self.digest("message_send", &client),
+            self.digest("mfa-code", &client),
         ]
     }
 
@@ -334,7 +344,7 @@ impl super::AppState {
 
     /// Shared-counter keys for one account's per-user limits. Account deletion
     /// removes the rows under these keys; see [`AuthRateLimiter::account_bucket_keys`].
-    pub fn account_rate_keys(&self, user_id: i64) -> [String; 2] {
+    pub fn account_rate_keys(&self, user_id: i64) -> [String; 3] {
         self.auth_rate.account_bucket_keys(user_id)
     }
 }

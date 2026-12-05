@@ -19,7 +19,8 @@ yet, so the store listing must not claim accessibility until that is fixed.
 ## What has been checked
 
 A read-only review of the code on `main` (commit `9dfa18d`, 27 November 2026)
-found the following. No code was changed.
+found the gaps listed below under "Known gaps", and the fixes listed under
+"Fixed since the review" were made after it.
 
 - **Web sign-in screen:** automated axe-core scan with zero violations, in light
   and dark themes, at 360 x 800 and 1280 x 800.
@@ -30,11 +31,41 @@ found the following. No code was changed.
   buttons and the safety number button are named.
 - **Colour contrast:** computed for the palette pairs in `src/ui/theme.rs` and
   `web/app/app.css`, in both themes. A test reads `app.css` so the web and native
-  palettes cannot drift apart silently.
+  palettes cannot drift apart silently. Unit tests also check the focus surface,
+  the control edges and the light muted text.
 
 **Not yet checked:** TalkBack on a device, NVDA on Windows, Orca on Linux, the
 signed-in web UI (it needs a server with data), 200% zoom and 320 px reflow on
 the web, and the Windows build.
+
+## Fixed since the review
+
+Made on `Beta` in December 2026. They are covered by unit tests and the gate,
+but **not yet checked on a device or with a screen reader**.
+
+- Native: a focused or pressed button keeps readable text. Its focus is a 2 px
+  accent ring. Text field and outline button edges reach 3:1 in both themes.
+- Native: light-theme muted text reaches 4.5:1 on the page.
+- Native: sign-in, registration, recovery, PIN, MFA, password change, passphrase,
+  emergency, share label, sharing duration and the admin email field have a visible
+  name, linked to the field. The placeholder is no longer the only label there.
+- Native: keyboard focus is visible on the painted phone tabs and on the map icon
+  buttons.
+- Native: the selected phone tab, and the Friends or Sharing switch, are announced
+  as selected.
+- Native: the back, menu and account buttons have spoken names. The account button
+  says whose menu it opens.
+- Native: live strip chips say "Live" and are 44 pt tall. The safety info button is
+  44 pt.
+- Native: each sharing row names the share its buttons act on. Delete asks before it
+  stops a share. Precision and expiry are written in words.
+- Native: text that was 10 pt is 12 pt.
+- Native: the "Send emergency alert" label is dark on the danger colour in the dark
+  theme. The web "Delete my account" label is dark too.
+- Web: the travel-mode buttons announce their pressed state. The map menu uses plain
+  buttons. The search box has a visible focus outline. Mobile tab labels are 14 px.
+  Search icon buttons on phones are 44 px.
+- Android: the offline-map close button is announced as "Close map", its visible name.
 
 ## Known gaps
 
@@ -43,46 +74,25 @@ the web, and the Windows build.
 - **TalkBack reads none of the native (egui) screens.** Only the offline-map close
   button and the WebView are announced. Fixing this needs a decision on the Android
   approach and a test on a real device before a release.
+- **Text does not follow the Android font-size setting.** This follows from the same
+  decision.
 
-### Native client (Android and desktop)
+### Native client
 
-- Most text fields use placeholder text as their only label. The placeholder
-  disappears once the user types. Field borders are below 3:1 contrast.
-- A focused or pressed button can lose its text. On the dark theme, the text colour
-  on the accent fill is about 1.35:1.
-- White text on the danger colour (emergency alert, delete) is about 2.5:1 on the
-  dark theme.
-- Keyboard focus is not visible on the hand-painted tab bar and the map icon buttons.
-- The selected tab is not announced as selected.
-- Icon-only buttons (back, menu, account) have no spoken name.
-- Text does not follow the Android font-size setting, and many labels are 10 to 11 pt.
+- Some text fields still use placeholder text as their only label: friend lookup
+  and nicknames, the chat draft, trip check-ins, bookmarks, track and kiosk fields,
+  place lookup, and today notes.
 
 ### Web client
 
-- The travel-mode switch uses a tablist with no tab roles and no `aria-selected`.
-- Muted text on the default light background is 4.3:1 (needs 4.5:1).
-- The "Delete my account" button has white text on the danger colour in the dark theme.
-- The main search box has no visible focus outline.
-- The map context menu uses menu roles but has no arrow-key handling.
-
-### Minor
-
-- The live status on the live strip is shown only by colour.
-- Some targets are below the 44 pt project bar: live strip chips (36 pt), the safety
-  info button (28 pt) and web search icon buttons on phones (36 px).
-- On Android, the offline-map close button's spoken name differs from its visible label.
-- Sharing rows: Pause, Resume and Delete do not name the friend, Delete runs without
-  confirmation, and precision and expiry show raw values.
-- Mobile tab labels on the web are about 11 px.
+- 200% zoom and 320 px reflow are not checked yet. The signed-in views are not scanned
+  with axe-core.
 
 ## Planned order
 
 1. Android: choose the screen-reader route and test it with TalkBack on a device.
-2. Theme: focus text colour, danger text colour, light muted colour, and control
-   borders. These are small and covered by the existing palette test.
-3. Native widgets: field labels, focus rings, selected-tab state and names.
-4. Web: travel-mode tab roles, search focus outline, menu keys.
-5. Minor items.
+2. Give the remaining placeholder-only fields a visible, linked name.
+3. Check NVDA, Orca, 200% zoom, 320 px reflow and the signed-in web views.
 
 ## Reporting an accessibility problem
 

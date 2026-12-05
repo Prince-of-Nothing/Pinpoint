@@ -180,6 +180,50 @@ impl AppState {
         (raw_session_id, csrf_token)
     }
 
+    /// Whether a stored session, given by its stored (hashed) id, is still usable: the row
+    /// exists, it has not idled out or passed its maximum age, and its account is active.
+    /// Open event streams call this, so a revoked, expired or deactivated session stops
+    /// receiving signals. A database error counts as not live (fail closed).
+    pub async fn stored_session_is_live(&self, stored_id: &str) -> bool {
+        let session = if let Some(pool) = &self.pg {
+            match sqlx::query_as::<_, (String, i64, String, String, bool, String, String)>(
+                "SELECT session_id, user_id, csrf_token, auth_method, mfa_pending, created_at::text, last_activity::text FROM pinpoint_sessions WHERE session_id=$1",
+            )
+            .bind(stored_id)
+            .fetch_optional(pool)
+            .await
+            {
+                Ok(Some((session_id, user_id, csrf_token, auth_method, mfa_pending, created, last))) => {
+                    StoredSession {
+                        session_id,
+                        user_id,
+                        csrf_token,
+                        auth_method,
+                        mfa_pending,
+                        created_at: parse_ts(&created),
+                        last_activity: parse_ts(&last),
+                    }
+                }
+                _ => return false,
+            }
+        } else {
+            match self
+                .sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(stored_id)
+            {
+                Some(session) => session.clone(),
+                None => return false,
+            }
+        };
+        if session.is_expired() {
+            self.delete_session(&session.session_id).await;
+            return false;
+        }
+        self.account_is_active(session.user_id).await
+    }
+
     pub async fn get_session(&self, raw_session_id: &str) -> Option<StoredSession> {
         let session_id = hash_session_id(raw_session_id);
         if let Some(pool) = &self.pg {

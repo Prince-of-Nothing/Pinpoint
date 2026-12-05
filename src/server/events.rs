@@ -148,17 +148,55 @@ impl Drop for Subscription {
     }
 }
 
-/// Answer a subscription as an SSE response that stays open until the client goes away.
-fn live_stream(subscription: Subscription, kind: EventKind) -> Response {
-    let events = unfold(subscription, move |mut subscription| async move {
-        let event = match subscription.receiver.recv().await {
-            Ok(()) => Event::default().event(kind.name()).data("changed"),
-            // Missed signals: the client must fetch everything, not only this area.
-            Err(RecvError::Lagged(_)) => Event::default().event("resync").data("missed"),
-            Err(RecvError::Closed) => return None,
-        };
-        Some((Ok::<Event, Infallible>(event), subscription))
-    });
+/// How often an open event stream re-checks its session. A revoked, expired or
+/// deactivated session stops receiving signals within this window.
+pub const SESSION_RECHECK: Duration = Duration::from_secs(30);
+
+/// Answer a subscription as an SSE response that stays open while its session is live.
+fn live_stream(
+    state: AppState,
+    session_id: String,
+    subscription: Subscription,
+    kind: EventKind,
+) -> Response {
+    live_stream_checked(state, session_id, subscription, kind, SESSION_RECHECK)
+}
+
+fn live_stream_checked(
+    state: AppState,
+    session_id: String,
+    subscription: Subscription,
+    kind: EventKind,
+    recheck: Duration,
+) -> Response {
+    let ticks = tokio::time::interval_at(tokio::time::Instant::now() + recheck, recheck);
+    let events = unfold(
+        (subscription, state, session_id, ticks),
+        move |(mut subscription, state, session_id, mut ticks)| async move {
+            loop {
+                tokio::select! {
+                    received = subscription.receiver.recv() => {
+                        let event = match received {
+                            Ok(()) => Event::default().event(kind.name()).data("changed"),
+                            // Missed signals: the client must fetch everything, not only this area.
+                            Err(RecvError::Lagged(_)) => Event::default().event("resync").data("missed"),
+                            Err(RecvError::Closed) => return None,
+                        };
+                        return Some((
+                            Ok::<Event, Infallible>(event),
+                            (subscription, state, session_id, ticks),
+                        ));
+                    }
+                    _ = ticks.tick() => {
+                        // Ends the stream (the client then reconnects and meets the 401).
+                        if !state.stored_session_is_live(&session_id).await {
+                            return None;
+                        }
+                    }
+                }
+            }
+        },
+    );
     let mut response = Sse::new(events)
         .keep_alive(KeepAlive::new().interval(KEEP_ALIVE).text("keep-alive"))
         .into_response();
@@ -179,7 +217,7 @@ pub async fn messages_stream(
         Err(response) => return response,
     };
     let subscription = state.events.subscribe(cu.user_id, EventKind::Messages);
-    live_stream(subscription, EventKind::Messages)
+    live_stream(state, cu.session_id, subscription, EventKind::Messages)
 }
 
 /// `GET /api/v1/locations/stream`: signals when friends' locations, shares, friend requests or SOS alerts the caller can see change.
@@ -192,7 +230,7 @@ pub async fn locations_stream(
         Err(response) => return response,
     };
     let subscription = state.events.subscribe(cu.user_id, EventKind::Locations);
-    live_stream(subscription, EventKind::Locations)
+    live_stream(state, cu.session_id, subscription, EventKind::Locations)
 }
 
 /// Friends who can see `owner`'s location right now: an accepted friendship with a visible share.
@@ -565,6 +603,38 @@ mod tests {
         axum::http::Request::get("/api/v1/messages/stream")
             .body(axum::body::Body::empty())
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_revoked_session_ends_its_stream() {
+        let state = AppState::new();
+        let (raw, _csrf) = state.create_session(2, "email", false).await;
+        let stored = state
+            .get_session(&raw)
+            .await
+            .expect("the session exists")
+            .session_id;
+        let subscription = state.events.subscribe(2, EventKind::Messages);
+        let response = live_stream_checked(
+            state.clone(),
+            stored.clone(),
+            subscription,
+            EventKind::Messages,
+            Duration::from_millis(10),
+        );
+        // Sign-out, logout-all or a password change deletes the stored session.
+        state.delete_session(&stored).await;
+        let body = tokio::time::timeout(
+            Duration::from_secs(5),
+            axum::body::to_bytes(response.into_body(), 1024),
+        )
+        .await
+        .expect("the stream ends once its session is revoked")
+        .expect("the body is readable");
+        assert!(
+            !String::from_utf8_lossy(&body).contains("event:"),
+            "no signal after revocation"
+        );
     }
 
     #[tokio::test]

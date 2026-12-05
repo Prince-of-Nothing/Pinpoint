@@ -210,16 +210,21 @@ pub async fn list_shares(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    let store = state
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let shares: Vec<Value> = store
-        .shares
-        .iter()
-        .filter(|s| s.owner_id == cu.user_id && s.direction != "from_friend")
-        .map(share_json)
-        .collect();
+    // Copy the caller's shares under the store lock, then build the JSON after releasing
+    // it: the lock is shared by every request, so serialising inside it serialises them all.
+    let owned: Vec<crate::models::LocationShare> = {
+        let store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        store
+            .shares
+            .iter()
+            .filter(|s| s.owner_id == cu.user_id && s.direction != "from_friend")
+            .cloned()
+            .collect()
+    };
+    let shares: Vec<Value> = owned.iter().map(share_json).collect();
     (StatusCode::OK, Json(shares)).into_response()
 }
 

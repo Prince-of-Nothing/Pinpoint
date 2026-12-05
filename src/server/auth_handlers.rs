@@ -8,6 +8,7 @@ use rand::RngCore;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+use super::security_events::{self, Signal};
 use super::state::{AppState, MFA_CODE_LIMIT};
 use super::{error_envelope, error_with_status, CurrentUser, IntoResponse};
 
@@ -154,12 +155,18 @@ fn record_failed_login(state: &AppState, user_id: i64) {
         .store
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut locked = false;
     if let Some(u) = store.users.iter_mut().find(|u| u.id == user_id) {
         u.failed_login_attempts = u.failed_login_attempts.saturating_add(1);
         if u.failed_login_attempts >= 5 {
             u.locked_until =
                 Some((chrono::Utc::now() + chrono::Duration::minutes(15)).to_rfc3339());
+            locked = true;
         }
+    }
+    drop(store);
+    if locked {
+        security_events::record(Signal::AccountLocked, Some(user_id), "/api/v1/auth/login");
     }
 }
 
@@ -196,10 +203,12 @@ pub async fn login(
         // Do the same Argon2 work as a real user so response timing does not
         // reveal whether an email exists.
         let _ = crate::security::password::verify_password(password, dummy_password_hash());
+        security_events::record(Signal::SignInFailed, None, "/api/v1/auth/login");
         return invalid();
     };
     if !user.is_active {
         let _ = crate::security::password::verify_password(password, dummy_password_hash());
+        security_events::record(Signal::SignInFailed, Some(user.id), "/api/v1/auth/login");
         return invalid();
     }
     // Lockout check.
@@ -207,6 +216,7 @@ pub async fn login(
         if until.as_str() > "2026-01-01T00:00:00Z" {
             let now = chrono::Utc::now().to_rfc3339();
             if until.as_str() > now.as_str() {
+                security_events::record(Signal::AccountLocked, Some(user.id), "/api/v1/auth/login");
                 return (
                     StatusCode::TOO_MANY_REQUESTS,
                     Json(json!({"error": {"code": "ACCOUNT_LOCKED", "message": "Account temporarily locked. Try again later."}})),
@@ -221,6 +231,7 @@ pub async fn login(
     };
     let user_id = user.id;
     if !ok {
+        security_events::record(Signal::SignInFailed, Some(user_id), "/api/v1/auth/login");
         record_failed_login(&state, user_id);
         return invalid();
     }
@@ -274,6 +285,7 @@ pub async fn login(
             }
             None => {
                 // A wrong or replayed code counts toward the lockout, like a wrong password.
+                security_events::record(Signal::MfaFailed, Some(user_id), "/api/v1/auth/login");
                 record_failed_login(&state, user_id);
                 return (
                     StatusCode::UNAUTHORIZED,
@@ -555,6 +567,15 @@ pub async fn mfa_enroll(
         .into_response()
 }
 
+/// The one answer for a wrong or already-used authenticator code.
+fn invalid_mfa_code() -> axum::response::Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        Json(json!({"error": {"code": "INVALID_MFA_CODE", "message": "Invalid or already-used authenticator code."}})),
+    )
+        .into_response()
+}
+
 /// Refuse an authenticator-code guess once the account's window is full. The check
 /// runs before any code is verified, so a refused request learns nothing, not even
 /// whether the code it sent was right.
@@ -562,6 +583,7 @@ async fn mfa_code_throttled(state: &AppState, user_id: i64) -> Option<axum::resp
     let wait = state
         .throttle_shared("mfa-code", &format!("user:{user_id}"), MFA_CODE_LIMIT)
         .await?;
+    security_events::record(Signal::RateLimited, Some(user_id), "/api/v1/auth/mfa");
     Some(super::rate_limited(
         wait,
         "Too many authenticator code attempts. Try again later.",
@@ -588,25 +610,22 @@ pub async fn mfa_verify(
     let Some(secret) = secret else {
         return error_envelope("MFA_NOT_ENROLLED", "No MFA secret to verify.");
     };
-    match crate::security::mfa::verify_totp(&secret, code, now) {
-        Some(step) if step > last_step => {
-            // Enables MFA only if this request is the one that consumes the step.
-            if !state.sql_accept_totp_step(cu.user_id, step, true).await {
-                return (
-                    StatusCode::UNAUTHORIZED,
-                    Json(json!({"error": {"code": "INVALID_MFA_CODE", "message": "Invalid or already-used authenticator code."}})),
-                )
-                    .into_response();
-            }
-            set_mfa_memory(&state, cu.user_id, Some(secret), true, step);
-            (StatusCode::OK, Json(json!({ "mfa_enabled": true }))).into_response()
-        }
-        _ => (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"error": {"code": "INVALID_MFA_CODE", "message": "Invalid or already-used authenticator code."}})),
-        )
-            .into_response(),
+    let accepted =
+        crate::security::mfa::verify_totp(&secret, code, now).filter(|step| *step > last_step);
+    let Some(step) = accepted else {
+        security_events::record(
+            Signal::MfaFailed,
+            Some(cu.user_id),
+            "/api/v1/auth/mfa/verify",
+        );
+        return invalid_mfa_code();
+    };
+    // Enables MFA only if this request is the one that consumes the step.
+    if !state.sql_accept_totp_step(cu.user_id, step, true).await {
+        return invalid_mfa_code();
     }
+    set_mfa_memory(&state, cu.user_id, Some(secret), true, step);
+    (StatusCode::OK, Json(json!({ "mfa_enabled": true }))).into_response()
 }
 
 /// `GET /auth/mfa/status`.
@@ -647,27 +666,24 @@ pub async fn mfa_disable(
     let Some(secret) = secret else {
         return error_envelope("MFA_NOT_ENROLLED", "No MFA secret to disable.");
     };
-    match crate::security::mfa::verify_totp(&secret, code, now) {
-        Some(step) if step > last_step => {
-            // Consumes the step, then clears the secret, so a code cannot be replayed.
-            if !state.sql_accept_totp_step(cu.user_id, step, false).await
-                || !state.sql_clear_totp(cu.user_id).await
-            {
-                return (
-                    StatusCode::UNAUTHORIZED,
-                    Json(json!({"error": {"code": "INVALID_MFA_CODE", "message": "Invalid or already-used authenticator code."}})),
-                )
-                    .into_response();
-            }
-            set_mfa_memory(&state, cu.user_id, None, false, 0);
-            (StatusCode::OK, Json(json!({ "mfa_enabled": false }))).into_response()
-        }
-        _ => (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"error": {"code": "INVALID_MFA_CODE", "message": "Invalid or already-used authenticator code."}})),
-        )
-            .into_response(),
+    let accepted =
+        crate::security::mfa::verify_totp(&secret, code, now).filter(|step| *step > last_step);
+    let Some(step) = accepted else {
+        security_events::record(
+            Signal::MfaFailed,
+            Some(cu.user_id),
+            "/api/v1/auth/mfa/disable",
+        );
+        return invalid_mfa_code();
+    };
+    // Consumes the step, then clears the secret, so a code cannot be replayed.
+    if !state.sql_accept_totp_step(cu.user_id, step, false).await
+        || !state.sql_clear_totp(cu.user_id).await
+    {
+        return invalid_mfa_code();
     }
+    set_mfa_memory(&state, cu.user_id, None, false, 0);
+    (StatusCode::OK, Json(json!({ "mfa_enabled": false }))).into_response()
 }
 
 /// Replace a stored password hash only if the stored hash and must-change flag still
@@ -739,6 +755,11 @@ pub async fn change_password(
         if current_password.is_empty()
             || !crate::security::password::verify_password(current_password, hash)
         {
+            security_events::record(
+                Signal::PasswordChangeFailed,
+                Some(cu.user_id),
+                "/api/v1/auth/password/change",
+            );
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(json!({"error": {"code": "INVALID_CREDENTIALS", "message": "Current password is incorrect."}})),
@@ -1047,6 +1068,11 @@ pub async fn anonymous_recover(
         .and_then(Value::as_str)
         .unwrap_or("");
     if normalize_recovery_code(code).len() < 32 {
+        security_events::record(
+            Signal::RecoveryFailed,
+            None,
+            "/api/v1/auth/anonymous/recover",
+        );
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({"error": {"code": "INVALID_RECOVERY_CODE", "message": "Invalid recovery code."}})),
@@ -1065,6 +1091,11 @@ pub async fn anonymous_recover(
         let Some(found) = store.users.iter().find(|u| {
             u.auth_method == "anonymous" && u.recovery_code_hash.as_deref() == Some(hash.as_str())
         }) else {
+            security_events::record(
+                Signal::RecoveryFailed,
+                None,
+                "/api/v1/auth/anonymous/recover",
+            );
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(json!({"error": {"code": "INVALID_RECOVERY_CODE", "message": "Invalid recovery code."}})),

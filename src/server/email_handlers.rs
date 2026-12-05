@@ -238,6 +238,11 @@ pub async fn confirm_change(
         );
     if !matches {
         state.sql_record_wrong_email_code(cu.user_id).await;
+        super::security_events::record(
+            super::security_events::Signal::EmailCodeFailed,
+            Some(cu.user_id),
+            "/api/v1/auth/email/confirm",
+        );
         return error_envelope(
             "EMAIL_CODE_INVALID",
             "That code is not right. Check it, or ask for a new one.",

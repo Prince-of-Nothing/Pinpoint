@@ -364,6 +364,11 @@ fn signed_in(session_id: &str, secure: bool) -> Response {
 }
 
 fn oauth_error(reason: &str) -> Response {
+    super::security_events::record(
+        super::security_events::Signal::OAuthRejected,
+        None,
+        "/api/v1/auth/oauth/callback",
+    );
     let mut resp = Redirect::to(&format!("/?oauth_error={reason}")).into_response();
     resp.headers_mut().append(
         header::SET_COOKIE,

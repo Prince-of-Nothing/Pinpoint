@@ -34,6 +34,7 @@ mod messages_handlers;
 pub mod migrations;
 mod oauth_handlers;
 mod offline_handlers;
+mod security_events;
 mod shutdown;
 mod state;
 mod status;
@@ -134,6 +135,7 @@ pub async fn session_auth(
     if let Some(limit) = state::auth_limit(req.uri().path()) {
         let ip = rate_limit_client(&req, state.trust_proxy);
         if let Some(wait) = state.throttle_auth(req.uri().path(), &ip, limit).await {
+            security_events::record(security_events::Signal::RateLimited, None, req.uri().path());
             return rate_limited(wait, "Too many attempts. Try again later.");
         }
     }
@@ -163,6 +165,11 @@ pub async fn session_auth(
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("");
                 if csrf != session.csrf_token {
+                    security_events::record(
+                        security_events::Signal::CsrfRejected,
+                        Some(session.user_id),
+                        req.uri().path(),
+                    );
                     return (
                         StatusCode::FORBIDDEN,
                         Json(json!({"error": {"code": "CSRF_FAILED", "message": "Invalid CSRF token."}})),
@@ -172,6 +179,11 @@ pub async fn session_auth(
             }
             if unsafe_method && !starts_session && req.uri().path().starts_with("/api/") {
                 if let Some(wait) = state.throttle_write(session.user_id).await {
+                    security_events::record(
+                        security_events::Signal::RateLimited,
+                        Some(session.user_id),
+                        req.uri().path(),
+                    );
                     return rate_limited(wait, "Too many writes. Try again later.");
                 }
             }
@@ -193,6 +205,11 @@ pub async fn session_auth(
                 && req.uri().path().starts_with("/api/")
                 && !password_change_path(req.uri().path())
             {
+                security_events::record(
+                    security_events::Signal::Denied,
+                    Some(session.user_id),
+                    req.uri().path(),
+                );
                 return (
                     StatusCode::FORBIDDEN,
                     Json(json!({"error": {"code": "PASSWORD_CHANGE_REQUIRED", "message": "Change the temporary password before continuing."}})),
@@ -231,10 +248,36 @@ pub async fn map_rate_limit(
     if let Some((bucket, limit)) = state::map_limit(req.uri().path()) {
         let ip = rate_limit_client(&req, state.trust_proxy);
         if let Some(wait) = state.throttle_shared(bucket, &ip, limit).await {
+            security_events::record(security_events::Signal::RateLimited, None, req.uri().path());
             return rate_limited(wait, "Too many map requests. Try again later.");
         }
     }
     next.run(req).await
+}
+
+/// Log the requests that handlers refuse with 403 or 429. It sits inside the session
+/// layer, so the signed-in user is known when there is one. The refusals that
+/// `session_auth` and `map_rate_limit` make before any handler runs are logged there.
+async fn log_denials(
+    req: axum::http::Request<axum::body::Body>,
+    next: Next,
+) -> axum::response::Response {
+    let actor = req
+        .extensions()
+        .get::<CurrentUser>()
+        .map(|user| user.user_id);
+    let route = req.uri().path().to_owned();
+    let response = next.run(req).await;
+    match response.status() {
+        StatusCode::FORBIDDEN => {
+            security_events::record(security_events::Signal::Denied, actor, &route);
+        }
+        StatusCode::TOO_MANY_REQUESTS => {
+            security_events::record(security_events::Signal::RateLimited, actor, &route);
+        }
+        _ => {}
+    }
+    response
 }
 
 /// Privacy: logs never include query strings (search terms, coordinates).
@@ -389,6 +432,7 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(handlers::health))
         .route("/api/v1/sync-status", get(handlers::sync_status))
         .with_state(state)
+        .layer(axum::middleware::from_fn(log_denials))
         .layer(axum::middleware::from_fn_with_state(app_state, converge))
         .layer(axum::middleware::from_fn_with_state(
             map_state,

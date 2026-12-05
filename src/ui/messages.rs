@@ -197,7 +197,7 @@ impl PinpointAppUI {
                     .data(|d| d.get_temp::<bool>(info_id))
                     .unwrap_or(false);
                 ui.horizontal(|ui| {
-                    let info = ui.add(egui::Button::new("i").min_size(egui::vec2(28.0, 28.0)));
+                    let info = ui.add(egui::Button::new("i").min_size(egui::vec2(44.0, 44.0)));
                     info.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Safety number")
                     });
@@ -293,14 +293,14 @@ impl PinpointAppUI {
                                 ui.set_max_width((ui.available_width() * 0.72).max(180.0));
                                 ui.label(RichText::new(text).size(14.0).color(ink));
                                 let time = format_message_time(&message.created_at);
-                                ui.label(RichText::new(time).size(10.0).color(if message.mine {
+                                ui.label(RichText::new(time).size(12.0).color(if message.mine {
                                     theme::ACCENT_INK
                                 } else {
                                     theme::MUTED
                                 }));
                                 if message.mine && message.read_at.is_some() {
                                     ui.label(
-                                        RichText::new("Read").size(10.0).color(theme::ACCENT_INK),
+                                        RichText::new("Read").size(12.0).color(theme::ACCENT_INK),
                                     );
                                 }
                             });

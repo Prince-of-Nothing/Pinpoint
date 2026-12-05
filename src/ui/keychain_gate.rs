@@ -64,12 +64,13 @@ impl KeychainGate {
                     ui.label(RichText::new(hint).size(13.0).color(theme::MUTED));
                     ui.add_space(20.0);
 
-                    let field = ui.add(
-                        egui::TextEdit::singleline(&mut self.passphrase)
-                            .password(true)
-                            .hint_text("Passphrase")
-                            .desired_width(240.0),
-                    );
+                    let field = theme::labelled_field(ui, "Passphrase", |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.passphrase)
+                                .password(true)
+                                .desired_width(240.0),
+                        )
+                    });
                     if self.focus_requested {
                         field.request_focus();
                         self.focus_requested = false;
@@ -78,12 +79,13 @@ impl KeychainGate {
                         field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     let confirm = if self.creating {
                         ui.add_space(8.0);
-                        let repeat = ui.add(
-                            egui::TextEdit::singleline(&mut self.confirm)
-                                .password(true)
-                                .hint_text("Repeat passphrase")
-                                .desired_width(240.0),
-                        );
+                        let repeat = theme::labelled_field(ui, "Repeat passphrase", |ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.confirm)
+                                    .password(true)
+                                    .desired_width(240.0),
+                            )
+                        });
                         submitted |=
                             repeat.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                         Some(self.confirm.as_str())

@@ -1669,6 +1669,15 @@ fn map_icon_cell(ui: &mut egui::Ui, icon: MapIcon, tip: &str, divider: bool) -> 
         );
     }
     paint_map_icon(painter, icon, rect.center(), theme::TEXT);
+    // Keyboard focus on a painted icon: a 2 px accent ring.
+    if response.has_focus() {
+        painter.rect_stroke(
+            rect.shrink(4.0),
+            egui::CornerRadius::same(12),
+            egui::Stroke::new(2.0_f32, theme::ACCENT),
+            egui::StrokeKind::Inside,
+        );
+    }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
     response.on_hover_text(tip)
 }

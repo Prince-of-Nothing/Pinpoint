@@ -157,11 +157,22 @@ pub(crate) fn draw_tab_bar(
                                     theme::ACCENT_INK,
                                 );
                             }
+                            // Keyboard focus on a painted tab: a 2 px accent ring.
+                            if response.has_focus() {
+                                painter.rect_stroke(
+                                    rect.shrink(1.0),
+                                    egui::CornerRadius::same(16),
+                                    egui::Stroke::new(2.0_f32, theme::ACCENT),
+                                    egui::StrokeKind::Inside,
+                                );
+                            }
                             let accessible = tab_accessible_label(tab, unread);
+                            // Announced as a button that is selected, not only coloured.
                             response.widget_info(|| {
-                                egui::WidgetInfo::labeled(
+                                egui::WidgetInfo::selected(
                                     egui::WidgetType::Button,
                                     true,
+                                    selected,
                                     accessible.clone(),
                                 )
                             });
@@ -261,7 +272,11 @@ pub(crate) fn draw_people_switch(
                     ))
                     .min_size(egui::vec2(width, TAB_HEIGHT))
                     .corner_radius(egui::CornerRadius::same(10));
-            if ui.add(button).clicked() && !selected {
+            let response = ui.add(button);
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, label)
+            });
+            if response.clicked() && !selected {
                 chosen = Some(screen);
             }
         }
@@ -273,7 +288,7 @@ pub(crate) fn draw_people_switch(
 /// holds Account and the tools that are not tabs.
 pub(crate) fn avatar_button(ui: &mut egui::Ui, full_name: Option<&str>) -> egui::Response {
     let letter = avatar_initial(full_name).to_string();
-    ui.add(
+    let response = ui.add(
         egui::Button::new(
             RichText::new(letter)
                 .size(18.0)
@@ -283,8 +298,21 @@ pub(crate) fn avatar_button(ui: &mut egui::Ui, full_name: Option<&str>) -> egui:
         .fill(theme::ACCENT)
         .min_size(egui::vec2(44.0, 44.0))
         .corner_radius(egui::CornerRadius::same(22)),
-    )
-    .on_hover_text("Account and more")
+    );
+    // The letter alone says nothing; the name says whose menu it opens.
+    let spoken = account_menu_label(full_name);
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, spoken.clone()));
+    response.on_hover_text("Account and more")
+}
+
+/// What a screen reader says for the avatar: "Account menu", with the name
+/// when there is one.
+pub(crate) fn account_menu_label(full_name: Option<&str>) -> String {
+    match full_name.map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) => format!("Account menu, {name}"),
+        None => "Account menu".to_string(),
+    }
 }
 
 /// The badge on a tab, if it has one. Only Chats carries unread messages.
@@ -481,6 +509,13 @@ mod tests {
     #[test]
     fn large_counts_cap_at_nine_plus() {
         assert_eq!(unread_badge(PhoneTab::Chats, 12).as_deref(), Some("9+"));
+    }
+
+    #[test]
+    fn the_avatar_is_announced_as_the_account_menu_with_the_name() {
+        assert_eq!(account_menu_label(Some(" Ada ")), "Account menu, Ada");
+        assert_eq!(account_menu_label(Some("  ")), "Account menu");
+        assert_eq!(account_menu_label(None), "Account menu");
     }
 
     #[test]

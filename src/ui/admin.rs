@@ -134,13 +134,14 @@ impl PinpointAppUI {
             .default_open(false)
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label("Email");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.admin.new_email)
-                            .hint_text("name@example.com")
-                            .char_limit(254)
-                            .desired_width(200.0),
-                    );
+                    theme::labelled_field(ui, "Email", |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.admin.new_email)
+                                .hint_text("name@example.com")
+                                .char_limit(254)
+                                .desired_width(200.0),
+                        )
+                    });
                     ui.label("Full name");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.admin.new_name)
@@ -266,12 +267,12 @@ impl PinpointAppUI {
                         if user["must_change_password"].as_bool().unwrap_or(false) {
                             ui.label(
                                 RichText::new("must change password")
-                                    .size(10.0)
+                                    .size(12.0)
                                     .color(theme::ACCENT),
                             );
                         }
                         if user["mfa_enabled"].as_bool().unwrap_or(false) {
-                            ui.label(RichText::new("MFA").size(10.0).color(theme::SUCCESS));
+                            ui.label(RichText::new("MFA").size(12.0).color(theme::SUCCESS));
                         }
                         egui::ComboBox::from_id_salt(("admin_role", id))
                             .selected_text(&role)
@@ -374,7 +375,7 @@ impl PinpointAppUI {
                         if let Some(detail) = &entry.detail {
                             ui.label(RichText::new(detail).size(11.0));
                         }
-                        ui.label(RichText::new(&entry.created_at).size(10.0));
+                        ui.label(RichText::new(&entry.created_at).size(12.0));
                     });
                     ui.separator();
                 }
@@ -497,34 +498,35 @@ impl PinpointAppUI {
 
         theme::card(ui, |ui| {
             if !forced {
-                ui.label("Current password");
                 ui.add_space(4.0);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.account.password_current)
-                        .password(true)
-                        .hint_text("Current Password")
-                        .char_limit(128)
-                        .desired_width(250.0),
-                );
+                theme::labelled_field(ui, "Current password", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.account.password_current)
+                            .password(true)
+                            .char_limit(128)
+                            .desired_width(250.0),
+                    )
+                });
                 ui.add_space(8.0);
             }
-            ui.label("New password");
             ui.add_space(4.0);
-            ui.add(
-                egui::TextEdit::singleline(&mut self.account.password_new)
-                    .password(true)
-                    .hint_text("New Password")
-                    .char_limit(128)
-                    .desired_width(250.0),
-            );
+            theme::labelled_field(ui, "New password", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.account.password_new)
+                        .password(true)
+                        .char_limit(128)
+                        .desired_width(250.0),
+                )
+            });
             ui.add_space(8.0);
-            ui.add(
-                egui::TextEdit::singleline(&mut self.account.password_confirm)
-                    .password(true)
-                    .hint_text("Confirm New Password")
-                    .char_limit(128)
-                    .desired_width(250.0),
-            );
+            theme::labelled_field(ui, "Confirm new password", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.account.password_confirm)
+                        .password(true)
+                        .char_limit(128)
+                        .desired_width(250.0),
+                )
+            });
             ui.add_space(16.0);
             if ui.button("Update Password").clicked() {
                 let current = self.account.password_current.trim().to_string();

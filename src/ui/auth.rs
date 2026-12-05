@@ -31,27 +31,32 @@ impl PinpointAppUI {
                 ui.label("Sign in");
                 ui.add_space(8.0);
                 let field_width = if compact { 300.0 } else { 250.0 };
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.auth.login_email)
-                        .hint_text("Email")
-                        .char_limit(254)
-                        .desired_width(field_width),
-                );
+                theme::labelled_field(ui, "Email", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.auth.login_email)
+                            .hint_text("you@example.com")
+                            .char_limit(254)
+                            .desired_width(field_width),
+                    )
+                });
                 ui.add_space(8.0);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.auth.login_password)
-                        .password(true)
-                        .hint_text("Password")
-                        .char_limit(128)
-                        .desired_width(field_width),
-                );
+                theme::labelled_field(ui, "Password", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.auth.login_password)
+                            .password(true)
+                            .char_limit(128)
+                            .desired_width(field_width),
+                    )
+                });
                 ui.add_space(8.0);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.auth.login_totp)
-                        .hint_text("Authenticator code (if MFA is on)")
-                        .char_limit(6)
-                        .desired_width(field_width),
-                );
+                theme::labelled_field(ui, "Authenticator code (if MFA is on)", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.auth.login_totp)
+                            .hint_text("6 digits")
+                            .char_limit(6)
+                            .desired_width(field_width),
+                    )
+                });
                 ui.add_space(16.0);
                 if theme::primary_button(ui, "Sign in").clicked()
                     && !self.auth.login_email.is_empty()
@@ -108,12 +113,13 @@ impl PinpointAppUI {
                 ui.add_space(8.0);
                 theme::card(ui, |ui| {
                     ui.label("Recover anonymous account");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.auth.recover_code_input)
-                            .hint_text("Recovery code")
-                            .char_limit(64)
-                            .desired_width(field_width),
-                    );
+                    theme::labelled_field(ui, "Recovery code", |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.auth.recover_code_input)
+                                .char_limit(64)
+                                .desired_width(field_width),
+                        )
+                    });
                     ui.horizontal(|ui| {
                         if theme::primary_button(ui, "Recover").clicked()
                             && !self.auth.recover_code_input.trim().is_empty()
@@ -213,27 +219,30 @@ impl PinpointAppUI {
                 ui.label("New to Pinpoint?");
                 ui.add_space(10.0);
                 let field_width = if compact { 300.0 } else { 200.0 };
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.auth.register_email)
-                        .hint_text("Email")
-                        .char_limit(254)
-                        .desired_width(field_width),
-                );
+                theme::labelled_field(ui, "Email", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.auth.register_email)
+                            .char_limit(254)
+                            .desired_width(field_width),
+                    )
+                });
                 ui.add_space(5.0);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.auth.register_password)
-                        .password(true)
-                        .hint_text("Password")
-                        .char_limit(128)
-                        .desired_width(field_width),
-                );
+                theme::labelled_field(ui, "Password", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.auth.register_password)
+                            .password(true)
+                            .char_limit(128)
+                            .desired_width(field_width),
+                    )
+                });
                 ui.add_space(5.0);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.auth.register_full_name)
-                        .hint_text("Full Name")
-                        .char_limit(100)
-                        .desired_width(field_width),
-                );
+                theme::labelled_field(ui, "Full name", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.auth.register_full_name)
+                            .char_limit(100)
+                            .desired_width(field_width),
+                    )
+                });
                 ui.add_space(10.0);
 
                 ui.horizontal_wrapped(|ui| {

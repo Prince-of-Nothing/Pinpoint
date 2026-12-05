@@ -260,14 +260,15 @@ impl super::PinpointAppUI {
                             }
                         });
                         ui.add_space(4.0);
-                        ui.label(RichText::new("Label (optional)").strong());
-                        ui.add(
-                            egui::TextEdit::singleline(&mut sheet.label)
-                                .id(egui::Id::new("share_label"))
-                                .hint_text("e.g. Work trip")
-                                .char_limit(120)
-                                .desired_width(260.0),
-                        );
+                        theme::labelled_field(ui, "Label (optional)", |ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut sheet.label)
+                                    .id(egui::Id::new("share_label"))
+                                    .hint_text("e.g. Work trip")
+                                    .char_limit(120)
+                                    .desired_width(260.0),
+                            )
+                        });
                         ui.add_space(4.0);
                         ui.label(RichText::new("For how long").strong());
                         ui.horizontal_wrapped(|ui| {
@@ -325,7 +326,7 @@ impl super::PinpointAppUI {
                                 "Currently: {}",
                                 if sheet.enabled { "sharing" } else { "paused" }
                             ))
-                            .size(10.0)
+                            .size(12.0)
                             .color(accent),
                         );
                     });

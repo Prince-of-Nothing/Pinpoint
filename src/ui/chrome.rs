@@ -38,14 +38,22 @@ impl PinpointAppUI {
             ui.horizontal(|ui| {
                 // Signed in, the lead is the avatar that opens the menu with
                 // Account; signed out, it stays the plain menu button.
+                // The two icon-only leads are named, so a screen reader says what
+                // they do rather than reading the arrow or the three bars.
                 let lead_clicked = if auth_screen {
-                    ui.add(egui::Button::new("←").min_size(egui::vec2(44.0, 44.0)))
-                        .clicked()
+                    let back = ui.add(egui::Button::new("←").min_size(egui::vec2(44.0, 44.0)));
+                    back.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Back")
+                    });
+                    back.clicked()
                 } else if signed_in {
                     phone_tabs::avatar_button(ui, avatar_name.as_deref()).clicked()
                 } else {
-                    ui.add(egui::Button::new("☰").min_size(egui::vec2(44.0, 44.0)))
-                        .clicked()
+                    let menu = ui.add(egui::Button::new("☰").min_size(egui::vec2(44.0, 44.0)));
+                    menu.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Menu")
+                    });
+                    menu.clicked()
                 };
                 if lead_clicked {
                     if auth_screen {
@@ -279,24 +287,25 @@ impl PinpointAppUI {
             theme::card(ui, |ui| {
                 ui.label(i18n::t(lang, key::SIGN_IN));
                 ui.add_space(8.0);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.auth.login_email)
-                        .hint_text("Email")
-                        .desired_width(250.0),
-                );
+                theme::labelled_field(ui, "Email", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.auth.login_email).desired_width(250.0),
+                    )
+                });
                 ui.add_space(8.0);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.auth.login_password)
-                        .password(true)
-                        .hint_text("Password")
-                        .desired_width(250.0),
-                );
+                theme::labelled_field(ui, "Password", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.auth.login_password)
+                            .password(true)
+                            .desired_width(250.0),
+                    )
+                });
                 ui.add_space(8.0);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.auth.login_totp)
-                        .hint_text("Authenticator code (if MFA is on)")
-                        .desired_width(250.0),
-                );
+                theme::labelled_field(ui, "Authenticator code (if MFA is on)", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.auth.login_totp).desired_width(250.0),
+                    )
+                });
                 ui.add_space(16.0);
                 if ui.button(i18n::t(lang, key::SIGN_IN)).clicked()
                     && !self.auth.login_email.is_empty()

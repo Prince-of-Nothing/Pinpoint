@@ -66,13 +66,14 @@ impl PinpointAppUI {
                             .color(theme::MUTED),
                     );
                     ui.add_space(20.0);
-                    let response = ui.add(
-                        egui::TextEdit::singleline(&mut self.pin.input)
-                            .password(true)
-                            .char_limit(12)
-                            .hint_text("PIN")
-                            .desired_width(160.0),
-                    );
+                    let response = theme::labelled_field(ui, "PIN", |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.pin.input)
+                                .password(true)
+                                .char_limit(12)
+                                .desired_width(160.0),
+                        )
+                    });
                     if self.pin.focus_requested {
                         response.request_focus();
                         self.pin.focus_requested = false;

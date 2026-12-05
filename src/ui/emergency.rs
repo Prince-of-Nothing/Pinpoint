@@ -35,16 +35,20 @@ impl PinpointAppUI {
             );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.emergency.lat)
-                        .hint_text("Latitude")
-                        .desired_width(110.0),
-                );
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.emergency.lon)
-                        .hint_text("Longitude")
-                        .desired_width(110.0),
-                );
+                theme::labelled_field(ui, "Latitude", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.emergency.lat)
+                            .hint_text("e.g. 41.89")
+                            .desired_width(110.0),
+                    )
+                });
+                theme::labelled_field(ui, "Longitude", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.emergency.lon)
+                            .hint_text("e.g. -87.63")
+                            .desired_width(110.0),
+                    )
+                });
             });
             ui.add_space(4.0);
             let alert = egui::Button::new(

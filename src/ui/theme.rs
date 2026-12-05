@@ -255,6 +255,18 @@ pub fn caption(ui: &mut egui::Ui, text: impl Into<String>) {
     ui.label(RichText::new(text.into()).size(12.0).color(MUTED));
 }
 
+/// A visible name above a text field. The placeholder disappears once the user
+/// types, so it cannot be the only label. The name is also linked to the field,
+/// so a screen reader announces it when the field takes focus.
+pub fn labelled_field(
+    ui: &mut egui::Ui,
+    name: &str,
+    add_field: impl FnOnce(&mut egui::Ui) -> egui::Response,
+) -> egui::Response {
+    let name_response = ui.label(RichText::new(name).size(13.0).color(MUTED));
+    add_field(ui).labelled_by(name_response.id)
+}
+
 /// The single accent action of a card or screen.
 pub fn primary_button(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
     let text = RichText::new(text.into()).strong().color(ACCENT_INK);

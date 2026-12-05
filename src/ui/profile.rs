@@ -40,7 +40,7 @@ impl PinpointAppUI {
             RichText::new(
                 "HTTPS is required for any server except localhost. Changing the server signs you out.",
             )
-            .size(10.0)
+            .size(12.0)
             .color(theme::MUTED),
         );
     }
@@ -159,7 +159,7 @@ impl PinpointAppUI {
                     "At most once a day. Only GitHub's public releases feed is requested; no \
                      account, location or friend data is sent.",
                 )
-                .size(10.0)
+                .size(12.0)
                 .color(theme::MUTED),
             );
         });
@@ -273,7 +273,7 @@ impl PinpointAppUI {
                         "Only while signed in. Latest location is overwritten; your private trail stays on your account. \
                          Android may stop the service when the app is force-stopped.",
                     )
-                    .size(10.0)
+                    .size(12.0)
                     .color(theme::MUTED),
                 );
             });
@@ -327,20 +327,22 @@ impl PinpointAppUI {
                 );
             }
             ui.add_space(4.0);
-            ui.add(
-                egui::TextEdit::singleline(&mut self.pin.setup)
-                    .password(true)
-                    .char_limit(12)
-                    .hint_text("New PIN")
-                    .desired_width(140.0),
-            );
-            ui.add(
-                egui::TextEdit::singleline(&mut self.pin.setup_confirm)
-                    .password(true)
-                    .char_limit(12)
-                    .hint_text("Confirm PIN")
-                    .desired_width(140.0),
-            );
+            theme::labelled_field(ui, "New PIN", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.pin.setup)
+                        .password(true)
+                        .char_limit(12)
+                        .desired_width(140.0),
+                )
+            });
+            theme::labelled_field(ui, "Confirm PIN", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.pin.setup_confirm)
+                        .password(true)
+                        .char_limit(12)
+                        .desired_width(140.0),
+                )
+            });
             let action = if self.pin.enabled {
                 "Change PIN"
             } else {
@@ -367,7 +369,7 @@ impl PinpointAppUI {
             }
             ui.label(
                 RichText::new("The PIN is stored only as an Argon2id hash on this device.")
-                    .size(10.0)
+                    .size(12.0)
                     .color(theme::MUTED),
             );
             ui.label(
@@ -375,7 +377,7 @@ impl PinpointAppUI {
                     "Casual privacy lock only: it does not encrypt app data. The retry delay \
                      is persisted on this device, so force-stopping the app does not clear it.",
                 )
-                .size(10.0)
+                .size(12.0)
                 .color(theme::MUTED),
             );
             #[cfg(target_os = "android")]
@@ -399,13 +401,13 @@ impl PinpointAppUI {
                         RichText::new(
                             "Fingerprint or face can unlock the app; the PIN remains the fallback.",
                         )
-                        .size(10.0)
+                        .size(12.0)
                         .color(theme::MUTED),
                     );
                 } else {
                     ui.label(
                         RichText::new("No enrolled biometrics are available on this device.")
-                            .size(10.0)
+                            .size(12.0)
                             .color(theme::MUTED),
                     );
                 }
@@ -427,12 +429,13 @@ impl PinpointAppUI {
                 ui.label(
                     "MFA is ON for this account. Enter a current authenticator code to disable it.",
                 );
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.account.mfa_code)
-                        .hint_text("6-digit code")
-                        .char_limit(6)
-                        .desired_width(140.0),
-                );
+                theme::labelled_field(ui, "Authenticator code", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.account.mfa_code)
+                            .char_limit(6)
+                            .desired_width(140.0),
+                    )
+                });
                 if ui.button("Disable MFA").clicked() && self.account.mfa_code.trim().len() == 6 {
                     let code = self.account.mfa_code.clone();
                     let app = Arc::clone(&self.app);
@@ -446,12 +449,13 @@ impl PinpointAppUI {
                     "Scan this secret in your authenticator app, then enter the 6-digit code:",
                 );
                 ui.monospace(&secret);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.account.mfa_code)
-                        .hint_text("6-digit code")
-                        .char_limit(6)
-                        .desired_width(140.0),
-                );
+                theme::labelled_field(ui, "Authenticator code", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.account.mfa_code)
+                            .char_limit(6)
+                            .desired_width(140.0),
+                    )
+                });
                 if theme::primary_button(ui, "Verify & enable").clicked()
                     && !self.account.mfa_code.trim().is_empty()
                 {
@@ -567,7 +571,7 @@ impl PinpointAppUI {
                 RichText::new(
                     "Send report uses the backend; Email report opens your mail app and works without a server.",
                 )
-                .size(10.0),
+                .size(12.0),
             );
         });
         ui.add_space(8.0);

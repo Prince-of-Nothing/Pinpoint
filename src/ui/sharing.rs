@@ -153,18 +153,15 @@ impl PinpointAppUI {
             });
 
             ui.add_space(4.0);
-            if compact {
-                ui.label("Expires in (hours, blank = never):");
-            }
-            ui.horizontal(|ui| {
-                if !compact {
-                    ui.label("Expires in (hours, blank = never):");
-                }
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.sharing.duration)
-                        .hint_text("e.g. 24")
-                        .desired_width(70.0),
-                );
+            // Wraps on a narrow phone; the name is linked to the field either way.
+            ui.horizontal_wrapped(|ui| {
+                theme::labelled_field(ui, "Expires in (hours, blank = never)", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.sharing.duration)
+                            .hint_text("e.g. 24")
+                            .desired_width(70.0),
+                    )
+                });
             });
 
             ui.add_space(12.0);
@@ -219,14 +216,25 @@ impl PinpointAppUI {
                         ui.colored_label(
                             precision_color,
                             format!(
-                                "{label_text}{} sharing {} (expires: {})",
+                                "{label_text}{} sharing, {} · {}",
                                 share.direction,
-                                share.precision_level,
-                                share.expires_at.clone().unwrap_or("never".to_string())
+                                precision_words(&share.precision_level),
+                                expiry_words(share.expires_at.as_deref())
                             ),
                         );
-                        let label = if is_active { "Pause" } else { "Resume" };
-                        if ui.button(label).clicked() {
+                        // Each row's buttons name the share they act on, so a
+                        // screen reader does not hear "Pause" three times over.
+                        let who = share_name(share.label.as_deref(), &share.direction);
+                        let toggle = if is_active { "Pause" } else { "Resume" };
+                        let toggled = ui.button(toggle);
+                        toggled.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::WidgetType::Button,
+                                true,
+                                format!("{toggle} share: {who}"),
+                            )
+                        });
+                        if toggled.clicked() {
                             self.spawn_action(
                                 PendingAction::ToggleShare {
                                     share_id,
@@ -235,13 +243,93 @@ impl PinpointAppUI {
                                 ctx,
                             );
                         }
-                        if ui.button("Delete").clicked() {
-                            self.spawn_action(PendingAction::DeleteShare { share_id }, ctx);
+                        // Delete asks once before it stops the share.
+                        let confirm_id = egui::Id::new(("share_delete_confirm", share_id));
+                        let confirming =
+                            ui.data(|d| d.get_temp::<bool>(confirm_id).unwrap_or(false));
+                        if confirming {
+                            ui.colored_label(
+                                theme::DANGER,
+                                format!("Delete share {who}? It cannot be undone."),
+                            );
+                            if ui.button("Yes, delete").clicked() {
+                                ui.data_mut(|d| d.insert_temp(confirm_id, false));
+                                self.spawn_action(PendingAction::DeleteShare { share_id }, ctx);
+                            }
+                            if ui.button("Cancel").clicked() {
+                                ui.data_mut(|d| d.insert_temp(confirm_id, false));
+                            }
+                        } else {
+                            let delete = ui.button("Delete");
+                            delete.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::Button,
+                                    true,
+                                    format!("Delete share: {who}"),
+                                )
+                            });
+                            if delete.clicked() {
+                                ui.data_mut(|d| d.insert_temp(confirm_id, true));
+                            }
                         }
                     });
                 }
             }
         });
+    }
+}
+
+/// The name a screen reader gives a share's buttons: the share's own label
+/// when it has one, otherwise its direction.
+pub(crate) fn share_name(label: Option<&str>, direction: &str) -> String {
+    label
+        .map(str::trim)
+        .filter(|label| !label.is_empty())
+        .unwrap_or(direction)
+        .to_string()
+}
+
+/// A share's precision in plain words, not the stored value.
+pub(crate) fn precision_words(level: &str) -> &'static str {
+    match level {
+        "exact" => "exact location",
+        "approximate" => "approximate area",
+        "city_only" => "city only",
+        _ => "precision unknown",
+    }
+}
+
+/// When a share ends, in plain words. Only a share with no end date is "never".
+pub(crate) fn expiry_words(expires_at: Option<&str>) -> String {
+    match expires_at.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(when) => format!("expires {when}"),
+        None => "never expires".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod wording_tests {
+    use super::*;
+
+    #[test]
+    fn precision_is_said_in_words() {
+        assert_eq!(precision_words("city_only"), "city only");
+        assert_eq!(precision_words("approximate"), "approximate area");
+        assert_eq!(precision_words("exact"), "exact location");
+    }
+
+    #[test]
+    fn a_share_without_an_end_date_says_never() {
+        assert_eq!(expiry_words(None), "never expires");
+        assert_eq!(expiry_words(Some("  ")), "never expires");
+        assert_eq!(expiry_words(Some("2026-12-06")), "expires 2026-12-06");
+    }
+
+    #[test]
+    fn buttons_name_the_share_by_its_label_or_direction() {
+        assert_eq!(share_name(Some(" Work trip "), "outgoing"), "Work trip");
+        assert_eq!(share_name(Some(" "), "outgoing"), "outgoing");
+        assert_eq!(share_name(None, "incoming"), "incoming");
     }
 }
 

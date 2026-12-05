@@ -512,6 +512,15 @@ pub async fn delete_me(
     // Do not write a new audit row after erasure: the append-only audit table
     // can reject the cleanup DELETE, so a row written here would outlive the
     // account. Admin-initiated deletions are still audited under the admin.
+    // Recorded before the erasure, while the account's handle can still be read.
+    super::admin_handlers::record_admin_action(
+        &state,
+        cu.user_id,
+        "user.self_delete",
+        &format!("user:{}", cu.user_id),
+        None,
+    )
+    .await;
     if state.erase_account(cu.user_id).await.is_none() {
         return error_envelope("USER_NOT_FOUND", "User not found.");
     }

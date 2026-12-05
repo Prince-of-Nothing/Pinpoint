@@ -625,6 +625,14 @@ pub async fn mfa_verify(
         return invalid_mfa_code();
     }
     set_mfa_memory(&state, cu.user_id, Some(secret), true, step);
+    super::admin_handlers::record_admin_action(
+        &state,
+        cu.user_id,
+        "user.mfa_enable",
+        &format!("user:{}", cu.user_id),
+        None,
+    )
+    .await;
     (StatusCode::OK, Json(json!({ "mfa_enabled": true }))).into_response()
 }
 
@@ -683,6 +691,14 @@ pub async fn mfa_disable(
         return invalid_mfa_code();
     }
     set_mfa_memory(&state, cu.user_id, None, false, 0);
+    super::admin_handlers::record_admin_action(
+        &state,
+        cu.user_id,
+        "user.mfa_disable",
+        &format!("user:{}", cu.user_id),
+        None,
+    )
+    .await;
     (StatusCode::OK, Json(json!({ "mfa_enabled": false }))).into_response()
 }
 
@@ -793,6 +809,14 @@ pub async fn change_password(
             "The password changed while this request was running. Sign in again and retry.",
         );
     }
+    super::admin_handlers::record_admin_action(
+        &state,
+        cu.user_id,
+        "user.password_change",
+        &format!("user:{}", cu.user_id),
+        verified_must_change.then_some("forced"),
+    )
+    .await;
     // Revoke every session for the user (regular + forced change).
     state.delete_user_sessions(cu.user_id).await;
     let mut resp = (
@@ -864,6 +888,15 @@ pub async fn revoke_session(
         return error_envelope("NOT_FOUND", "session not found");
     };
     let revoking_current = target.session_id == cu.session_id;
+    let prefix: String = target.session_id.chars().take(8).collect();
+    super::admin_handlers::record_admin_action(
+        &state,
+        cu.user_id,
+        "user.session_revoke",
+        &format!("user:{}/session:{prefix}", cu.user_id),
+        None,
+    )
+    .await;
     state.delete_session(&target.session_id).await;
     let mut resp = (
         StatusCode::OK,
@@ -884,6 +917,14 @@ pub async fn logout_all(
     let Some(Extension(cu)) = cu else {
         return unauthenticated();
     };
+    super::admin_handlers::record_admin_action(
+        &state,
+        cu.user_id,
+        "user.sessions_revoke_all",
+        &format!("user:{}", cu.user_id),
+        None,
+    )
+    .await;
     state.delete_user_sessions(cu.user_id).await;
     let mut resp = (
         StatusCode::OK,
@@ -1136,6 +1177,14 @@ pub async fn anonymous_recover(
         }
     }
 
+    super::admin_handlers::record_admin_action(
+        &state,
+        user.id,
+        "user.recover",
+        &format!("user:{}", user.id),
+        None,
+    )
+    .await;
     let (session_id, csrf) = state.create_session(user.id, "anonymous", false).await;
     anonymous_response(
         StatusCode::OK,
@@ -1549,6 +1598,91 @@ mod registration_tests {
         ));
         assert!(must_change);
         assert_eq!(hash.as_deref(), Some("old"));
+    }
+
+    #[tokio::test]
+    async fn self_service_security_changes_are_audited() {
+        let state = AppState::new();
+        let app = crate::server::router(state.clone());
+        let response = post_json(
+            &app,
+            "/api/v1/auth/register",
+            "",
+            "",
+            json!({
+                "email": "audited@example.com",
+                "password": "StrongPass!2026",
+                "full_name": "Audited User"
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let cookie = response_cookie(&response);
+        let csrf = json_body(response).await["csrf_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // Promote the account so it can read the audit log. The router shares the store.
+        {
+            let mut store = state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for user in store.users.iter_mut() {
+                user.role = "admin".to_string();
+            }
+        }
+
+        let response = post_json(&app, "/api/v1/auth/mfa/enroll", &cookie, &csrf, json!({})).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let secret = json_body(response).await["secret"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let now = chrono::Utc::now().timestamp() as u64;
+        let first = crate::security::mfa::totp(&secret, now).unwrap();
+        let response = post_json(
+            &app,
+            "/api/v1/auth/mfa/verify",
+            &cookie,
+            &csrf,
+            json!({ "code": first }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let next = crate::security::mfa::totp(&secret, now + 30).unwrap();
+        let response = post_json(
+            &app,
+            "/api/v1/auth/mfa/disable",
+            &cookie,
+            &csrf,
+            json!({ "code": next }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/admin/audit")
+                    .header("cookie", &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = json_body(response).await;
+        let actions: Vec<&str> = body["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|entry| entry["action"].as_str())
+            .collect();
+        assert!(actions.contains(&"user.mfa_enable"), "{actions:?}");
+        assert!(actions.contains(&"user.mfa_disable"), "{actions:?}");
     }
 
     #[tokio::test]

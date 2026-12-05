@@ -190,6 +190,14 @@ pub async fn request_change(
                 "The code could not be sent. Try again later.",
             );
         }
+        super::admin_handlers::record_admin_action(
+            &state,
+            cu.user_id,
+            "user.email_change_request",
+            &format!("user:{}", cu.user_id),
+            None,
+        )
+        .await;
     }
     (
         StatusCode::ACCEPTED,
@@ -278,6 +286,14 @@ pub async fn confirm_change(
         user.email = pending.new_email.clone();
         user.clone()
     };
+    super::admin_handlers::record_admin_action(
+        &state,
+        cu.user_id,
+        "user.email_change",
+        &format!("user:{}", cu.user_id),
+        None,
+    )
+    .await;
     (StatusCode::OK, Json(user_json(&updated))).into_response()
 }
 

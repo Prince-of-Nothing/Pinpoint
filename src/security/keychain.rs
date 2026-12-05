@@ -16,7 +16,7 @@
 use aead::{Aead, KeyInit};
 use anyhow::{bail, Result};
 use rand::Rng;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Unified keychain trait for storing and retrieving secrets.
 ///
@@ -255,13 +255,20 @@ const PASSPHRASE_CHECK_VALUE: &[u8] = b"pinpoint-keychain-passphrase-check-v1";
 /// - Windows refuses it. The owner chose this stricter policy on 2026-12-04, so
 ///   no secret is written to the app-data folder and the app keeps its key in
 ///   memory only.
+/// - macOS refuses it too, as the keychain plan says: no secret on disk without
+///   the native store.
 /// - Linux answers [`PassphraseRequired`]. The launch prompt then asks for the
 ///   passphrase and opens [`open_with_passphrase`].
+/// - Android wraps the master key with an AES key in Android Keystore. Only the
+///   wrapped form is written, see [`load_or_create_wrapped_master_key`].
 /// - Other platforms keep [`FileKeychain`] with a `master.key` in `dir`
-///   (owner-only on Unix) until their own policy is set.
+///   (owner-only on Unix).
 fn open_fallback(dir: Option<PathBuf>) -> Result<Box<dyn Keychain>> {
     if cfg!(windows) {
         bail!("Windows Credential Manager is unavailable; no secret is stored on disk");
+    }
+    if cfg!(target_os = "macos") {
+        bail!("the macOS Keychain is unavailable; no secret is stored on disk");
     }
     let dir = match dir {
         Some(d) => d,
@@ -270,8 +277,113 @@ fn open_fallback(dir: Option<PathBuf>) -> Result<Box<dyn Keychain>> {
     if cfg!(target_os = "linux") {
         return Err(PassphraseRequired.into());
     }
-    let master_key = load_or_create_master_key(&dir.join("master.key"))?;
+    let master_key = if cfg!(target_os = "android") {
+        load_or_create_wrapped_master_key(&dir, &KeystoreWrap)?
+    } else {
+        load_or_create_master_key(&dir.join(MASTER_KEY_FILE))?
+    };
     Ok(Box::new(FileKeychain::new(dir, master_key)?))
+}
+
+/// The plain master key file of earlier builds (and of the non-Android fallback).
+const MASTER_KEY_FILE: &str = "master.key";
+
+/// The master key on Android, wrapped by a Keystore key that cannot be exported.
+const WRAPPED_MASTER_KEY_FILE: &str = "master.key.wrapped";
+
+/// Wraps and unwraps the master key with a key the platform keeps for us.
+trait KeyWrap {
+    fn wrap(&self, plain: &[u8]) -> Result<Vec<u8>, String>;
+    fn unwrap(&self, wrapped: &[u8]) -> Result<Vec<u8>, String>;
+}
+
+/// Android Keystore, through `PinpointActivity` (see `KeystoreWrapper.java`).
+struct KeystoreWrap;
+
+impl KeyWrap for KeystoreWrap {
+    fn wrap(&self, plain: &[u8]) -> Result<Vec<u8>, String> {
+        crate::platform::android_keystore_wrap(plain)
+    }
+
+    fn unwrap(&self, wrapped: &[u8]) -> Result<Vec<u8>, String> {
+        crate::platform::android_keystore_unwrap(wrapped)
+    }
+}
+
+/// Load the Android master key from `dir`, or create it. Only the wrapped form
+/// is written to disk.
+///
+/// A plain `master.key` from an earlier build is migrated: the same key bytes
+/// are wrapped, the wrapped file is read back and checked, and only then is the
+/// plain file removed. An unopenable wrapped key is an error, and it is never
+/// replaced by a new key, because a new key would orphan every entry. A refused
+/// wrap writes nothing, so the key is never stored in plain form.
+fn load_or_create_wrapped_master_key(dir: &Path, wrap: &dyn KeyWrap) -> Result<[u8; 32]> {
+    std::fs::create_dir_all(dir).map_err(|e| anyhow::anyhow!("create dir: {e}"))?;
+    let wrapped_path = dir.join(WRAPPED_MASTER_KEY_FILE);
+    let plain_path = dir.join(MASTER_KEY_FILE);
+
+    if wrapped_path.exists() {
+        let blob =
+            std::fs::read(&wrapped_path).map_err(|e| anyhow::anyhow!("read wrapped key: {e}"))?;
+        let plain = wrap
+            .unwrap(&blob)
+            .map_err(|e| anyhow::anyhow!("the wrapped keychain key cannot be opened: {e}"))?;
+        let key = key_from_bytes(&plain)?;
+        // A plain copy left by an interrupted migration must not outlive the wrapped one.
+        remove_if_present(&plain_path)?;
+        return Ok(key);
+    }
+
+    let key: [u8; 32] = if plain_path.exists() {
+        let bytes =
+            std::fs::read(&plain_path).map_err(|e| anyhow::anyhow!("read master key: {e}"))?;
+        key_from_bytes(&bytes)?
+    } else {
+        rand::thread_rng().gen()
+    };
+
+    let blob = wrap
+        .wrap(&key)
+        .map_err(|e| anyhow::anyhow!("the keychain key cannot be wrapped: {e}"))?;
+    write_file_atomically(&wrapped_path, &blob)?;
+    let stored =
+        std::fs::read(&wrapped_path).map_err(|e| anyhow::anyhow!("read wrapped key: {e}"))?;
+    let reopened = wrap
+        .unwrap(&stored)
+        .map_err(|e| anyhow::anyhow!("the wrapped keychain key does not open: {e}"))?;
+    if reopened.as_slice() != key.as_slice() {
+        bail!("the wrapped keychain key does not reopen to the same key");
+    }
+    remove_if_present(&plain_path)?;
+    Ok(key)
+}
+
+fn key_from_bytes(bytes: &[u8]) -> Result<[u8; 32]> {
+    <[u8; 32]>::try_from(bytes).map_err(|_| anyhow::anyhow!("master key has the wrong length"))
+}
+
+fn remove_if_present(path: &Path) -> Result<()> {
+    if path.exists() {
+        std::fs::remove_file(path).map_err(|e| anyhow::anyhow!("remove plain master key: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Write `bytes` to a temporary file beside `path`, flush it, and rename it over
+/// `path`, so a crash never leaves a half-written key.
+fn write_file_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let tmp = path.with_extension("tmp");
+    {
+        let mut file =
+            std::fs::File::create(&tmp).map_err(|e| anyhow::anyhow!("write key: {e}"))?;
+        file.write_all(bytes)
+            .map_err(|e| anyhow::anyhow!("write key: {e}"))?;
+        file.sync_all()
+            .map_err(|e| anyhow::anyhow!("write key: {e}"))?;
+    }
+    std::fs::rename(&tmp, path).map_err(|e| anyhow::anyhow!("write key: {e}"))
 }
 
 /// Open the passphrase keychain in `dir`.
@@ -460,10 +572,107 @@ mod tests {
                 !dir.join("master.key").exists(),
                 "no plain key file on Linux"
             );
+        } else if cfg!(target_os = "macos") {
+            assert!(result.is_err(), "macOS must not fall back to a file store");
+            assert!(
+                !dir.exists(),
+                "no app-data folder or key file may be created"
+            );
+        } else if cfg!(target_os = "android") {
+            // The Keystore call only works on a device. Whatever it answers, no plain
+            // key may be written.
+            assert!(
+                !dir.join("master.key").exists(),
+                "no plain key file on Android"
+            );
         } else {
             assert!(result.is_ok(), "other platforms keep the file fallback");
             assert!(dir.join("master.key").exists());
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Stands in for Android Keystore: XOR with a fixed pad. It is not secure, but
+    /// it has the same shape, a blob that opens only through the wrapper.
+    struct PadWrap {
+        refuse: bool,
+    }
+
+    impl KeyWrap for PadWrap {
+        fn wrap(&self, plain: &[u8]) -> Result<Vec<u8>, String> {
+            if self.refuse {
+                return Err("Keystore refused".to_string());
+            }
+            Ok(plain.iter().map(|byte| byte ^ 0x5a).collect())
+        }
+
+        fn unwrap(&self, wrapped: &[u8]) -> Result<Vec<u8>, String> {
+            if self.refuse {
+                return Err("Keystore refused".to_string());
+            }
+            Ok(wrapped.iter().map(|byte| byte ^ 0x5a).collect())
+        }
+    }
+
+    #[test]
+    fn android_master_key_is_stored_only_wrapped() {
+        let dir = std::env::temp_dir().join(format!("pinpoint-wrap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let wrap = PadWrap { refuse: false };
+        let key = load_or_create_wrapped_master_key(&dir, &wrap).unwrap();
+        assert!(dir.join(WRAPPED_MASTER_KEY_FILE).exists());
+        assert!(!dir.join(MASTER_KEY_FILE).exists());
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let raw = std::fs::read(entry.unwrap().path()).unwrap();
+            assert!(!raw.windows(key.len()).any(|w| w == key.as_slice()));
+        }
+        assert_eq!(load_or_create_wrapped_master_key(&dir, &wrap).unwrap(), key);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn plain_master_key_from_an_earlier_android_build_is_wrapped() {
+        let dir = std::env::temp_dir().join(format!("pinpoint-wrap-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(MASTER_KEY_FILE), [9u8; 32]).unwrap();
+        let wrap = PadWrap { refuse: false };
+        let key = load_or_create_wrapped_master_key(&dir, &wrap).unwrap();
+        assert_eq!(key, [9u8; 32], "the same key bytes survive the migration");
+        assert!(
+            !dir.join(MASTER_KEY_FILE).exists(),
+            "the plain copy is removed"
+        );
+        assert!(dir.join(WRAPPED_MASTER_KEY_FILE).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unopenable_wrapped_key_is_an_error_not_a_new_key() {
+        let dir = std::env::temp_dir().join(format!("pinpoint-wrap-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(WRAPPED_MASTER_KEY_FILE), [1u8; 40]).unwrap();
+        // The wrapper opens the blob, but to 40 bytes, which is not a key.
+        let wrap = PadWrap { refuse: false };
+        assert!(load_or_create_wrapped_master_key(&dir, &wrap).is_err());
+        assert_eq!(
+            std::fs::read(dir.join(WRAPPED_MASTER_KEY_FILE)).unwrap(),
+            vec![1u8; 40],
+            "the unopenable blob is left in place"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_refused_wrap_writes_no_key_at_all() {
+        let dir =
+            std::env::temp_dir().join(format!("pinpoint-wrap-refused-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let wrap = PadWrap { refuse: true };
+        assert!(load_or_create_wrapped_master_key(&dir, &wrap).is_err());
+        assert!(!dir.join(WRAPPED_MASTER_KEY_FILE).exists());
+        assert!(!dir.join(MASTER_KEY_FILE).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

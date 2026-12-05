@@ -584,6 +584,19 @@ public class PinpointActivity extends NativeActivity {
         return PinpointLocationService.isRunning() ? 1 : 0;
     }
 
+    /**
+     * Called from Rust: wraps the fallback master key with the Keystore key.
+     * Returns null on failure, and Rust then refuses to store the key.
+     */
+    public byte[] keystoreWrap(byte[] plain) {
+        return KeystoreWrapper.wrapOrNull(plain);
+    }
+
+    /** Called from Rust: reverses {@link #keystoreWrap}. Returns null on failure. */
+    public byte[] keystoreUnwrap(byte[] wrapped) {
+        return KeystoreWrapper.unwrapOrNull(wrapped);
+    }
+
     /** Called from Rust once per frame; returns and clears the pending share. */
     public String consumeShare() {
         synchronized (shareLock) {

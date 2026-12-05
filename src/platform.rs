@@ -377,6 +377,31 @@ pub fn ensure_background_location_permission() -> LocationPermission {
     LocationPermission::Granted
 }
 
+/// Wrap `plain` with the Android Keystore key (SEC-47, #705). The result is what
+/// may be written to disk. It opens again only with that Keystore key, on this
+/// device.
+#[cfg(target_os = "android")]
+pub fn android_keystore_wrap(plain: &[u8]) -> Result<Vec<u8>, String> {
+    android_intent::keystore_call("keystoreWrap", plain)
+}
+
+/// Reverse [`android_keystore_wrap`]. Fails for a blob from another device or a
+/// Keystore key that was removed.
+#[cfg(target_os = "android")]
+pub fn android_keystore_unwrap(wrapped: &[u8]) -> Result<Vec<u8>, String> {
+    android_intent::keystore_call("keystoreUnwrap", wrapped)
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn android_keystore_wrap(_plain: &[u8]) -> Result<Vec<u8>, String> {
+    Err("Android Keystore exists only on Android".to_string())
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn android_keystore_unwrap(_wrapped: &[u8]) -> Result<Vec<u8>, String> {
+    Err("Android Keystore exists only on Android".to_string())
+}
+
 /// Whether the device exposes an enrolled biometric prompt.
 #[cfg(target_os = "android")]
 pub fn android_biometric_supported() -> bool {
@@ -1121,8 +1146,39 @@ mod android_service {
 #[cfg(target_os = "android")]
 mod android_intent {
     use anyhow::anyhow;
-    use jni::objects::{JObject, JString};
+    use jni::objects::{JByteArray, JObject, JString};
     use jni::refs::Global;
+
+    /// Call `PinpointActivity.keystoreWrap` or `keystoreUnwrap` with `input`. Java
+    /// returns null when Keystore refuses, and that is an error here.
+    pub(super) fn keystore_call(method: &str, input: &[u8]) -> Result<Vec<u8>, String> {
+        with_activity(|env, activity| -> anyhow::Result<Vec<u8>> {
+            let activity_obj: &JObject = activity.as_ref();
+            let argument = env
+                .byte_array_from_slice(input)
+                .map_err(|error| anyhow!("keystore argument: {error}"))?;
+            let runtime = jni::signature::RuntimeMethodSignature::from_str("([B)[B")?;
+            let signature = jni::signature::MethodSignature::from(&runtime);
+            let reply = env
+                .call_method(
+                    activity_obj,
+                    jni::strings::JNIString::from(method),
+                    signature,
+                    &[JValue::Object(argument.as_ref())],
+                )
+                .map_err(|error| anyhow!("{method}: {error}"))?
+                .l()?;
+            if reply.is_null() {
+                anyhow::bail!("Keystore refused the request");
+            }
+            let reply = env
+                .as_cast::<JByteArray>(&reply)
+                .map_err(|error| anyhow!("keystore reply: {error}"))?;
+            env.convert_byte_array(&reply)
+                .map_err(|error| anyhow!("keystore reply bytes: {error}"))
+        })
+        .map_err(|error| format!("Android Keystore: {error}"))
+    }
     use jni::JValue;
     use std::sync::Mutex;
 

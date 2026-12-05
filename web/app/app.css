@@ -585,7 +585,7 @@ body:has(#app-panel:not(.hidden)) #session-bar {
   border: 0;
   background: transparent;
 }
-.search-form input:focus { outline: none; }
+.search-form input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .icon-btn {
   width: 44px;
@@ -2091,7 +2091,7 @@ input[type="file"]::file-selector-button {
     bottom: calc(0.4rem + var(--safe-bottom));
     border-radius: 1.1rem;
   }
-  .tab { min-height: 48px; padding: 0.3rem 0.1rem; font-size: 0.68rem; }
+  .tab { min-height: 48px; padding: 0.3rem 0.1rem; font-size: 0.875rem; }
 }
 
 /* Map options: basemap and layer toggles on the map itself. */
@@ -2634,7 +2634,7 @@ body:has(#app-panel:not(.hidden)) > header { display: none; }
   .map-topbar #drawer-toggle { display: none; }
   .map-topbar .icon-btn { width: 40px; height: 40px; }
   .account-button .avatar { width: 1.9rem; height: 1.9rem; }
-  .search-form .icon-btn { width: 36px; height: 36px; box-shadow: none; }
+  .search-form .icon-btn { width: 44px; height: 44px; box-shadow: none; }
 }
 
 /* ---------------------------------------------------------------------------

@@ -250,12 +250,12 @@
 
         <div id="search-results" class="search-results hidden" aria-live="polite"></div>
 
-        <div id="map-menu" class="map-menu hidden" role="menu" aria-label="Map actions">
-          <button type="button" role="menuitem" data-map-action="from">Directions from here</button>
-          <button type="button" role="menuitem" data-map-action="to">Directions to here</button>
-          <button type="button" role="menuitem" data-map-action="measure">Measure from here</button>
-          <button type="button" role="menuitem" data-map-action="note">Add note here</button>
-          <button type="button" role="menuitem" data-map-action="copy">Copy coordinates</button>
+        <div id="map-menu" class="map-menu hidden" role="group" aria-label="Map actions">
+          <button type="button" data-map-action="from">Directions from here</button>
+          <button type="button" data-map-action="to">Directions to here</button>
+          <button type="button" data-map-action="measure">Measure from here</button>
+          <button type="button" data-map-action="note">Add note here</button>
+          <button type="button" data-map-action="copy">Copy coordinates</button>
         </div>
 
         <div id="measure-hud" class="measure-hud hidden" role="status" aria-live="polite">
@@ -380,10 +380,10 @@
             </fieldset>
             <div class="row">
               <button type="button" id="route-swap" class="secondary">Swap</button>
-              <div class="mode-tabs" role="tablist" aria-label="Travel mode">
-                <button type="button" class="mode active" data-mode="driving">Car</button>
-                <button type="button" class="mode" data-mode="foot">Walk</button>
-                <button type="button" class="mode" data-mode="bike">Bike</button>
+              <div class="mode-tabs" role="group" aria-label="Travel mode">
+                <button type="button" class="mode active" data-mode="driving" aria-pressed="true">Car</button>
+                <button type="button" class="mode" data-mode="foot" aria-pressed="false">Walk</button>
+                <button type="button" class="mode" data-mode="bike" aria-pressed="false">Bike</button>
               </div>
             </div>
             <div id="route-summary" class="route-summary muted"></div>

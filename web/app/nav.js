@@ -289,7 +289,9 @@ export function initNavigation({ mapApi, setStatus, getUserId, checkIn }) {
     route.stopIndex = 0;
     renderRouteFields();
     document.querySelectorAll(".mode").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.mode === route.mode);
+      const pressed = btn.dataset.mode === route.mode;
+      btn.classList.toggle("active", pressed);
+      btn.setAttribute("aria-pressed", String(pressed));
     });
     showRoutePanel();
     planRoute();
@@ -1001,9 +1003,11 @@ export function initNavigation({ mapApi, setStatus, getUserId, checkIn }) {
   function setMode(mode) {
     if (!capabilities.modes.includes(mode)) return;
     route.mode = mode;
-    document
-      .querySelectorAll(".mode")
-      .forEach((btn) => btn.classList.toggle("active", btn.dataset.mode === mode));
+    document.querySelectorAll(".mode").forEach((btn) => {
+      const pressed = btn.dataset.mode === mode;
+      btn.classList.toggle("active", pressed);
+      btn.setAttribute("aria-pressed", String(pressed));
+    });
     if (route.origin && route.destination) planRoute();
   }
 

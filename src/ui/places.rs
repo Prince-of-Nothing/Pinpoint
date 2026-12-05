@@ -109,10 +109,10 @@ impl PinpointAppUI {
                     ui.horizontal(|ui| {
                         ui.label(format!("{} {}", poi.icon, poi.name));
                         if !poi.opening_hours.is_empty() {
-                            ui.label(RichText::new(&poi.opening_hours).size(10.0));
+                            ui.label(RichText::new(&poi.opening_hours).size(12.0));
                         }
                         if !poi.phone.is_empty() {
-                            ui.label(RichText::new(&poi.phone).size(10.0));
+                            ui.label(RichText::new(&poi.phone).size(12.0));
                         }
                         if ui.button("Save").clicked() {
                             let store = crate::bookmarks::BookmarkStore::default_location();
@@ -129,7 +129,7 @@ impl PinpointAppUI {
                         }
                     });
                     if !poi.website.is_empty() {
-                        ui.hyperlink_to(RichText::new(&poi.website).size(10.0), &poi.website);
+                        ui.hyperlink_to(RichText::new(&poi.website).size(12.0), &poi.website);
                     }
                     ui.add_space(2.0);
                 }

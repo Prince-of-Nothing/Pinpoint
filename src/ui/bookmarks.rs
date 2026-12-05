@@ -119,7 +119,7 @@ impl PinpointAppUI {
                 RichText::new(
                     "Paste a FeatureCollection exported from Pinpoint (Saved → Copy GeoJSON).",
                 )
-                .size(10.0)
+                .size(12.0)
                 .color(theme::MUTED),
             );
             ui.add(

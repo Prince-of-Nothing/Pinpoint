@@ -49,7 +49,7 @@ impl PinpointAppUI {
                 ui.label(RichText::new("Scan to open this kiosk").size(12.0).strong());
                 let link = format!("pinpoint://kiosk?token={qr_token}");
                 super::qr::draw_qr(ui, &link, 180.0);
-                ui.label(RichText::new(link).size(10.0));
+                ui.label(RichText::new(link).size(12.0));
                 if ui.button("Share link").clicked() {
                     self.share_text(ctx, &format!("pinpoint://kiosk?token={qr_token}"));
                 }

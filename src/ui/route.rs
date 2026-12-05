@@ -966,7 +966,7 @@ impl super::PinpointAppUI {
                             ui.separator();
                             ui.label(
                                 RichText::new("© OpenStreetMap contributors")
-                                    .size(10.0)
+                                    .size(12.0)
                                     .color(muted),
                             );
                         });

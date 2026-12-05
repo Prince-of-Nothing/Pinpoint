@@ -180,7 +180,7 @@ impl PinpointAppUI {
                                 "{name} · {:.1} MB · direct download",
                                 size as f64 / 1_048_576.0
                             ))
-                            .size(10.0)
+                            .size(12.0)
                             .color(theme::MUTED),
                         );
                     }

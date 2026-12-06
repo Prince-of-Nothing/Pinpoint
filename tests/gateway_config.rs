@@ -138,3 +138,31 @@ fn plain_http_redirect_keeps_the_public_https_port() {
         "the HTTP-to-HTTPS redirect must carry the public HTTPS port"
     );
 }
+
+/// The service worker precaches three browser-app files that sit under `/map/`. The map
+/// service does not serve them, so each must reach the web service. Otherwise the precache
+/// fails, the worker never installs, and an offline download waits forever.
+#[test]
+fn browser_app_files_under_map_reach_the_web_service() {
+    for (name, config) in [
+        ("nginx-gateway.conf", HTTP),
+        ("nginx-gateway-https.conf.template", HTTPS),
+    ] {
+        for header in [
+            "location = /map/map.js {",
+            "location = /map/style.json {",
+            "location ^~ /map/fixtures/ {",
+        ] {
+            let block = location_block(config, header);
+            assert!(
+                block.contains("set $web_upstream http://web:8008;")
+                    && block.contains("proxy_pass $web_upstream;"),
+                "{name}: `{header}` must reach the web service"
+            );
+            assert!(
+                block.contains("limit_except GET"),
+                "{name}: `{header}` must accept GET only"
+            );
+        }
+    }
+}

@@ -75,6 +75,7 @@ The per-item flagged list for this release is in
 - [FEATURE] Web: on screens 981 px and wider the People, Today and Chats panel is a left column and the map follows it. Share my current location leads People on every width, the offline download moves to the end of the panel, and the sign-in form comes before the brand panel on wide screens.
 
 ### Fixed
+- [FIX] Offline maps: the gateway sent `/map/map.js`, `/map/style.json` and `/map/fixtures/` to the map service, which does not serve them. The service worker precaches them, so it never installed and an offline download waited forever. Those paths now reach the web service.
 - [SECURITY] Unfriend: removing a friend deletes the friendship and its location shares in one database transaction, and a failed removal says so instead of "Friend removed". A share row now follows its friendship through a foreign key (migration 23), so a reload cannot bring a removed share back (SEC-21).
 - [FIX] SOS: the copy no longer says an alert turns on every share. It goes to the friends you share with, paused shares stay paused, and Pinpoint is not an emergency service.
 - [SECURITY] Accounts: a new account gets a random handle, such as `calm-otter-4829173`, instead of one that counts up with its id. Existing handles do not change.

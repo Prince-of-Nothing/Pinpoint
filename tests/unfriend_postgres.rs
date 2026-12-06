@@ -3,8 +3,9 @@
 //! skip line and passes. It creates a throwaway database, runs the server state against it,
 //! and drops the database at the end.
 //!
-//! What it covers: the friendship row is deleted while the share row can outlive it (a
-//! role that may not delete shares). A reload must not serve that share again.
+//! What it covers: a friendship row deleted on its own takes its share with it (the
+//! foreign key cascades), so a reload never serves that share again. Unfriending through
+//! `sql_delete_friendship` removes the friendship and its shares in one transaction.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -54,14 +55,20 @@ async fn an_unfriended_share_is_not_served_after_a_reload() {
         .await
         .expect("connection to the throwaway database");
 
-    // A share whose friendship is missing. A second startup must remove it from the database.
+    // A share whose friendship is missing. A database that predates the foreign key can
+    // hold one, so the insert bypasses the check. A second startup must remove it.
+    let mut orphan_tx = db.begin().await.expect("begin orphan insert");
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *orphan_tx)
+        .await
+        .expect("bypass foreign-key checks for the orphan insert");
     sqlx::query(
-        "INSERT INTO pinpoint_shares (id, friendship_id, owner_id, direction, precision_level, is_active) \
-         VALUES (30, 88, 2, 'to_friend', 'exact', true)",
+        "INSERT INTO pinpoint_shares (id, friendship_id, owner_id, direction, precision_level, is_active)          VALUES (30, 88, 2, 'to_friend', 'exact', true)",
     )
-    .execute(&db)
+    .execute(&mut *orphan_tx)
     .await
     .expect("insert orphaned share");
+    orphan_tx.commit().await.expect("commit orphaned share");
     drop(state);
     let state = AppState::from_env_for(ServiceKind::All).await;
     let orphans: i64 = sqlx::query_scalar("SELECT count(*) FROM pinpoint_shares WHERE id = 30")
@@ -100,11 +107,20 @@ async fn an_unfriended_share_is_not_served_after_a_reload() {
         .collect();
     assert_eq!(loaded, vec![10], "the share is loaded with its friendship");
 
-    // Unfriend the way a role without DELETE on shares would: only the friendship row goes.
+    // A raw delete of the friendship row alone: the foreign key removes its share too.
     sqlx::query("DELETE FROM pinpoint_friendships WHERE id = 1")
         .execute(&db)
         .await
         .expect("delete friendship row");
+    let left_behind: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM pinpoint_shares WHERE friendship_id = 1")
+            .fetch_one(&db)
+            .await
+            .expect("count shares of the removed friendship");
+    assert_eq!(
+        left_behind, 0,
+        "the database removes a share with its friendship"
+    );
     state.refresh_from_db().await;
     let after: Vec<i64> = state
         .store
@@ -119,7 +135,7 @@ async fn an_unfriended_share_is_not_served_after_a_reload() {
         "an orphaned share must not be served after a reload, found {after:?}"
     );
 
-    // Where the role may delete shares, sql_delete_friendship removes them as well.
+    // Unfriending through the server removes the friendship and its shares together.
     sqlx::query("INSERT INTO pinpoint_friendships (id, requester_id, receiver_id, status) VALUES (2, 4, 5, 'accepted')")
         .execute(&db)
         .await
@@ -131,7 +147,10 @@ async fn an_unfriended_share_is_not_served_after_a_reload() {
     .execute(&db)
     .await
     .expect("insert second share");
-    state.sql_delete_friendship(2).await;
+    state
+        .sql_delete_friendship(2)
+        .await
+        .expect("unfriend in one transaction");
     let remaining: i64 =
         sqlx::query_scalar("SELECT count(*) FROM pinpoint_shares WHERE friendship_id = 2")
             .fetch_one(&db)

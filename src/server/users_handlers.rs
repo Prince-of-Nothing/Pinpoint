@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use super::admin_handlers::{record_admin_action, require_admin};
 use super::auth_handlers::append_clear_cookies;
 use super::handlers::{not_found, require_current_user, user_json};
-use super::state::AppState;
+use super::state::{AppState, FriendshipRemoval};
 use super::usernames::{effective, find_user_by_username, public_json, validate_chosen, SaveError};
 use super::{error_envelope, error_with_status, CurrentUser, IntoResponse};
 
@@ -736,7 +736,9 @@ pub async fn respond_friendship(
     (StatusCode::OK, Json(resp)).into_response()
 }
 
-/// `DELETE /friendships/{id}` — unfriend / remove request (cascades shares).
+/// `DELETE /friendships/{id}` — unfriend / remove request. The friendship and its shares
+/// are removed in one database transaction. If that cannot be saved, nothing changes and
+/// the caller is told so, instead of being told the friend is gone.
 pub async fn delete_friendship(
     State(state): State<AppState>,
     cu: Option<Extension<CurrentUser>>,
@@ -746,24 +748,19 @@ pub async fn delete_friendship(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    {
-        let mut store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let pos = match store.friendships.iter().position(|f| {
-            f.id == id && (f.requester_id == cu.user_id || f.receiver_id == cu.user_id)
-        }) {
-            Some(p) => p,
-            None => return error_envelope("FRIENDSHIP_NOT_FOUND", "Friendship not found."),
-        };
-        store.friendships.remove(pos);
-        store.shares.retain(|s| s.friendship_id != id);
+    match state.remove_friendship(id, cu.user_id).await {
+        FriendshipRemoval::Removed => (
+            StatusCode::OK,
+            Json(json!({"message": "Friendship removed."})),
+        )
+            .into_response(),
+        FriendshipRemoval::NotFound => {
+            error_envelope("FRIENDSHIP_NOT_FOUND", "Friendship not found.")
+        }
+        FriendshipRemoval::Unavailable => error_with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "STORE_UNAVAILABLE",
+            "The friendship could not be removed. Nothing changed; try again.",
+        ),
     }
-    state.sql_delete_friendship(id).await;
-    (
-        StatusCode::OK,
-        Json(json!({"message": "Friendship removed."})),
-    )
-        .into_response()
 }

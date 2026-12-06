@@ -20,6 +20,7 @@ mod sessions;
 mod store;
 mod users;
 
+pub use friendships::FriendshipRemoval;
 #[cfg(test)]
 pub(crate) use rate_limit::AuthLimit;
 pub(crate) use rate_limit::MESSAGE_SEND_LIMIT;

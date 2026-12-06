@@ -215,6 +215,26 @@ pub const MIGRATIONS: &[(u32, &str, &[&str])] = &[
                END $$"#,
         ],
     ),
+    (
+        23,
+        "share_cascade_on_unfriend",
+        &[
+            // A share belongs to its friendship: removing the friendship removes the share in
+            // the same statement, whichever role runs it. Before this the share row could
+            // outlive its friendship, and a reload served it again. The DO block changes the
+            // constraint only when it is not already a cascade, so a role that does not own
+            // the table skips it once the owner has run it.
+            r#"DO $$ BEGIN
+                   IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_share_friendship' AND confdeltype <> 'c') THEN
+                       ALTER TABLE pinpoint_shares DROP CONSTRAINT fk_share_friendship;
+                   END IF;
+                   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_share_friendship') THEN
+                       ALTER TABLE pinpoint_shares ADD CONSTRAINT fk_share_friendship
+                           FOREIGN KEY (friendship_id) REFERENCES pinpoint_friendships(id) ON DELETE CASCADE;
+                   END IF;
+               END $$"#,
+        ],
+    ),
 ];
 
 /// Serialises migration runs across every service and replica. Without it,

@@ -5,6 +5,17 @@
 use super::{AppState, Store};
 use crate::models::Friendship;
 
+/// What removing a friendship found. Only `Removed` changed anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FriendshipRemoval {
+    /// The friendship and its shares are gone from the database and this replica.
+    Removed,
+    /// No friendship with that id involves the caller.
+    NotFound,
+    /// The database could not remove them; nothing changed.
+    Unavailable,
+}
+
 impl AppState {
     pub(super) async fn load_friendships(&self, store: &mut Store) {
         let Some(pool) = &self.pg else { return };
@@ -66,20 +77,46 @@ impl AppState {
         }
     }
 
-    pub async fn sql_delete_friendship(&self, id: i64) {
-        let Some(pool) = &self.pg else { return };
-        let _ = sqlx::query("DELETE FROM pinpoint_friendships WHERE id=$1")
+    /// Remove a friendship and every share attached to it in one transaction. The shares
+    /// go first, so a role that may not delete shares fails the whole removal and the
+    /// friendship stays. Errors are returned, never swallowed.
+    pub async fn sql_delete_friendship(&self, id: i64) -> Result<(), sqlx::Error> {
+        let Some(pool) = &self.pg else { return Ok(()) };
+        let mut tx = pool.begin().await?;
+        sqlx::query("DELETE FROM pinpoint_shares WHERE friendship_id=$1")
             .bind(id)
-            .execute(pool)
-            .await;
-        // Best effort. The shares table is the locations service's, so this role may be
-        // refused; reloads then ignore the orphaned rows (`Store::drop_orphaned_shares`).
-        if let Err(error) = sqlx::query("DELETE FROM pinpoint_shares WHERE friendship_id=$1")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM pinpoint_friendships WHERE id=$1")
             .bind(id)
-            .execute(pool)
-            .await
-        {
-            tracing::info!("friendship {id}: share rows not removed here: {error}");
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
+    }
+
+    /// Unfriend. The caller must be one of the two people in the friendship. The database
+    /// is written first; this replica's copy changes only once it has been.
+    pub async fn remove_friendship(&self, id: i64, user_id: i64) -> FriendshipRemoval {
+        let involved = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .friendships
+            .iter()
+            .any(|f| f.id == id && (f.requester_id == user_id || f.receiver_id == user_id));
+        if !involved {
+            return FriendshipRemoval::NotFound;
         }
+        if let Err(error) = self.sql_delete_friendship(id).await {
+            tracing::error!(%error, friendship = id, "friendship removal could not be saved");
+            return FriendshipRemoval::Unavailable;
+        }
+        let mut store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        store.friendships.retain(|f| f.id != id);
+        store.shares.retain(|s| s.friendship_id != id);
+        FriendshipRemoval::Removed
     }
 }

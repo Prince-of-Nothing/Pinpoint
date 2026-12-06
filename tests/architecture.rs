@@ -96,7 +96,7 @@ const HAND_SEQUENCED_WRITE_THROUGH: &[(&str, usize)] = &[
     ("email_handlers.rs", 10),
     ("locations_handlers.rs", 4),
     ("oauth_handlers.rs", 1),
-    ("users_handlers.rs", 6),
+    ("users_handlers.rs", 5),
 ];
 
 #[test]

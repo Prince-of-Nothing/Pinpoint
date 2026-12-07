@@ -1,7 +1,7 @@
 //! Auth service handlers (/api/v1/auth/*) with real server-side sessions.
 use axum::{
     extract::{Extension, OriginalUri, State},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode},
     Json,
 };
 use rand::RngCore;
@@ -109,8 +109,29 @@ pub(crate) fn clear_cookies() -> [&'static str; 2] {
 pub(crate) fn append_clear_cookies(resp: &mut axum::response::Response) {
     for cookie in clear_cookies() {
         resp.headers_mut()
-            .append("Set-Cookie", cookie.parse().unwrap());
+            .append("Set-Cookie", HeaderValue::from_static(cookie));
     }
+}
+
+/// A server-made token as a header value. Tokens and cookies are ASCII by
+/// construction, so a failure is a server bug: the handler answers 500 instead
+/// of panicking, and hands out no session.
+fn token_header(value: &str) -> Result<HeaderValue, axum::response::Response> {
+    HeaderValue::from_str(value).map_err(|_| {
+        error_with_status(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "INTERNAL",
+            "The session could not be started. Try again.",
+        )
+    })
+}
+
+/// The CSRF header and the `Set-Cookie` header of a session response.
+fn session_headers(
+    csrf: &str,
+    cookie: &str,
+) -> Result<(HeaderValue, HeaderValue), axum::response::Response> {
+    Ok((token_header(csrf)?, token_header(cookie)?))
 }
 
 fn session_response(
@@ -132,12 +153,13 @@ fn session_response(
         })),
     )
         .into_response();
-    resp.headers_mut()
-        .insert("X-CSRF-Token", csrf.parse().unwrap());
-    resp.headers_mut().insert(
-        "Set-Cookie",
-        session_cookie(session_id, secure).parse().unwrap(),
-    );
+    let (csrf_header, cookie_header) =
+        match session_headers(csrf, &session_cookie(session_id, secure)) {
+            Ok(headers) => headers,
+            Err(failure) => return failure,
+        };
+    resp.headers_mut().insert("X-CSRF-Token", csrf_header);
+    resp.headers_mut().insert("Set-Cookie", cookie_header);
     resp
 }
 
@@ -420,14 +442,15 @@ pub async fn register(
         })),
     )
         .into_response();
-    resp.headers_mut()
-        .insert("X-CSRF-Token", csrf.parse().unwrap());
-    resp.headers_mut().insert(
-        "Set-Cookie",
-        session_cookie(&session_id, request_is_secure(&headers, &uri))
-            .parse()
-            .unwrap(),
-    );
+    let (csrf_header, cookie_header) = match session_headers(
+        &csrf,
+        &session_cookie(&session_id, request_is_secure(&headers, &uri)),
+    ) {
+        Ok(headers) => headers,
+        Err(failure) => return failure,
+    };
+    resp.headers_mut().insert("X-CSRF-Token", csrf_header);
+    resp.headers_mut().insert("Set-Cookie", cookie_header);
     resp
 }
 
@@ -464,9 +487,12 @@ pub async fn session(
         return unauthenticated();
     };
     drop(store);
+    let csrf_header = match token_header(&cu.csrf_token) {
+        Ok(value) => value,
+        Err(failure) => return failure,
+    };
     let mut resp = (StatusCode::OK, Json(json!({ "user": user_json(&user) }))).into_response();
-    resp.headers_mut()
-        .insert("X-CSRF-Token", cu.csrf_token.parse().unwrap());
+    resp.headers_mut().insert("X-CSRF-Token", csrf_header);
     resp
 }
 
@@ -484,11 +510,14 @@ pub async fn me(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     match store.find_user_by_id(cu.user_id) {
         Some(user) => {
+            let csrf_header = match token_header(&cu.csrf_token) {
+                Ok(value) => value,
+                Err(failure) => return failure,
+            };
             let mut resp = (StatusCode::OK, Json(user_json(user))).into_response();
             // Lets a reloaded page re-arm the CSRF double-submit without a
             // second credential (the cookie is HttpOnly and unreadable to JS).
-            resp.headers_mut()
-                .insert("X-CSRF-Token", cu.csrf_token.parse().unwrap());
+            resp.headers_mut().insert("X-CSRF-Token", csrf_header);
             resp
         }
         None => unauthenticated(),
@@ -989,12 +1018,13 @@ fn anonymous_response(
         })),
     )
         .into_response();
-    resp.headers_mut()
-        .insert("X-CSRF-Token", csrf.parse().unwrap());
-    resp.headers_mut().insert(
-        "Set-Cookie",
-        session_cookie(session_id, secure).parse().unwrap(),
-    );
+    let (csrf_header, cookie_header) =
+        match session_headers(csrf, &session_cookie(session_id, secure)) {
+            Ok(headers) => headers,
+            Err(failure) => return failure,
+        };
+    resp.headers_mut().insert("X-CSRF-Token", csrf_header);
+    resp.headers_mut().insert("Set-Cookie", cookie_header);
     resp
 }
 
@@ -1204,6 +1234,16 @@ mod registration_tests {
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
+
+    /// CORE-07: a server-made token that cannot be a header value is a 500 with no
+    /// session, never a panic in the handler.
+    #[test]
+    fn a_token_that_is_not_header_text_becomes_a_500_not_a_panic() {
+        assert!(token_header("0123abcd-_").is_ok());
+        let failure = token_header("bad\ntoken").unwrap_err();
+        assert_eq!(failure.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(session_headers("ok", "bad\ncookie").is_err());
+    }
 
     #[test]
     fn session_cookie_uses_the_host_prefix_only_on_https() {

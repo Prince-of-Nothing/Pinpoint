@@ -28,6 +28,7 @@ The per-item flagged list for this release is in
 - [INFRA] CI: the Docker images for the combined server and the split services must build on every pull request. A weekly job runs the two ignored browser checks (route and offline map) with Puppeteer.
 - [FIX] Server: a database with no accounts no longer stops every reload. Friendships and shares now reload from an empty users table, and a failed read still keeps the last good store. Found by the Postgres test for unfriending.
 - [FEATURE] Sharing on Android: the background location service records the battery level in `battery.json` when it starts and at each fix, so the battery saver's 20% rule applies while sharing runs. It compiles against the Android 35 platform; it has not yet run on a device.
+- [SECURITY] Messages: a test feeds malformed sealed-message fields (empty, bad base64, wrong lengths, random bytes, 1 MiB) to the recipient and sender paths. Each one is refused, and none panics.
 - [SECURITY] Messages: a test flips every byte of a sealed message's ciphertext in turn and requires each change to fail authentication.
 - [INFRA] Rate limits: tests pin the window edges: a burst is refused until the oldest request leaves the window, the wait reported is exactly that time, and a lowered limit never underflows.
 - [INFRA] Docs: a test fails when a document names a `--bin` that `Cargo.toml` does not declare.

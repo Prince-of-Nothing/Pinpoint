@@ -53,6 +53,7 @@ pub(crate) fn user_json(u: &crate::models::User) -> Value {
         "role": u.role,
         "is_active": u.is_active,
         "must_change_password": u.must_change_password,
+        "admin_reset_pending": u.admin_reset_pending,
     })
 }
 

@@ -235,6 +235,16 @@ pub const MIGRATIONS: &[(u32, &str, &[&str])] = &[
                END $$"#,
         ],
     ),
+    (
+        24,
+        "admin_reset_pending",
+        &[
+            // An administrator's temporary password is shown to the person until they
+            // change it. The flag is set by the admin reset and cleared by the person's
+            // own password change.
+            "ALTER TABLE pinpoint_users ADD COLUMN IF NOT EXISTS admin_reset_pending BOOLEAN NOT NULL DEFAULT false",
+        ],
+    ),
 ];
 
 /// Serialises migration runs across every service and replica. Without it,

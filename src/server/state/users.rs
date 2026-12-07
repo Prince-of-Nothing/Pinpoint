@@ -99,6 +99,15 @@ impl AppState {
                 .unwrap_or_default()
                 .into_iter()
                 .collect();
+        // The admin-reset flag arrived in migration 24. Load it separately so a
+        // database that has not applied it yet still loads every account.
+        let admin_resets: std::collections::HashMap<i64, bool> =
+            sqlx::query_as::<_, (i64, bool)>("SELECT id, admin_reset_pending FROM pinpoint_users")
+                .fetch_all(pool)
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .collect();
         let deleted = self
             .deleted_users
             .lock()
@@ -135,6 +144,7 @@ impl AppState {
                 role,
                 is_active,
                 must_change_password,
+                admin_reset_pending: admin_resets.get(&id).copied().unwrap_or(false),
                 password_hash,
                 totp_secret,
                 mfa_enabled,
@@ -584,7 +594,7 @@ impl AppState {
             return true;
         };
         sqlx::query(
-            "UPDATE pinpoint_users SET password_hash=$2, must_change_password=true, failed_login_attempts=0, locked_until=NULL, totp_secret=CASE WHEN $3 THEN NULL ELSE totp_secret END, mfa_enabled=CASE WHEN $3 THEN false ELSE mfa_enabled END, mfa_last_step=CASE WHEN $3 THEN 0 ELSE mfa_last_step END WHERE id=$1",
+            "UPDATE pinpoint_users SET password_hash=$2, must_change_password=true, admin_reset_pending=true, failed_login_attempts=0, locked_until=NULL, totp_secret=CASE WHEN $3 THEN NULL ELSE totp_secret END, mfa_enabled=CASE WHEN $3 THEN false ELSE mfa_enabled END, mfa_last_step=CASE WHEN $3 THEN 0 ELSE mfa_last_step END WHERE id=$1",
         )
         .bind(id)
         .bind(password_hash)
@@ -637,6 +647,8 @@ impl AppState {
             (verified_hash, verified_must_change),
             new_hash,
         ) {
+            // The person chose their own password, so the admin-reset notice ends.
+            user.admin_reset_pending = false;
             PasswordSaved::Saved
         } else {
             PasswordSaved::Stale
@@ -658,7 +670,7 @@ impl AppState {
             return Ok(true);
         };
         let result = sqlx::query(
-            "UPDATE pinpoint_users SET password_hash=$3, must_change_password=false              WHERE id=$1 AND password_hash IS NOT DISTINCT FROM $2",
+            "UPDATE pinpoint_users SET password_hash=$3, must_change_password=false, admin_reset_pending=false              WHERE id=$1 AND password_hash IS NOT DISTINCT FROM $2",
         )
         .bind(id)
         .bind(verified)
@@ -858,6 +870,7 @@ mod tests {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         }
     }
 

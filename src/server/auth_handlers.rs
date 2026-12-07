@@ -33,6 +33,7 @@ fn user_json(u: &crate::models::User) -> Value {
         "role": u.role,
         "is_active": u.is_active,
         "must_change_password": u.must_change_password,
+        "admin_reset_pending": u.admin_reset_pending,
         "mfa_enabled": u.mfa_enabled,
         "auth_method": u.auth_method,
     })
@@ -420,6 +421,7 @@ pub async fn register(
         public_key: None,
         recovery_code_hash: None,
         identity_subject: None,
+        admin_reset_pending: false,
     };
     {
         let mut store = state
@@ -1107,6 +1109,7 @@ pub async fn anonymous(
         public_key,
         recovery_code_hash: Some(recovery_hash),
         identity_subject: None,
+        admin_reset_pending: false,
     };
     {
         let mut store = state

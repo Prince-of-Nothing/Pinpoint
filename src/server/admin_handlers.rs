@@ -62,6 +62,7 @@ fn admin_user_json(u: &crate::models::User) -> Value {
         "role": u.role,
         "is_active": u.is_active,
         "must_change_password": u.must_change_password,
+        "admin_reset_pending": u.admin_reset_pending,
         "auth_method": u.auth_method,
         "mfa_enabled": u.mfa_enabled,
     })
@@ -312,6 +313,7 @@ pub async fn reset_password(
         };
         user.password_hash = Some(hash.clone());
         user.must_change_password = true;
+        user.admin_reset_pending = true;
         user.failed_login_attempts = 0;
         user.locked_until = None;
         if reset_mfa {

@@ -211,6 +211,7 @@ async fn complete_sign_in(
         public_key: None,
         recovery_code_hash: None,
         identity_subject: Some(identity),
+        admin_reset_pending: false,
     };
     {
         let mut store = state

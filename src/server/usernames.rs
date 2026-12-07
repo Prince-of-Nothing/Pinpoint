@@ -183,6 +183,7 @@ mod tests {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         }];
         let name = username_for(7);
         assert!(find_user_by_username(&users, &name).is_some());
@@ -210,6 +211,7 @@ mod tests {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         }
     }
 

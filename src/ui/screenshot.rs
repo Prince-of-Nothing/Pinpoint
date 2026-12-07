@@ -31,6 +31,7 @@ impl PinpointAppUI {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         });
         data.locations = vec![
             crate::models::FriendLocation {

@@ -31,6 +31,7 @@ fn seed_test_users(state: &pinpoint_desktop::server::AppState) {
         public_key: None,
         recovery_code_hash: None,
         identity_subject: None,
+        admin_reset_pending: false,
     };
     store.users = vec![
         mk(1, "admin@example.com", "Administrator", "administrator"),
@@ -233,6 +234,7 @@ async fn session_list_and_revoke_flow() {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         });
     }
     let (sid, csrf) = state.create_session(42, "email", false).await;
@@ -1318,6 +1320,7 @@ async fn admin_created_user_requires_a_password_and_forces_a_change() {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         });
         store.next_user_id = 2;
     }
@@ -1518,6 +1521,7 @@ async fn deactivating_an_account_revokes_its_sessions() {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         };
         store.users = vec![
             mk(1, "deactivate-admin@example.com", "administrator"),
@@ -1660,6 +1664,7 @@ async fn admin_can_issue_a_temporary_password() {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         };
         store.users = vec![
             mk(1, "reset-admin@example.com", "administrator", None),
@@ -1867,6 +1872,7 @@ async fn admin_can_force_a_password_rotation_with_patch() {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         };
         store.users = vec![
             mk(1, "patch-admin@example.com", "administrator", None),

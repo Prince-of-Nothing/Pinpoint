@@ -42,6 +42,7 @@ fn account(id: i64, email: &str, role: &str, password: &str) -> User {
         public_key: None,
         recovery_code_hash: None,
         identity_subject: None,
+        admin_reset_pending: false,
     }
 }
 
@@ -282,4 +283,66 @@ async fn a_promoted_account_is_refused_again_once_it_is_demoted() {
         StatusCode::FORBIDDEN,
         "demoted session loses admin reads"
     );
+}
+
+/// #704: an administrator's temporary password is flagged on the account until
+/// the person chooses their own password, and the flag does not outlast that.
+#[tokio::test]
+async fn an_admin_reset_is_flagged_until_the_person_chooses_a_password() {
+    let password = fresh_password();
+    let (_state, app) = seeded_app(&password);
+    let admin = sign_in(&app, ADMIN_EMAIL, &password).await;
+    let temporary = fresh_password();
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/api/v1/admin/users/3/password",
+        Some(&admin),
+        Some(json!({"password": temporary})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "admin reset");
+
+    let victim = sign_in(&app, VICTIM_EMAIL, &temporary).await;
+    let (status, me) = call(&app, Method::GET, "/api/v1/auth/me", Some(&victim), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me["admin_reset_pending"], true, "the reset is visible");
+    assert_eq!(me["must_change_password"], true);
+
+    let chosen = fresh_password();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/api/v1/auth/password/change",
+        Some(&victim),
+        Some(json!({
+            "current_password": temporary,
+            "new_password": chosen,
+            "confirm_password": chosen,
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the person chooses a password");
+
+    // A password change ends the sessions that held the old password, so the
+    // person signs in again with the new one.
+    let (status, _) = call(&app, Method::GET, "/api/v1/auth/me", Some(&victim), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "the old session ends");
+    let victim = sign_in(&app, VICTIM_EMAIL, &chosen).await;
+    let (_, me) = call(&app, Method::GET, "/api/v1/auth/me", Some(&victim), None).await;
+    assert_eq!(
+        me["admin_reset_pending"], false,
+        "the flag ends with the change"
+    );
+    assert_eq!(me["must_change_password"], false);
+
+    // The admin's user list shows the same flag to administrators.
+    let (status, users) = call(&app, Method::GET, "/api/v1/admin/users", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let victim_row = users["users"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|r| r["id"] == 3))
+        .expect("victim listed");
+    assert_eq!(victim_row["admin_reset_pending"], false);
 }

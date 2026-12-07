@@ -160,6 +160,7 @@ pub async fn create_user(
         public_key: None,
         recovery_code_hash: None,
         identity_subject: None,
+        admin_reset_pending: false,
     };
     {
         let mut store = state

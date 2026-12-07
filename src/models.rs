@@ -25,6 +25,10 @@ pub struct User {
     pub role: String,
     pub is_active: bool,
     pub must_change_password: bool,
+    /// Set when an administrator issued this account's temporary password. The
+    /// person sees a notice until their own password change clears it.
+    #[serde(default)]
+    pub admin_reset_pending: bool,
     #[serde(skip_serializing, default)]
     pub password_hash: Option<String>,
     #[serde(skip_serializing, default)]

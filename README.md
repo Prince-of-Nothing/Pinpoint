@@ -193,7 +193,7 @@ after every commit (`all` includes Docker).
 
 Unzip `pinpoint-desktop-windows.zip` and run `pinpoint-desktop.exe`. For the
 web client, run `cargo run --bin pinpoint-server` (or the compose stack) and
-open `http://127.0.0.1:8080/`.
+open `http://127.0.0.1:8000/`, the server's default address.
 
 ---
 
@@ -206,7 +206,7 @@ routers behind a gateway), OSM clients in `src/osm.rs`, platform code in
 
 - [`docs/ARCHITECTURE.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/docs/ARCHITECTURE.md) - current module map
 - [`docs/messaging.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/docs/messaging.md) - E2E message protocol, limits and tests
-- [`docs/adr/`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/docs/adr/README.md) - decisions (ADR-0007…0012)
+- [`docs/adr/`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/docs/adr/README.md) - the architecture decision records and their index
 - [`docs/SECURITY.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/docs/SECURITY.md) — security model and gaps
 - [`docs/PRIVACY.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/docs/PRIVACY.md) — GDPR posture
 - [`docs/reference/api-contract.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/docs/reference/api-contract.md) — live API
@@ -227,7 +227,7 @@ CI adds `cargo-audit`, map QA, and the flagged release artifact job.
 
 ## License
 
-MIT © 2026 Pinpoint. Map data © OpenStreetMap contributors, ODbL.
+MIT License; see [`LICENSE`](LICENSE). Map data © OpenStreetMap contributors, ODbL.
 
 ## Contributing
 

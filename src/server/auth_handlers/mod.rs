@@ -204,25 +204,24 @@ pub(super) fn unauthenticated() -> axum::response::Response {
         .into_response()
 }
 
-/// Count one failed sign-in and lock the account for 15 minutes after five in a row.
-fn record_failed_login(state: &AppState, user_id: i64) {
-    let mut store = state
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut locked = false;
-    if let Some(u) = store.users.iter_mut().find(|u| u.id == user_id) {
-        u.failed_login_attempts = u.failed_login_attempts.saturating_add(1);
-        if u.failed_login_attempts >= 5 {
-            u.locked_until =
-                Some((chrono::Utc::now() + chrono::Duration::minutes(15)).to_rfc3339());
-            locked = true;
+/// The client address the auth limits key on. The session middleware sets it for `/auth` routes.
+#[derive(Clone)]
+pub(crate) struct ClientAddress(pub(crate) String);
+
+/// Count one failed sign-in. It counts against this account and this client address, and
+/// against the account overall (audit M3). No account is locked for everyone: a refusal
+/// applies only to the address that failed, and a looser account ceiling catches a spread.
+async fn record_failed_login(state: &AppState, user_id: i64, client: &str) {
+    {
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(u) = store.users.iter_mut().find(|u| u.id == user_id) {
+            u.failed_login_attempts = u.failed_login_attempts.saturating_add(1);
         }
     }
-    drop(store);
-    if locked {
-        security_events::record(Signal::AccountLocked, Some(user_id), "/api/v1/auth/login");
-    }
+    state.record_sign_in_failure(user_id, client).await;
 }
 
 /// `POST /auth/login` — password verification + real session cookie.
@@ -230,8 +229,12 @@ pub async fn login(
     State(state): State<AppState>,
     headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
+    client: Option<Extension<ClientAddress>>,
     Json(body): Json<Value>,
 ) -> axum::response::Response {
+    let client = client
+        .map(|Extension(address)| address.0)
+        .unwrap_or_else(|| "unknown".to_string());
     let email = body
         .get("email")
         .and_then(Value::as_str)
@@ -266,19 +269,15 @@ pub async fn login(
         security_events::record(Signal::SignInFailed, Some(user.id), "/api/v1/auth/login");
         return invalid();
     }
-    // Lockout check.
-    if let Some(until) = &user.locked_until {
-        if until.as_str() > "2026-01-01T00:00:00Z" {
-            let now = chrono::Utc::now().to_rfc3339();
-            if until.as_str() > now.as_str() {
-                security_events::record(Signal::AccountLocked, Some(user.id), "/api/v1/auth/login");
-                return (
-                    StatusCode::TOO_MANY_REQUESTS,
-                    Json(json!({"error": {"code": "ACCOUNT_LOCKED", "message": "Account temporarily locked. Try again later."}})),
-                )
-                    .into_response();
-            }
-        }
+    // Failures are counted per account and client address, and per account overall. A
+    // refused sign-in is not checked against the password, and no account is locked for
+    // everyone (audit M3).
+    if let Some(wait) = state.sign_in_wait(user.id, &client).await {
+        security_events::record(Signal::AccountLocked, Some(user.id), "/api/v1/auth/login");
+        return crate::server::rate_limited(
+            wait,
+            "Too many failed sign-ins from this address. Try again later.",
+        );
     }
     let ok = match &user.password_hash {
         Some(h) => crate::security::password::verify_password(password, h),
@@ -287,7 +286,7 @@ pub async fn login(
     let user_id = user.id;
     if !ok {
         security_events::record(Signal::SignInFailed, Some(user_id), "/api/v1/auth/login");
-        record_failed_login(&state, user_id);
+        record_failed_login(&state, user_id, &client).await;
         return invalid();
     }
     // Transparent upgrade: legacy PBKDF2 hashes are re-hashed to Argon2id.
@@ -341,7 +340,7 @@ pub async fn login(
             None => {
                 // A wrong or replayed code counts toward the lockout, like a wrong password.
                 security_events::record(Signal::MfaFailed, Some(user_id), "/api/v1/auth/login");
-                record_failed_login(&state, user_id);
+                record_failed_login(&state, user_id, &client).await;
                 return (
                     StatusCode::UNAUTHORIZED,
                     Json(json!({"error": {"code": "MFA_REQUIRED", "message": "A valid 6-digit authenticator code is required."}})),

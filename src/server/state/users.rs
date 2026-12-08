@@ -966,13 +966,14 @@ impl AppState {
         }
         // Shared rate-limit counters for the account. The keys are digests, so the rows
         // are found by key rather than by a join.
-        let [write_key, message_key, mfa_key] = self.account_rate_keys(id);
+        let [write_key, message_key, mfa_key, sign_in_key] = self.account_rate_keys(id);
         let limits = sqlx::query(
-            "DELETE FROM pinpoint_rate_limits WHERE bucket_key = $1 OR bucket_key = $2 OR bucket_key = $3",
+            "DELETE FROM pinpoint_rate_limits WHERE bucket_key = $1 OR bucket_key = $2 OR bucket_key = $3 OR bucket_key = $4",
         )
         .bind(write_key)
         .bind(message_key)
-        .bind(mfa_key);
+        .bind(mfa_key)
+        .bind(sign_in_key);
         match in_savepoint(&mut tx, limits).await {
             Ok(rows) if rows > 0 => tracing::info!("delete user {id}: rate-limits rows={rows}"),
             Ok(_) => {}

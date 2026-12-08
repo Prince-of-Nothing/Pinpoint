@@ -134,6 +134,9 @@ pub async fn session_auth(
     // address is never stored.
     if let Some(limit) = state::auth_limit(req.uri().path()) {
         let ip = rate_limit_client(&req, state.trust_proxy);
+        // The sign-in limits key failures by client address, so the handler needs the same key.
+        req.extensions_mut()
+            .insert(auth_handlers::ClientAddress(ip.clone()));
         if let Some(wait) = state.throttle_auth(req.uri().path(), &ip, limit).await {
             security_events::record(security_events::Signal::RateLimited, None, req.uri().path());
             return rate_limited(wait, "Too many attempts. Try again later.");

@@ -146,7 +146,7 @@ All platform code lives in `src/platform.rs`; all OS branches are there.
 - `src/api.rs` — HTTP client (session cookie + CSRF, URL policy ADR-0006).
 - `src/app.rs` — `PinpointApp` state, depends on `DynBackend` (not a concrete client).
 - `src/backend/` — `DynBackend` trait + REST adapter (swappable backend).
-- `src/ui.rs` + `src/ui/` — egui shell + 10 per-screen modules.
+- `src/ui.rs` — app shell: `PinpointAppUI` wiring, startup, backend switching and the per-frame `update`. `src/ui/` — one module per screen, `state.rs` (per-feature UI state), `actions.rs` and `actions/` (background work for each `PendingAction` domain), `frame.rs` (per-frame steps), and shell modules `chrome.rs`, `nav_drawer.rs`, `lock_screen.rs`, `update_prompt.rs`, `drawer_state.rs`, `sheet_gate.rs`, `layout.rs`, `screenshot.rs`.
 - `src/osm.rs` — Nominatim/OSRM/Overpass; friend coords never sent.
 - `src/map.rs`, `src/tilepacks.rs`, `src/bookmarks.rs` — map pins, offline tiles, bookmarks.
 - `src/app_lock.rs` — optional on-device Argon2id PIN lock (launch/foreground lock).

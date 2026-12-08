@@ -294,11 +294,6 @@ mod postgres_impl {
             Ok(Self { pool })
         }
 
-        #[allow(dead_code)]
-        pub fn from_pool(pool: sqlx::PgPool) -> Self {
-            Self { pool }
-        }
-
         fn block_on<T, F>(&self, fut: F) -> RepositoryResult<T>
         where
             F: Future<Output = RepositoryResult<T>> + Send,

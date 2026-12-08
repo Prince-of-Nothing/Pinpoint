@@ -61,6 +61,7 @@ pub trait AuditSink: Send + Sync {
 /// File-based audit sink.
 pub struct FileAuditSink {
     writer: Mutex<Option<BufWriter<File>>>,
+    // Kept with the sink so its file is named in a debugger; the writes go through `writer`.
     #[allow(dead_code)]
     path: PathBuf,
 }

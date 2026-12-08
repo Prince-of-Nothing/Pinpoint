@@ -3,7 +3,11 @@
 //! Produces an SVG string for a given text payload (e.g. an `otpauth://`
 //! URI). Used by the MFA enrolment flow so authenticator apps can scan a
 //! code instead of typing the secret. Byte mode, ECC level L, versions 1-10.
-#![allow(clippy::all)]
+//!
+//! The placement loops index the matrix by position, the way the standard lays out the
+//! format bits and the data path. Rewriting them as iterators would change that order, so
+//! those two lints stay allowed here. Everything else is held to the crate's clippy gate.
+#![allow(clippy::needless_range_loop, clippy::explicit_counter_loop)]
 
 // GF(2^8) exponent/log tables for Reed-Solomon encoding.
 const GF_EXP: [u8; 512] = {
@@ -132,11 +136,9 @@ pub fn qr_matrix(data: &str) -> Option<Vec<Vec<bool>>> {
             for c in 0..8usize {
                 let rr = r0 + r;
                 let cc = c0 + c;
-                if rr < n && cc < n {
-                    if r == 7 || c == 7 {
-                        reserved[rr][cc] = true;
-                        matrix[rr][cc] = false;
-                    }
+                if rr < n && cc < n && (r == 7 || c == 7) {
+                    reserved[rr][cc] = true;
+                    matrix[rr][cc] = false;
                 }
             }
         }
@@ -181,7 +183,7 @@ pub fn qr_matrix(data: &str) -> Option<Vec<Vec<bool>>> {
     }
     for byte in data.bytes() {
         for i in (0..8).rev() {
-            bits.push(((byte >> i) & 1) as u8);
+            bits.push((byte >> i) & 1);
         }
     }
     // terminator
@@ -233,7 +235,7 @@ pub fn qr_matrix(data: &str) -> Option<Vec<Vec<bool>>> {
             }
         }
         upward = !upward;
-        c = if c >= 2 { c - 2 } else { 0 };
+        c = c.saturating_sub(2);
         if c == 0 {
             break;
         }

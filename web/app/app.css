@@ -73,7 +73,7 @@ input {
   margin-top: var(--space-1);
   padding: var(--space-3) var(--space-3);
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   background: var(--panel-2);
   color: var(--text);
   font-size: var(--type-body);
@@ -1957,7 +1957,7 @@ textarea {
   display: block;
   width: 100%;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   background: var(--panel-2);
   color: var(--text);

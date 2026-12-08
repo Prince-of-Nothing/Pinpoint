@@ -43,6 +43,7 @@ The per-item flagged list for this release is in
 - [SECURITY] Auth: guesses at the current password in the password change and the email change share one limit per account: ten per 15 minutes, counted before any guess is checked. A refused request learns nothing about the password it sent. Audit M4.
 
 ### Fixed
+- [FIX] Web: text fields and textareas take the control edge, which meets 3:1 against the field in both themes. The divider border was too faint to mark a field.
 - [FIX] UI: the map category chips are 44 pt tall, the touch target. They were 40 pt; their fill, edge and radius are unchanged.
 - [FIX] UI: corner radii come from one scale (0, 8, 12, 14 px, pill and round), and padding, margin and gap come from the six space steps (4 to 32 px). Values that sat between steps move to the nearest one.
 - [FIX] UI: text sizes snap to one six-step type scale (12, 14, 15, 17, 20 and 26 pt or px), so nothing is below 12. Native sizes 11 pt and below become 12, and the web's odd rem sizes move to the nearest step.

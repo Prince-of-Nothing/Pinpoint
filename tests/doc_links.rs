@@ -18,6 +18,33 @@ const SKIPPED_DIRS: &[&str] = &[
     "goal",
 ];
 
+/// The Markdown files the project ships: the ones git tracks. An untracked folder in the
+/// checkout (a local scratch folder, for example) is not documentation, so its links are
+/// not checked; CI, which runs on a clean checkout, sees the same set. Without git the
+/// folder walk is the fallback.
+fn project_markdown_files(root: &Path) -> Vec<PathBuf> {
+    let tracked = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["ls-files", "-z", "--", "*.md"])
+        .output();
+    if let Ok(output) = tracked {
+        if output.status.success() {
+            return output
+                .stdout
+                .split(|byte| *byte == 0)
+                .filter_map(|raw| std::str::from_utf8(raw).ok())
+                .filter(|rel| !rel.is_empty())
+                .map(|rel| root.join(rel))
+                .filter(|path| path.is_file())
+                .collect();
+        }
+    }
+    let mut files = Vec::new();
+    markdown_files(root, &mut files);
+    files
+}
+
 fn markdown_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).expect("directory is readable") {
         let path = entry.expect("directory entry").path();
@@ -72,8 +99,7 @@ fn relative_targets_drop_web_links_fragments_and_titles() {
 #[test]
 fn every_relative_link_points_at_a_file_that_exists() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = Vec::new();
-    markdown_files(root, &mut files);
+    let files = project_markdown_files(root);
     assert!(
         files.len() > 20,
         "expected the project's Markdown files, found {}",

@@ -12,6 +12,9 @@ The per-item flagged list for this release is in
 
 ## [Unreleased]
 
+### Fixed
+- [INFRA] Tests: the Markdown link check reads the files git tracks, so an untracked scratch folder in the checkout no longer fails the gate. The folder walk stays as the fallback without git.
+
 ## [4.0.0] - 2026-12-08
 
 ### Added

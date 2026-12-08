@@ -59,8 +59,10 @@ impl AppState {
         // (or a request another replica just accepted) after the explicit write.
     }
 
-    pub async fn sql_upsert_friendship(&self, f: &Friendship) {
-        let Some(pool) = &self.pg else { return };
+    /// Write one friendship row. Returns `false` when the row could not be saved, so
+    /// the caller can leave memory as it was. In-memory mode reports success.
+    pub async fn sql_upsert_friendship(&self, f: &Friendship) -> bool {
+        let Some(pool) = &self.pg else { return true };
         if let Err(error) = sqlx::query("INSERT INTO pinpoint_friendships (id, requester_id, receiver_id, requester_name, receiver_name, status, created_at, responded_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (id) DO UPDATE SET requester_id = EXCLUDED.requester_id, receiver_id = EXCLUDED.receiver_id, requester_name = EXCLUDED.requester_name, receiver_name = EXCLUDED.receiver_name, status = EXCLUDED.status, created_at = EXCLUDED.created_at, responded_at = EXCLUDED.responded_at")
             .bind(f.id)
             .bind(f.requester_id)
@@ -73,8 +75,10 @@ impl AppState {
             .execute(pool)
             .await
         {
-            tracing::warn!("pinpoint_friendships upsert failed: {error}");
+            tracing::error!(%error, "could not save a friendship in PostgreSQL");
+            return false;
         }
+        true
     }
 
     /// Remove a friendship and every share attached to it in one transaction. The shares

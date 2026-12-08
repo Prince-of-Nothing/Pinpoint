@@ -651,7 +651,20 @@ pub async fn create_friendship(
         store.friendships.push(friendship.clone());
         friendship
     };
-    state.sql_upsert_friendship(&friendship).await;
+    if !state.sql_upsert_friendship(&friendship).await {
+        // Take the request back out, so it is not shown as sent when it was not saved.
+        state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .friendships
+            .retain(|f| f.id != friendship.id);
+        return error_with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "STORE_UNAVAILABLE",
+            "The request could not be saved. Nothing changed; try again.",
+        );
+    }
     (
         StatusCode::CREATED,
         Json(json!({
@@ -725,15 +738,35 @@ pub async fn respond_friendship(
             Some(_) => return error_envelope("FRIENDSHIP_NOT_FOUND", "Friendship not found."),
             None => return error_envelope("FRIENDSHIP_NOT_FOUND", "Friendship not found."),
         };
+        let previous = (friendship.status.clone(), friendship.responded_at.clone());
         friendship.status = match action {
             "accept" => "accepted".into(),
             "reject" => "rejected".into(),
             _ => return error_envelope("VALIDATION_FAILED", "action must be accept or reject"),
         };
         friendship.responded_at = Some(chrono::Utc::now().to_rfc3339());
-        friendship.clone()
+        (friendship.clone(), previous)
     };
-    state.sql_upsert_friendship(&updated).await;
+    let (updated, previous) = updated;
+    if !state.sql_upsert_friendship(&updated).await {
+        // Put the request back as it was, so it can be answered again.
+        if let Some(f) = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .friendships
+            .iter_mut()
+            .find(|f| f.id == id)
+        {
+            f.status = previous.0;
+            f.responded_at = previous.1;
+        }
+        return error_with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "STORE_UNAVAILABLE",
+            "The response could not be saved. The request is still pending; try again.",
+        );
+    }
     // Names come from the store, so a renamed account shows its current handle.
     let (requester_name, receiver_name) = {
         let store = state

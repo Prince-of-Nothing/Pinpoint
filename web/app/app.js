@@ -2114,6 +2114,8 @@ async function toggleShare(id, isActive) {
 }
 
 async function revokeShare(id) {
+  // One tap on a row must not end the share: ask first, as the share sheet does.
+  if (!window.confirm("Stop sharing this location? Your friend stops seeing it now. You can start sharing again later.")) return;
   try {
     await api(`/api/v1/locations/shares/${id}`, { method: "DELETE" });
     setStatus("Sharing revoked.");

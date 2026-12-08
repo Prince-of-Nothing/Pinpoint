@@ -30,6 +30,7 @@ The per-item flagged list for this release is in
 - [DOCS] Quick start: `QUICKSTART.md` describes the Rust stack. It used to describe a Go backend on port 8000, an nginx client, a Python profile and a 1.0.0 release, and it told friends to open the server over plain HTTP, which the apps refuse.
 
 ### Fixed
+- [FIX] Web: "Stop sharing" on the share sheet and the Revoke button on a sharing row ask before they stop a share, as saving a wider share already does. The map's SOS button is announced as "SOS, emergency alert", so the visible word is part of its name. The service worker cache moves to v15 so open clients load the change.
 - [FIX] Desktop: a Mutex that a panicking thread poisoned no longer panics every later caller. The 183 `lock().unwrap()` calls in the client now recover the guard, as the server already does, so one failed background task cannot crash the window.
 - [FIX] Build: with several binaries in the package, a bare `cargo run` stopped with "could not determine which binary to run", so `cargo run -- --backend <URL>` (in the README and QUICKSTART) failed. `default-run` now names `pinpoint-desktop`.
 - [INFRA] Tests: the ignored live API test targets the Rust server and the demo seed from `scripts/demo.ps1`. It used to target a Go backend that is no longer in the repo, with accounts that no longer exist. It passes against the demo server.

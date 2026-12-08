@@ -59,11 +59,16 @@ direction, precision and expiry. See [docs/PRIVACY.md](docs/PRIVACY.md).
 - **Consent model** — directional, precision-scoped (`exact` / `approximate` /
   `city_only`), with an optional label and expiry, pausable and revocable; enforced
   server-side.
-- **Privacy** — no trackers, no analytics, no raw IP storage, no IP/WebRTC
-  geolocation; local-only web assets (no Google Fonts/CDNs); ODbL attribution
-  everywhere. The only automatic non-Pinpoint request is a once-a-day,
-  opt-out GitHub release check (ADR-0015).
-- **Postgres persistence** - migrations 1-24, verified against live Postgres 16:
+- **Privacy** — no trackers and no analytics; no raw IP storage; no IP or WebRTC
+  geolocation; local-only web assets (no Google Fonts or CDNs); ODbL attribution
+  everywhere. Requests to outside services happen only when you use a feature
+  that needs one: map tiles and the opt-in Streets and Satellite basemaps, place
+  search and routing (public providers unless you self-host them), and a
+  once-a-day release check that you can turn off in Profile & settings
+  (ADR-0015). [`web/privacy.html`](web/privacy.html) lists each one.
+- **Postgres persistence** - migrations 1-24, checked by hand against live Postgres 16
+  (the Postgres tests run only when `PINPOINT_TEST_PG_ADMIN_URL` is set, see
+  [`docs/TESTING.md`](docs/TESTING.md)):
   a registered user and published location survived a server restart, and the
   split diagnostics/admin ports shared sessions, reports and audit rows.
 - **OSM self-hosting** — `PINPOINT_TILE_URL`, `PINPOINT_NOMINATIM_URL`,

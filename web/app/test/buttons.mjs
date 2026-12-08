@@ -50,3 +50,10 @@ assert.ok(
 // Secondary edges use the control border (3:1), not the faint divider.
 const secondary = blocks.find((block) => block.selectors.includes("button.secondary"));
 assert.ok(secondary && /border-color:\s*var\(--control-border\)/.test(secondary.body), "secondary edges use --control-border");
+
+// The button base sets the medium radius, and nothing later returns buttons to a pill. Only the
+// round icon control keeps its own radius.
+const radiusBlocks = blocks.filter((block) => block.selectors.includes("button") && /border-radius\s*:/.test(block.body));
+const effective = radiusBlocks.at(-1);
+assert.ok(effective, "button has a border-radius");
+assert.match(effective.body, /border-radius:\s*var\(--radius-md\)/, "the last radius that applies to button is the medium token");

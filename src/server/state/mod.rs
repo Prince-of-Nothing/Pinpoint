@@ -10,6 +10,7 @@
 #![allow(clippy::type_complexity, clippy::field_reassign_with_default)]
 
 mod diagnostics;
+mod domains;
 mod email_changes;
 mod friendships;
 mod locations;
@@ -35,6 +36,8 @@ pub use users::PasswordSaved;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
+
+use domains::{changed_domains, read_domain_versions, Domain};
 
 /// Remove erased accounts and every store row tied to them.
 ///
@@ -87,6 +90,9 @@ pub struct AppState {
     /// The user rows this replica last loaded or saved. A save writes only the columns that
     /// differ from these (audit M1), so a stale copy cannot undo another replica's change.
     pub(crate) persisted_users: Arc<Mutex<HashMap<i64, users::UserRow>>>,
+    /// The domain versions this replica last loaded, by domain name (audit M2). Empty until the
+    /// first load, so that load reads every domain.
+    pub(crate) domain_seen: Arc<Mutex<HashMap<&'static str, i64>>>,
 }
 
 /// Which deployable this `AppState` backs (controls persistence ownership).
@@ -645,6 +651,7 @@ impl AppState {
             trust_proxy: trust_proxy_from_env(),
             events: Arc::new(super::events::EventHub::new()),
             persisted_users: Arc::new(Mutex::new(HashMap::new())),
+            domain_seen: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -691,6 +698,7 @@ impl AppState {
             trust_proxy: trust_proxy_from_env(),
             events: Arc::new(super::events::EventHub::new()),
             persisted_users: Arc::new(Mutex::new(HashMap::new())),
+            domain_seen: Arc::new(Mutex::new(HashMap::new())),
         };
         app.init_postgres().await;
         app.encrypt_legacy_place_notes().await;
@@ -733,53 +741,111 @@ impl AppState {
         self.persist().await;
     }
 
+    /// Reloads the domains whose version moved since this replica last loaded them (audit M2).
+    /// Domains that did not move keep their in-memory data.
     async fn load_normalized(&self) -> bool {
-        let Some(_) = &self.pg else {
+        let Some(pool) = &self.pg else {
             return false;
         };
-        let mut store = Store::default();
-        store.next_user_id = 1;
-        store.next_friendship_id = 1;
-        store.next_share_id = 1;
-        store.next_check_in_id = 1;
-        store.next_emergency_id = 1;
-        store.next_report_id = 1;
-        store.next_audit_id = 1;
-        store.next_message_id = 1;
-        if !self.load_users(&mut store).await {
+        // Read the versions before any data. A write that commits after this read bumps a
+        // version this replica has not seen, so the next refresh loads it. Reading the data
+        // first could skip a write that lands in between.
+        let versions = read_domain_versions(pool).await;
+        // Without versions (migration 25 not applied, or no read grant), every domain reloads
+        // as it did before, and nothing is remembered.
+        let trusted = !versions.is_empty();
+        let loads = |domain: Domain| domain != Domain::Messages || self.owner.owns_messages();
+        let changed = if trusted {
+            let seen = self
+                .domain_seen
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            changed_domains(&versions, &seen, loads)
+        } else {
+            Domain::ALL
+                .into_iter()
+                .filter(|domain| loads(*domain))
+                .collect()
+        };
+        if changed.is_empty() {
+            return true;
+        }
+
+        let mut fresh = Store::default();
+        fresh.next_user_id = 1;
+        fresh.next_friendship_id = 1;
+        fresh.next_share_id = 1;
+        fresh.next_check_in_id = 1;
+        fresh.next_emergency_id = 1;
+        fresh.next_report_id = 1;
+        fresh.next_audit_id = 1;
+        fresh.next_message_id = 1;
+        if changed.contains(&Domain::Users) && !self.load_users(&mut fresh).await {
             return false;
         }
-        self.load_friendships(&mut store).await;
-        self.load_locations_domain(&mut store).await;
-        let orphaned = store.drop_orphaned_shares();
-        if orphaned > 0 {
-            tracing::info!("ignored {orphaned} share row(s) whose friendship no longer exists");
+        if changed.contains(&Domain::Friendships) {
+            self.load_friendships(&mut fresh).await;
         }
-        self.load_diagnostics(&mut store).await;
-        if self.owner.owns_messages() {
-            self.load_messages_domain(&mut store).await;
+        if changed.contains(&Domain::Locations) {
+            self.load_locations_domain(&mut fresh).await;
         }
-        // Compare with the store this refresh replaces, so open streams hear about changes
-        // made by other replicas and services. Skipped while nobody is listening.
-        let changes = if self.events.has_subscribers() {
-            let current = self
+        if changed.contains(&Domain::Diagnostics) {
+            self.load_diagnostics(&mut fresh).await;
+        }
+        if changed.contains(&Domain::Messages) {
+            self.load_messages_domain(&mut fresh).await;
+        }
+
+        // Swap only the reloaded domains in. The replaced ones are kept aside so that open
+        // streams hear about changes made by other replicas and services. Skipped while
+        // nobody is listening.
+        let mut incoming = Store::default();
+        let changes = {
+            let mut current = self
                 .store
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            super::events::changed_streams(
-                &current,
-                &store,
-                self.owner.owns_messages(),
-                self.owner.owns_locations(),
-            )
-        } else {
-            Vec::new()
+            current.raise_counters(&fresh, &changed);
+            let mut replaced = Store::default();
+            domains::move_domains(&mut current, &mut replaced, &changed);
+            domains::move_domains(&mut fresh, &mut incoming, &changed);
+            let changes = if self.events.has_subscribers() {
+                super::events::changed_streams(
+                    &replaced,
+                    &incoming,
+                    self.owner.owns_messages(),
+                    self.owner.owns_locations(),
+                )
+            } else {
+                Vec::new()
+            };
+            domains::move_domains(&mut incoming, &mut current, &changed);
+            if changed
+                .iter()
+                .any(|domain| matches!(domain, Domain::Friendships | Domain::Locations))
+            {
+                let orphaned = current.drop_orphaned_shares();
+                if orphaned > 0 {
+                    tracing::info!(
+                        "ignored {orphaned} share row(s) whose friendship no longer exists"
+                    );
+                }
+            }
+            changes
         };
-        *self
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = store;
         self.events.publish_changes(changes);
+        if trusted {
+            let mut seen = self
+                .domain_seen
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for domain in &changed {
+                if let Some(version) = versions.get(domain.name()) {
+                    seen.insert(domain.name(), *version);
+                }
+            }
+        }
         true
     }
 

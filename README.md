@@ -66,7 +66,7 @@ direction, precision and expiry. See [docs/PRIVACY.md](docs/PRIVACY.md).
   search and routing (public providers unless you self-host them), and a
   once-a-day release check that you can turn off in Profile & settings
   (ADR-0015). [`web/privacy.html`](web/privacy.html) lists each one.
-- **Postgres persistence** - migrations 1-24, checked by hand against live Postgres 16
+- **Postgres persistence** - migrations 1-25, checked by hand against live Postgres 16 through 24 (25 is not yet run there)
   (the Postgres tests run only when `PINPOINT_TEST_PG_ADMIN_URL` is set, see
   [`docs/TESTING.md`](docs/TESTING.md)):
   a registered user and published location survived a server restart, and the

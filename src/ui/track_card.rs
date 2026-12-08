@@ -530,7 +530,11 @@ fn draw_elevation_profile(ui: &mut egui::Ui, profile: &[ProfilePoint], total_m: 
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, PROFILE_HEIGHT), Sense::hover());
     let painter = ui.painter_at(rect);
     let visuals = ui.visuals().clone();
-    painter.rect_filled(rect, egui::CornerRadius::same(8), visuals.extreme_bg_color);
+    painter.rect_filled(
+        rect,
+        egui::CornerRadius::same(crate::ui::tokens::radius::SM),
+        visuals.extreme_bg_color,
+    );
     if profile.len() < 2 {
         painter.text(
             rect.center(),

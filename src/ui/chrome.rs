@@ -133,7 +133,7 @@ impl PinpointAppUI {
                         egui::Frame::new()
                             .fill(theme::PANEL_2)
                             .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
-                            .corner_radius(egui::CornerRadius::same(18))
+                            .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
                             .inner_margin(egui::Margin::symmetric(12, 6))
                             .show(ui, |ui| {
                                 ui.label(

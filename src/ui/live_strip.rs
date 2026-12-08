@@ -165,7 +165,7 @@ pub(crate) fn draw_live_strip(
                 .fill(theme::float_fill())
                 .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
                 .shadow(theme::float_shadow())
-                .corner_radius(egui::CornerRadius::same(20))
+                .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
                 .inner_margin(egui::Margin::symmetric(12, 10))
                 .show(ui, |ui| {
                     theme::caption(ui, "Sharing with you");
@@ -198,7 +198,9 @@ pub(crate) fn draw_live_strip(
                                     )
                                     .fill(theme::PANEL_2)
                                     .stroke(egui::Stroke::new(ring_width, ring))
-                                    .corner_radius(egui::CornerRadius::same(14))
+                                    .corner_radius(egui::CornerRadius::same(
+                                        crate::ui::tokens::radius::LG,
+                                    ))
                                     .min_size(egui::vec2(0.0, 44.0));
                                     if ui.add(chip).clicked() {
                                         chosen = Some(fly_to(entry));

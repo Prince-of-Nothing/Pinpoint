@@ -81,6 +81,7 @@ pub mod space {
 
 /// Corner radii for egui's u8 radius. Percentages have no u8 form and are left out.
 pub mod radius {
+    pub const NONE: u8 = 0;
     pub const SM: u8 = 8;
     pub const MD: u8 = 12;
     pub const LG: u8 = 14;

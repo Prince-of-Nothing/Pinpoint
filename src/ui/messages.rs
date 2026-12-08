@@ -141,7 +141,7 @@ impl PinpointAppUI {
                         theme::PANEL
                     })
                     .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
-                    .corner_radius(egui::CornerRadius::same(10))
+                    .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
                     .min_size(egui::vec2(ui.available_width(), 44.0));
                     if ui.add(button).clicked() {
                         self.select_message_friend(conversation.user_id, ctx);
@@ -312,7 +312,7 @@ impl PinpointAppUI {
                             } else {
                                 theme::card_shadow()
                             })
-                            .corner_radius(egui::CornerRadius::same(16))
+                            .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
                             .inner_margin(egui::Margin::symmetric(14, 10))
                             .show(ui, |ui| {
                                 ui.set_max_width((ui.available_width() * 0.72).max(180.0));

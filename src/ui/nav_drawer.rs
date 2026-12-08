@@ -133,7 +133,7 @@ impl PinpointAppUI {
                                 theme::BORDER
                             },
                         ))
-                        .corner_radius(egui::CornerRadius::same(14))
+                        .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
                         .min_size(egui::vec2(tile_width, 64.0));
                         if ui.add(button).clicked() {
                             *requested = true;
@@ -203,7 +203,7 @@ impl PinpointAppUI {
                                     theme::BORDER
                                 },
                             ))
-                            .corner_radius(egui::CornerRadius::same(14))
+                            .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
                             .min_size(egui::vec2(tile_width, 66.0));
                             if ui.add(button).clicked() {
                                 chosen = Some(screen.clone());

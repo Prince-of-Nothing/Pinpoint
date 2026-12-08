@@ -1074,7 +1074,7 @@ impl PinpointAppUI {
                             )
                             .fill(theme::float_fill())
                             .stroke(egui::Stroke::new(1.0_f32, border))
-                            .corner_radius(egui::CornerRadius::same(20))
+                            .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
                             .min_size(egui::vec2(0.0, 40.0));
                             if ui.add(button).clicked() {
                                 chip_query = Some(query);
@@ -1104,7 +1104,7 @@ impl PinpointAppUI {
                     egui::Frame::new()
                         .fill(panel_solid)
                         .stroke(egui::Stroke::new(1.0_f32, border))
-                        .corner_radius(egui::CornerRadius::same(12))
+                        .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
                         .inner_margin(egui::Margin::same(8))
                         .show(ui, |ui| {
                             egui::ScrollArea::vertical()
@@ -1173,7 +1173,7 @@ impl PinpointAppUI {
                         .fill(theme::float_fill())
                         .stroke(egui::Stroke::new(1.0_f32, border))
                         .shadow(theme::float_shadow())
-                        .corner_radius(egui::CornerRadius::same(22))
+                        .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
                             ui.vertical(|ui| {
@@ -1408,7 +1408,7 @@ pub(crate) fn draw_mobile_map_search(
                 .fill(theme::float_fill())
                 .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
                 .shadow(theme::float_shadow())
-                .corner_radius(egui::CornerRadius::same(26))
+                .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
                 .inner_margin(egui::Margin::symmetric(16, 8))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -1462,7 +1462,7 @@ pub(crate) fn draw_mobile_map_search(
                 )
                 .fill(theme::ACCENT)
                 .min_size(egui::vec2(account_width, 44.0))
-                .corner_radius(egui::CornerRadius::same(22));
+                .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG));
                 ui.add(button)
             };
             outcome.account_id = Some(response.id);
@@ -1491,7 +1491,7 @@ pub(crate) fn draw_publish_sheet_view(
             egui::Frame::new()
                 .fill(theme::PANEL)
                 .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
-                .corner_radius(egui::CornerRadius::same(12))
+                .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
                 .inner_margin(egui::Margin::same(12))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -1579,7 +1579,7 @@ pub(crate) fn draw_place_sheet_view(
             egui::Frame::new()
                 .fill(theme::PANEL)
                 .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
-                .corner_radius(egui::CornerRadius::same(12))
+                .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
                 .inner_margin(egui::Margin::same(12))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -1762,7 +1762,11 @@ fn map_icon_cell(ui: &mut egui::Ui, icon: MapIcon, tip: &str, divider: bool) -> 
             theme::PANEL_2.b(),
             alpha,
         );
-        painter.rect_filled(rect.shrink(4.0), egui::CornerRadius::same(12), tint);
+        painter.rect_filled(
+            rect.shrink(4.0),
+            egui::CornerRadius::same(crate::ui::tokens::radius::MD),
+            tint,
+        );
     }
     if divider {
         painter.hline(
@@ -1776,7 +1780,7 @@ fn map_icon_cell(ui: &mut egui::Ui, icon: MapIcon, tip: &str, divider: bool) -> 
     if response.has_focus() {
         painter.rect_stroke(
             rect.shrink(4.0),
-            egui::CornerRadius::same(12),
+            egui::CornerRadius::same(crate::ui::tokens::radius::MD),
             egui::Stroke::new(2.0_f32, theme::ACCENT),
             egui::StrokeKind::Inside,
         );
@@ -1818,7 +1822,7 @@ fn paint_map_icon(painter: &egui::Painter, icon: MapIcon, center: egui::Pos2, in
         }
         MapIcon::WebView { shown } => {
             let square = egui::Rect::from_center_size(center, egui::vec2(13.0, 13.0));
-            let rounding = egui::CornerRadius::same(2);
+            let rounding = egui::CornerRadius::same(crate::ui::tokens::radius::NONE);
             if shown {
                 painter.rect_filled(square, rounding, ink);
             } else {

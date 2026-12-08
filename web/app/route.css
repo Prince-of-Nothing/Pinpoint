@@ -20,14 +20,14 @@
   --pr-danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
   --pr-danger-line: color-mix(in srgb, var(--danger) 45%, transparent);
   --pr-placeholder: var(--muted);
-  --pr-radius: 0.6rem;
+  --pr-radius: var(--radius-sm);
 
   box-sizing: border-box;
   display: grid;
-  gap: 0.85rem;
-  padding: 0.9rem;
+  gap: var(--space-3);
+  padding: var(--space-4);
   border: 1px solid var(--pr-border);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-md);
   background: var(--pr-bg);
   color: var(--pr-text);
   font: var(--type-body)/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -51,13 +51,13 @@
 
 .pinpoint-route__form {
   display: grid;
-  gap: 0.85rem;
+  gap: var(--space-3);
 }
 
 .pinpoint-route__field {
   display: flex;
   align-items: flex-start;
-  gap: 0.6rem;
+  gap: var(--space-2);
 }
 
 .pinpoint-route__badge {
@@ -66,9 +66,9 @@
   place-items: center;
   width: 26px;
   height: 26px;
-  margin-top: 1.42rem;
+  margin-top: var(--space-5);
   border: 1px solid var(--pr-border);
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--pr-panel);
   color: var(--pr-muted);
   font-size: var(--type-caption);
@@ -82,7 +82,7 @@
 
 .pinpoint-route__label {
   display: block;
-  margin: 0 0 0.2rem;
+  margin: 0 0 var(--space-1);
   color: var(--pr-muted);
   font-size: var(--type-caption);
   font-weight: 600;
@@ -93,9 +93,9 @@
   display: block;
   width: 100%;
   margin: 0;
-  padding: 0.55rem 0.6rem;
+  padding: var(--space-2) var(--space-2);
   border: 1px solid var(--pr-border);
-  border-radius: 0.45rem;
+  border-radius: var(--radius-sm);
   background: var(--pr-panel);
   color: var(--pr-text);
   font: inherit;
@@ -112,7 +112,7 @@
 }
 
 .pinpoint-route__hint {
-  margin: 0.2rem 0 0;
+  margin: var(--space-1) 0 0;
   color: var(--pr-muted);
   font-size: var(--type-caption);
 }
@@ -128,7 +128,7 @@
 
 .pinpoint-route__legend {
   padding: 0;
-  margin-bottom: 0.3rem;
+  margin-bottom: var(--space-1);
   color: var(--pr-muted);
   font-size: var(--type-caption);
   font-weight: 600;
@@ -138,14 +138,14 @@
 .pinpoint-route__profile-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: var(--space-1);
 }
 
 .pinpoint-route__profile {
   min-height: 34px;
-  padding: 0.3rem 0.8rem;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--pr-border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--pr-muted);
   font: inherit;
@@ -176,14 +176,14 @@
 .pinpoint-route__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  gap: var(--space-2);
 }
 
 .pinpoint-route__button {
   min-height: 40px;
-  padding: 0.5rem 0.9rem;
+  padding: var(--space-2) var(--space-4);
   border: 1px solid transparent;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-sm);
   background: var(--pr-accent);
   color: var(--pr-accent-ink);
   font: inherit;
@@ -234,7 +234,7 @@
 
 .pinpoint-route__error {
   margin: 0;
-  padding: 0.55rem 0.7rem;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--pr-danger-line);
   border-radius: var(--pr-radius);
   background: var(--pr-danger-soft);
@@ -256,8 +256,8 @@
 
 .pinpoint-route__banner {
   display: grid;
-  gap: 0.15rem;
-  padding: 0.7rem 0.8rem;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-3);
   border: 1px solid var(--pr-accent-line);
   border-radius: var(--pr-radius);
   background: var(--pr-accent-soft);
@@ -286,7 +286,7 @@
 /* --- Turn-by-turn list ---------------------------------------------------- */
 
 .pinpoint-route__directions-title {
-  margin: 0 0 0.35rem;
+  margin: 0 0 var(--space-1);
   color: var(--pr-muted);
   font-size: var(--type-caption);
   font-weight: 700;
@@ -307,11 +307,11 @@
 .pinpoint-route__step {
   display: grid;
   grid-template-columns: 1.4rem minmax(0, 1fr) auto;
-  gap: 0.55rem;
+  gap: var(--space-2);
   align-items: center;
-  margin: 0 0 0.2rem;
-  padding: 0.35rem 0.4rem;
-  border-radius: 0.35rem;
+  margin: 0 0 var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
   counter-increment: pinpoint-step;
 }
 
@@ -321,7 +321,7 @@
   place-items: center;
   width: 1.35rem;
   height: 1.35rem;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--pr-panel);
   color: var(--pr-muted);
   font-size: var(--type-caption);
@@ -356,7 +356,7 @@
 
 @media (max-width: 460px) {
   .pinpoint-route {
-    padding: 0.75rem;
+    padding: var(--space-3);
   }
 
   .pinpoint-route__badge {
@@ -382,15 +382,15 @@
 /* Stops between A and B (route-ui.js): one typed stop per row, with its remove button. */
 .pinpoint-route__stops {
   display: grid;
-  gap: 0.4rem;
-  margin: 0 0 0.6rem;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
 }
 
 .pinpoint-route__stop {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.45rem;
+  gap: var(--space-2);
 }
 
 .pinpoint-route__stop .pinpoint-route__input {

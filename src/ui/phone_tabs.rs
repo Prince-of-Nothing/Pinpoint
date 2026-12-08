@@ -113,7 +113,7 @@ pub(crate) fn draw_tab_bar(
                 .fill(theme::float_fill())
                 .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
                 .shadow(theme::float_shadow())
-                .corner_radius(egui::CornerRadius::same(22))
+                .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
                 .inner_margin(egui::Margin::same(PILL_PADDING))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
@@ -134,7 +134,7 @@ pub(crate) fn draw_tab_bar(
                             if selected {
                                 painter.rect_filled(
                                     rect.shrink(2.0),
-                                    egui::CornerRadius::same(16),
+                                    egui::CornerRadius::same(crate::ui::tokens::radius::LG),
                                     theme::PANEL_2,
                                 );
                             }
@@ -163,7 +163,7 @@ pub(crate) fn draw_tab_bar(
                             if response.has_focus() {
                                 painter.rect_stroke(
                                     rect.shrink(1.0),
-                                    egui::CornerRadius::same(16),
+                                    egui::CornerRadius::same(crate::ui::tokens::radius::LG),
                                     egui::Stroke::new(2.0_f32, theme::ACCENT),
                                     egui::StrokeKind::Inside,
                                 );
@@ -230,7 +230,7 @@ fn paint_icon(painter: &egui::Painter, tab: PhoneTab, center: egui::Pos2, ink: e
             let bubble = egui::Rect::from_min_max(at(-8.0, -7.0), at(8.0, 4.0));
             painter.rect_stroke(
                 bubble,
-                egui::CornerRadius::same(4),
+                egui::CornerRadius::same(crate::ui::tokens::radius::SM),
                 stroke,
                 egui::StrokeKind::Inside,
             );
@@ -277,7 +277,7 @@ pub(crate) fn draw_people_switch(
                 },
             ))
             .min_size(egui::vec2(width, TAB_HEIGHT))
-            .corner_radius(egui::CornerRadius::same(10));
+            .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD));
             let response = ui.add(button);
             response.widget_info(|| {
                 egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, label)
@@ -303,7 +303,7 @@ pub(crate) fn avatar_button(ui: &mut egui::Ui, full_name: Option<&str>) -> egui:
         )
         .fill(theme::ACCENT)
         .min_size(egui::vec2(44.0, 44.0))
-        .corner_radius(egui::CornerRadius::same(22)),
+        .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG)),
     );
     // The letter alone says nothing; the name says whose menu it opens.
     let spoken = account_menu_label(full_name);

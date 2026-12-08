@@ -128,8 +128,8 @@ pub fn apply(ctx: &egui::Context) {
     visuals.faint_bg_color = PANEL_2;
     visuals.code_bg_color = PANEL_2;
     visuals.window_stroke = Stroke::new(1.0_f32, BORDER);
-    visuals.window_corner_radius = CornerRadius::same(16);
-    visuals.menu_corner_radius = CornerRadius::same(12);
+    visuals.window_corner_radius = CornerRadius::same(crate::ui::tokens::radius::LG);
+    visuals.menu_corner_radius = CornerRadius::same(crate::ui::tokens::radius::MD);
     visuals.hyperlink_color = ACCENT;
     visuals.warn_fg_color = ACCENT;
     visuals.error_fg_color = DANGER;
@@ -139,7 +139,7 @@ pub fn apply(ctx: &egui::Context) {
         stroke: Stroke::new(1.0_f32, ACCENT_INK),
     };
 
-    let rounded = CornerRadius::same(12);
+    let rounded = CornerRadius::same(crate::ui::tokens::radius::MD);
     let outline = Stroke::new(1.0_f32, BORDER);
 
     // Secondary widgets are outline-only; only the selected/pressed state
@@ -318,7 +318,7 @@ pub fn primary_button(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Respo
         egui::Button::new(text)
             .fill(ACCENT)
             .stroke(Stroke::NONE)
-            .corner_radius(CornerRadius::same(12)),
+            .corner_radius(CornerRadius::same(crate::ui::tokens::radius::MD)),
     )
 }
 
@@ -474,5 +474,28 @@ mod tests {
         for (style, font) in ctx.style().text_styles.iter() {
             assert!(steps.contains(&font.size), "{style:?} is {} pt", font.size);
         }
+    }
+
+    #[test]
+    fn native_corner_radii_come_from_the_radius_tokens_not_literals() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        source_files(&src, &mut files);
+        let mut offenders = Vec::new();
+        for file in &files {
+            let text = std::fs::read_to_string(file).expect("source is readable");
+            for (number, line) in text.lines().enumerate() {
+                for (at, _) in line.match_indices("CornerRadius::same(") {
+                    let rest = line[at + "CornerRadius::same(".len()..].trim_start();
+                    if rest.starts_with(|c: char| c.is_ascii_digit()) {
+                        offenders.push(format!("{}:{}", file.display(), number + 1));
+                    }
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "literal corner radii, use tokens::radius instead: {offenders:?}"
+        );
     }
 }

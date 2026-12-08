@@ -48,7 +48,7 @@ impl PinpointAppUI {
         egui::Frame::new()
             .fill(theme::PANEL_2)
             .stroke(egui::Stroke::new(1.0_f32, theme::ACCENT))
-            .corner_radius(egui::CornerRadius::same(12))
+            .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
             .inner_margin(egui::Margin::symmetric(14, 10))
             .show(ui, |ui| {
                 ui.vertical(|ui| {

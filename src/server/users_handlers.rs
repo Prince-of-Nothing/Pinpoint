@@ -360,34 +360,19 @@ pub async fn update_user(
             }
         }
     }
+    // Save first, then change memory: with PostgreSQL the row is what the next reload
+    // reads, so memory must never get ahead of it.
     let (old_role, old_active) = {
-        let mut store = state
+        let store = state
             .store
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let user = match store.users.iter_mut().find(|u| u.id == id) {
-            Some(u) => u,
+        match store.users.iter().find(|u| u.id == id) {
+            Some(u) => (u.role.clone(), u.is_active),
             None => return error_envelope("USER_NOT_FOUND", "User not found."),
-        };
-        let old = (user.role.clone(), user.is_active);
-        if let Some(name) = full_name.as_ref() {
-            user.full_name = name.clone();
         }
-        if let Some(name) = username.as_ref() {
-            user.username = name.clone();
-        }
-        if let Some(r) = role.as_ref() {
-            user.role = r.clone();
-        }
-        if let Some(a) = is_active {
-            user.is_active = a;
-        }
-        if let Some(flag) = must_change {
-            user.must_change_password = flag;
-        }
-        old
     };
-    state
+    if !state
         .sql_update_user(
             id,
             full_name.as_deref(),
@@ -395,7 +380,37 @@ pub async fn update_user(
             is_active,
             must_change,
         )
-        .await;
+        .await
+    {
+        return error_with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "STORE_UNAVAILABLE",
+            "The change could not be saved. Nothing changed; try again.",
+        );
+    }
+    {
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(user) = store.users.iter_mut().find(|u| u.id == id) {
+            if let Some(name) = full_name.as_ref() {
+                user.full_name = name.clone();
+            }
+            if let Some(name) = username.as_ref() {
+                user.username = name.clone();
+            }
+            if let Some(r) = role.as_ref() {
+                user.role = r.clone();
+            }
+            if let Some(a) = is_active {
+                user.is_active = a;
+            }
+            if let Some(flag) = must_change {
+                user.must_change_password = flag;
+            }
+        }
+    }
     if is_active == Some(false) && old_active {
         // A disabled account must lose every live session, not just fail the
         // next login.

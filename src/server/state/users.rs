@@ -184,9 +184,11 @@ impl AppState {
             return;
         }
         for u in &store.users {
-            let _ = sqlx::query("INSERT INTO pinpoint_users (id, email, full_name, role, is_active, must_change_password, password_hash, totp_secret, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key, recovery_code_hash, identity_subject, account_nonce) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, full_name = EXCLUDED.full_name, role = EXCLUDED.role, is_active = EXCLUDED.is_active, must_change_password = EXCLUDED.must_change_password, password_hash = EXCLUDED.password_hash, totp_secret = EXCLUDED.totp_secret, mfa_enabled = EXCLUDED.mfa_enabled, mfa_last_step = EXCLUDED.mfa_last_step, failed_login_attempts = EXCLUDED.failed_login_attempts, locked_until = EXCLUDED.locked_until, auth_method = EXCLUDED.auth_method, public_key = EXCLUDED.public_key, identity_subject = EXCLUDED.identity_subject")
+            if let Err(error) = sqlx::query("INSERT INTO pinpoint_users (id, email, full_name, role, is_active, must_change_password, password_hash, totp_secret, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key, recovery_code_hash, identity_subject, account_nonce) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, full_name = EXCLUDED.full_name, role = EXCLUDED.role, is_active = EXCLUDED.is_active, must_change_password = EXCLUDED.must_change_password, password_hash = EXCLUDED.password_hash, totp_secret = EXCLUDED.totp_secret, mfa_enabled = EXCLUDED.mfa_enabled, mfa_last_step = EXCLUDED.mfa_last_step, failed_login_attempts = EXCLUDED.failed_login_attempts, locked_until = EXCLUDED.locked_until, auth_method = EXCLUDED.auth_method, public_key = EXCLUDED.public_key, identity_subject = EXCLUDED.identity_subject")
                 .bind(u.id).bind(&u.email).bind(&u.full_name).bind(&u.role).bind(u.is_active).bind(u.must_change_password).bind(&u.password_hash).bind(&u.totp_secret).bind(u.mfa_enabled).bind(u.mfa_last_step as i64).bind(u.failed_login_attempts as i32).bind(&u.locked_until).bind(&u.auth_method).bind(&u.public_key).bind(&u.recovery_code_hash).bind(&u.identity_subject).bind(&u.account_nonce)
-                .execute(&mut **tx).await;
+                .execute(&mut **tx).await {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
         // NOTE: no delete-missing for users. Two services write this table
         // (Auth upserts here, Users inserts via direct SQL); a stale Auth
@@ -197,7 +199,7 @@ impl AppState {
         // The sequence only exists after migration 11/12. Guard the lookup so
         // a database that skipped those migrations still persists every other
         // table in this transaction instead of aborting on a missing relation.
-        let _ = sqlx::query(
+        if let Err(error) = sqlx::query(
             r#"DO $$ BEGIN
                    IF to_regclass('pinpoint_user_id_seq') IS NOT NULL THEN
                        EXECUTE 'SELECT setval(''pinpoint_user_id_seq'', GREATEST((SELECT COALESCE(MAX(id), 0) + 1 FROM pinpoint_users), (SELECT last_value FROM pinpoint_user_id_seq) + 1), false)';
@@ -205,7 +207,9 @@ impl AppState {
                END $$"#,
         )
         .execute(&mut **tx)
-        .await;
+        .await {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
     }
 
     /// Direct user insert for the users service (Auth owns `pinpoint_users`
@@ -452,7 +456,10 @@ impl AppState {
         String::new()
     }
 
-    /// Direct user update; no-op when DB unreachable/in-memory mode.
+    /// Save an admin's profile, role, activity and rotation changes in one statement,
+    /// so they land together or not at all. `None` leaves a field as it is. Returns
+    /// `false` when the row could not be written. In-memory mode has no row to write,
+    /// so it reports success.
     pub async fn sql_update_user(
         &self,
         id: i64,
@@ -460,36 +467,28 @@ impl AppState {
         role: Option<&str>,
         is_active: Option<bool>,
         must_change_password: Option<bool>,
-    ) {
-        let Some(pool) = &self.pg else { return };
-        if let Some(n) = full_name {
-            let _ = sqlx::query("UPDATE pinpoint_users SET full_name=$1 WHERE id=$2")
-                .bind(n)
-                .bind(id)
-                .execute(pool)
-                .await;
-        }
-        if let Some(r) = role {
-            let _ = sqlx::query("UPDATE pinpoint_users SET role=$1 WHERE id=$2")
-                .bind(r)
-                .bind(id)
-                .execute(pool)
-                .await;
-        }
-        if let Some(a) = is_active {
-            let _ = sqlx::query("UPDATE pinpoint_users SET is_active=$1 WHERE id=$2")
-                .bind(a)
-                .bind(id)
-                .execute(pool)
-                .await;
-        }
-        if let Some(flag) = must_change_password {
-            let _ = sqlx::query("UPDATE pinpoint_users SET must_change_password=$1 WHERE id=$2")
-                .bind(flag)
-                .bind(id)
-                .execute(pool)
-                .await;
-        }
+    ) -> bool {
+        let Some(pool) = &self.pg else { return true };
+        sqlx::query(
+            "UPDATE pinpoint_users SET \
+                full_name = COALESCE($2, full_name), \
+                role = COALESCE($3, role), \
+                is_active = COALESCE($4, is_active), \
+                must_change_password = COALESCE($5, must_change_password) \
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(full_name)
+        .bind(role)
+        .bind(is_active)
+        .bind(must_change_password)
+        .execute(pool)
+        .await
+        .map(|_| true)
+        .unwrap_or_else(|error| {
+            tracing::error!(%error, "could not save an account update in PostgreSQL");
+            false
+        })
     }
 
     /// Whether an account may keep using a session: its cached row when this

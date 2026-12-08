@@ -166,7 +166,7 @@ async fn complete_sign_in(
     if state
         .store
         .lock()
-        .unwrap()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .find_user_by_email(&email)
         .is_some()
     {

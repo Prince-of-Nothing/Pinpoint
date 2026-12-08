@@ -86,10 +86,7 @@ impl RequestWindow {
 
     fn retry_after(&mut self, now: Instant) -> Option<Duration> {
         self.cleanup(now);
-        if self.requests.is_empty() {
-            return None;
-        }
-        let oldest = *self.requests.iter().min().unwrap();
+        let oldest = self.requests.iter().min().copied()?;
         let retry_at = oldest + Duration::from_secs(self.window_seconds);
         if retry_at > now {
             Some(retry_at - now)
@@ -140,7 +137,10 @@ impl RateLimiter {
             .unwrap_or(RateLimitConfig::default());
 
         let now = Instant::now();
-        let mut windows = self.windows.lock().unwrap();
+        let mut windows = self
+            .windows
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let window = windows
             .entry(endpoint.to_string())
             .or_insert_with(|| RequestWindow::new(config.window_seconds));
@@ -164,7 +164,10 @@ impl RateLimiter {
             .unwrap_or(RateLimitConfig::default());
 
         let now = Instant::now();
-        let mut windows = self.windows.lock().unwrap();
+        let mut windows = self
+            .windows
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(window) = windows.get_mut(endpoint) {
             window.remaining(now, config.max_requests)
         } else {

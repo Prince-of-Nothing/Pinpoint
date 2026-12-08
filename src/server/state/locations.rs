@@ -632,7 +632,12 @@ mod tests {
             assert!(!state.revoke_share(1, 20).await, "not their share");
             assert!(!state.revoke_share(99, 10).await, "no such share");
             assert_eq!(
-                state.store.lock().unwrap().shares.len(),
+                state
+                    .store
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .shares
+                    .len(),
                 2,
                 "a refused revoke removes nothing"
             );

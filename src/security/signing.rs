@@ -75,12 +75,18 @@ impl RequestSigner {
 
     /// Sets the signing key.
     pub fn set_key(&self, key: SigningKey) {
-        *self.key.lock().unwrap() = Some(key);
+        *self
+            .key
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(key);
     }
 
     /// Returns the current key if set.
     pub fn current_key(&self) -> Option<SigningKey> {
-        self.key.lock().unwrap().clone()
+        self.key
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Signs a request with the given method, path, and body.
@@ -93,7 +99,7 @@ impl RequestSigner {
         let key = self
             .key
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
             .ok_or_else(|| "No signing key configured".to_string())?;
 
@@ -129,7 +135,7 @@ impl RequestSigner {
         let key = self
             .key
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
             .ok_or_else(|| "No signing key configured".to_string())?;
 

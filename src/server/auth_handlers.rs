@@ -1319,7 +1319,9 @@ mod registration_tests {
         let store = state.store.clone();
         // A handler that panics while it holds the store lock poisons the mutex.
         let _ = std::thread::spawn(move || {
-            let _guard = store.lock().unwrap();
+            let _guard = store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             panic!("handler panic while holding the store lock");
         })
         .join();

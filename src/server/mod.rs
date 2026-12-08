@@ -808,16 +808,22 @@ pub mod map_handlers {
         {
             if cached.inserted.elapsed() < TILE_TTL {
                 let mut headers = HeaderMap::new();
-                headers.insert(header::CONTENT_TYPE, "image/png".parse().unwrap());
+                headers.insert(
+                    header::CONTENT_TYPE,
+                    axum::http::HeaderValue::from_static("image/png"),
+                );
                 headers.insert(
                     header::CACHE_CONTROL,
-                    "public, max-age=3600".parse().unwrap(),
+                    axum::http::HeaderValue::from_static("public, max-age=3600"),
                 );
                 headers.insert(
                     "X-Data-Attribution",
-                    TILE_ATTRIBUTION_HEADER.parse().unwrap(),
+                    axum::http::HeaderValue::from_static(TILE_ATTRIBUTION_HEADER),
                 );
-                headers.insert("X-Tile-Source", cached.source.parse().unwrap());
+                headers.insert(
+                    "X-Tile-Source",
+                    axum::http::HeaderValue::from_static(cached.source),
+                );
                 return (StatusCode::OK, headers, cached.bytes.clone()).into_response();
             }
         }
@@ -877,16 +883,22 @@ pub mod map_handlers {
                                     );
                                 }
                                 let mut headers = HeaderMap::new();
-                                headers.insert(header::CONTENT_TYPE, "image/png".parse().unwrap());
+                                headers.insert(
+                                    header::CONTENT_TYPE,
+                                    axum::http::HeaderValue::from_static("image/png"),
+                                );
                                 headers.insert(
                                     header::CACHE_CONTROL,
-                                    "public, max-age=3600".parse().unwrap(),
+                                    axum::http::HeaderValue::from_static("public, max-age=3600"),
                                 );
                                 headers.insert(
                                     "X-Data-Attribution",
-                                    TILE_ATTRIBUTION_HEADER.parse().unwrap(),
+                                    axum::http::HeaderValue::from_static(TILE_ATTRIBUTION_HEADER),
                                 );
-                                headers.insert("X-Tile-Source", "self-hosted".parse().unwrap());
+                                headers.insert(
+                                    "X-Tile-Source",
+                                    axum::http::HeaderValue::from_static("self-hosted"),
+                                );
                                 return (StatusCode::OK, headers, bytes).into_response();
                             }
                         }
@@ -935,18 +947,21 @@ pub mod map_handlers {
                                 );
                             }
                             let mut headers = HeaderMap::new();
-                            headers.insert(header::CONTENT_TYPE, "image/png".parse().unwrap());
+                            headers.insert(
+                                header::CONTENT_TYPE,
+                                axum::http::HeaderValue::from_static("image/png"),
+                            );
                             headers.insert(
                                 header::CACHE_CONTROL,
-                                "public, max-age=3600".parse().unwrap(),
+                                axum::http::HeaderValue::from_static("public, max-age=3600"),
                             );
                             headers.insert(
                                 "X-Data-Attribution",
-                                TILE_ATTRIBUTION_HEADER.parse().unwrap(),
+                                axum::http::HeaderValue::from_static(TILE_ATTRIBUTION_HEADER),
                             );
                             headers.insert(
                                 "X-Tile-Source",
-                                header::HeaderValue::from_str(source.name).unwrap(),
+                                header::HeaderValue::from_static(source.name),
                             );
                             return (StatusCode::OK, headers, bytes).into_response();
                         }

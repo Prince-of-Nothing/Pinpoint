@@ -112,9 +112,18 @@ impl CircuitBreaker {
 
     /// Record a successful call: reset failure count, close circuit if half-open.
     pub fn on_success(&self) {
-        let mut state = self.state.lock().unwrap();
-        let mut failures = self.failures.lock().unwrap();
-        let mut half_open_calls = self.half_open_calls.lock().unwrap();
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut failures = self
+            .failures
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut half_open_calls = self
+            .half_open_calls
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
 
         *failures = 0;
         if *state == CircuitState::HalfOpen {
@@ -122,17 +131,32 @@ impl CircuitBreaker {
             if *half_open_calls >= self.config.half_open_max_calls {
                 *state = CircuitState::Closed;
                 *half_open_calls = 0;
-                *self.opened_at.lock().unwrap() = None;
+                *self
+                    .opened_at
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             }
         }
     }
 
     /// Record a failed call: increment failures, open circuit if threshold reached.
     pub fn on_failure(&self) {
-        let mut state = self.state.lock().unwrap();
-        let mut failures = self.failures.lock().unwrap();
-        let mut half_open_calls = self.half_open_calls.lock().unwrap();
-        let mut opened_at = self.opened_at.lock().unwrap();
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut failures = self
+            .failures
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut half_open_calls = self
+            .half_open_calls
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut opened_at = self
+            .opened_at
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
 
         *failures += 1;
 
@@ -158,18 +182,30 @@ impl CircuitBreaker {
     /// Check whether a call should be allowed through right now.
     /// Handles the Open → HalfOpen transition when the reset timeout expires.
     pub fn can_proceed(&self) -> bool {
-        let state = *self.state.lock().unwrap();
+        let state = *self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match state {
             CircuitState::Closed => true,
             CircuitState::Open => {
-                let opened = self.opened_at.lock().unwrap();
+                let opened = self
+                    .opened_at
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 match *opened {
                     Some(at) if at.elapsed() >= self.config.reset_timeout => {
                         drop(opened);
-                        let mut st = self.state.lock().unwrap();
+                        let mut st = self
+                            .state
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
                         if *st == CircuitState::Open {
                             *st = CircuitState::HalfOpen;
-                            let mut hc = self.half_open_calls.lock().unwrap();
+                            let mut hc = self
+                                .half_open_calls
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
                             *hc = 0;
                         }
                         true
@@ -178,7 +214,10 @@ impl CircuitBreaker {
                 }
             }
             CircuitState::HalfOpen => {
-                let hc = self.half_open_calls.lock().unwrap();
+                let hc = self
+                    .half_open_calls
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 *hc < self.config.half_open_max_calls
             }
         }
@@ -186,12 +225,18 @@ impl CircuitBreaker {
 
     /// Current state (for diagnostics / UI).
     pub fn state(&self) -> CircuitState {
-        *self.state.lock().unwrap()
+        *self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Consecutive failure count.
     pub fn failures(&self) -> u32 {
-        *self.failures.lock().unwrap()
+        *self
+            .failures
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Backend name for diagnostics.

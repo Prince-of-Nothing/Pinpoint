@@ -85,7 +85,7 @@ impl AppState {
     pub fn message_key(&self, user_id: i64) -> Option<String> {
         self.store
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .message_keys
             .get(&user_id)
             .cloned()
@@ -109,7 +109,7 @@ impl AppState {
         }
         self.store
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .message_keys
             .insert(user_id, bundle);
         true

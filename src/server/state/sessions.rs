@@ -175,7 +175,7 @@ impl AppState {
             .retain(|_, s| !s.is_expired());
         self.sessions
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(session.session_id.clone(), session);
         (raw_session_id, csrf_token)
     }
@@ -261,7 +261,7 @@ impl AppState {
                     }
                     self.sessions
                         .lock()
-                        .unwrap()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .insert(s.session_id.clone(), s.clone());
                     return Some(s);
                 }
@@ -297,7 +297,7 @@ impl AppState {
         let mut out: Vec<StoredSession> = self
             .sessions
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .values()
             .filter(|s| s.user_id == user_id && !s.is_expired())
             .cloned()
@@ -349,7 +349,7 @@ impl AppState {
     pub async fn delete_user_sessions(&self, user_id: i64) {
         self.sessions
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|_, s| s.user_id != user_id);
         if let Some(pool) = &self.pg {
             let _ = sqlx::query("DELETE FROM pinpoint_sessions WHERE user_id=$1")

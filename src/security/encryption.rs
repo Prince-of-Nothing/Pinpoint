@@ -207,9 +207,12 @@ impl KeyManager {
                 .map_err(|_| "the stored key has the wrong length".to_string())?;
             self.key_store
                 .lock()
-                .unwrap()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .insert(key_id_from_bytes(key.as_bytes()), key.clone());
-            *self.current_key.lock().unwrap() = Some(key);
+            *self
+                .current_key
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(key);
         } else if let Some(key) = self.current_key() {
             keychain
                 .set(KEY_NAME, key.as_bytes(), true)
@@ -229,7 +232,10 @@ impl KeyManager {
         if let Ok(bytes) = kc.get(KEY_NAME) {
             if bytes.len() == 32 {
                 if let Ok(key) = EncryptionKey::from_bytes(&bytes) {
-                    *self.current_key.lock().unwrap() = Some(key.clone());
+                    *self
+                        .current_key
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(key.clone());
                     return Some(key);
                 }
             }
@@ -244,11 +250,17 @@ impl KeyManager {
         let key = EncryptionKey::new();
         let key_id = key_id_from_bytes(&key.as_bytes()[..]);
         {
-            let mut store = self.key_store.lock().unwrap();
+            let mut store = self
+                .key_store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             store.insert(key_id.clone(), key.clone());
         }
         {
-            let mut current = self.current_key.lock().unwrap();
+            let mut current = self
+                .current_key
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             *current = Some(key.clone());
         }
         if let Some(kc) = self.keychain.get() {
@@ -263,13 +275,19 @@ impl KeyManager {
 
     /// Sets the current key by ID.
     pub fn set_current_key(&self, key_id: &str) -> Result<(), EncryptionError> {
-        let store = self.key_store.lock().unwrap();
+        let store = self
+            .key_store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let key = store
             .get(key_id)
             .cloned()
             .ok_or(EncryptionError::KeyNotFound)?;
         {
-            let mut current = self.current_key.lock().unwrap();
+            let mut current = self
+                .current_key
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             *current = Some(key);
         }
         Ok(())
@@ -277,14 +295,17 @@ impl KeyManager {
 
     /// Returns the current encryption key.
     pub fn current_key(&self) -> Option<EncryptionKey> {
-        self.current_key.lock().unwrap().clone()
+        self.current_key
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Stores a key with the given ID.
     pub fn store_key(&self, key_id: &str, key: EncryptionKey) {
         self.key_store
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(key_id.to_string(), key);
     }
 

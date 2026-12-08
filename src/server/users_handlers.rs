@@ -437,8 +437,12 @@ pub async fn update_user(
         .store
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let view = user_json(store.find_user_by_id(id).unwrap());
-    (StatusCode::OK, Json(view)).into_response()
+    // The account can be erased between the write above and this read. Answer
+    // not-found instead of panicking the request.
+    let Some(user) = store.find_user_by_id(id) else {
+        return error_with_status(StatusCode::NOT_FOUND, "USER_NOT_FOUND", "User not found.");
+    };
+    (StatusCode::OK, Json(user_json(user))).into_response()
 }
 
 /// `DELETE /users/{id}` - admin removal (cascades friendships/shares/locations).

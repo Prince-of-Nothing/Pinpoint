@@ -75,7 +75,10 @@ impl SessionManager {
     pub fn create_session(&self, user_id: i64, email: &str) -> Result<String, SessionError> {
         let session_id = generate_session_id();
         let now = Instant::now();
-        let mut session = self.session.lock().unwrap();
+        let mut session = self
+            .session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
 
         // Terminate any existing session
         if let Some(ref s) = *session {
@@ -98,7 +101,10 @@ impl SessionManager {
 
     /// Terminates the current session.
     pub fn terminate_session(&self) -> Result<(), SessionError> {
-        let mut session = self.session.lock().unwrap();
+        let mut session = self
+            .session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(ref mut s) = *session {
             s.state = SessionState::Terminated;
             Ok(())
@@ -109,12 +115,18 @@ impl SessionManager {
 
     /// Gets the current session info.
     pub fn get_session(&self) -> Option<SessionInfo> {
-        self.session.lock().unwrap().clone()
+        self.session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Checks if the session is currently active.
     pub fn is_authenticated(&self) -> bool {
-        let session = self.session.lock().unwrap();
+        let session = self
+            .session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         matches!(
             session.as_ref(),
             Some(s)
@@ -124,7 +136,10 @@ impl SessionManager {
 
     /// Records activity on the session (updates last_activity).
     pub fn record_activity(&self) -> Result<(), SessionError> {
-        let mut session = self.session.lock().unwrap();
+        let mut session = self
+            .session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
 
         match session.as_mut() {
             Some(s) => {
@@ -172,7 +187,10 @@ impl SessionManager {
 
     /// Returns the time until the session expires (idle timeout).
     pub fn time_until_idle_timeout(&self) -> Option<Duration> {
-        let session = self.session.lock().unwrap();
+        let session = self
+            .session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match session.as_ref() {
             Some(s) => {
                 let elapsed = s.last_activity.elapsed();
@@ -189,7 +207,10 @@ impl SessionManager {
 
     /// Returns the time until the session max lifetime expires.
     pub fn time_until_max_lifetime(&self) -> Option<Duration> {
-        let session = self.session.lock().unwrap();
+        let session = self
+            .session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match session.as_ref() {
             Some(s) => {
                 let elapsed = s.created_at.elapsed();

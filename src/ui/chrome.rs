@@ -97,7 +97,7 @@ impl PinpointAppUI {
             if self.app.is_offline_mode() {
                 ui.label(
                     RichText::new(i18n::t(lang, key::OFFLINE_MODE))
-                        .size(11.0)
+                        .size(12.0)
                         .strong()
                         .color(theme::ACCENT),
                 );
@@ -176,7 +176,7 @@ impl PinpointAppUI {
                 if offline {
                     ui.label(
                         RichText::new(i18n::t(lang, key::OFFLINE_MODE))
-                            .size(11.0)
+                            .size(12.0)
                             .strong()
                             .color(theme::ACCENT),
                     );

@@ -950,7 +950,7 @@ impl super::PinpointAppUI {
                                             .unwrap_or_default();
                                         ui.label(
                                             RichText::new(format!("• {}{}", step.text, distance))
-                                                .size(11.0),
+                                                .size(12.0),
                                         );
                                     }
                                 }

@@ -177,7 +177,7 @@ impl PinpointAppUI {
                     }
                 });
                 if !route.summary.is_empty() {
-                    ui.label(RichText::new(&route.summary).size(11.0));
+                    ui.label(RichText::new(&route.summary).size(12.0));
                 }
                 for step in &route.steps {
                     ui.label(format!("• {}", step.text));

@@ -97,6 +97,7 @@
             <input
               id="search-input"
               type="search"
+              aria-label="Search places"
               placeholder="Search places…"
               autocomplete="off"
               maxlength="120"
@@ -364,11 +365,11 @@
             <h2>Route</h2>
             <div class="route-field">
               <span class="route-dot">A</span>
-              <input id="route-from" type="text" placeholder="My location" readonly />
+              <input id="route-from" type="text" placeholder="My location" aria-label="Start point" readonly />
             </div>
             <div class="route-field">
               <span class="route-dot">B</span>
-              <input id="route-to" type="text" placeholder="Destination" readonly />
+              <input id="route-to" type="text" placeholder="Destination" aria-label="Destination" readonly />
             </div>
             <div id="route-stops" class="route-stops"></div>
             <button type="button" id="route-add-stop" class="secondary">Add stop</button>

@@ -116,7 +116,7 @@ impl PinpointAppUI {
                                             .size(22.0)
                                             .strong(),
                                     );
-                                    ui.label(RichText::new(label).size(11.0));
+                                    ui.label(RichText::new(label).size(12.0));
                                 });
                             });
                     }
@@ -199,7 +199,7 @@ impl PinpointAppUI {
                 }
                 ui.label(
                     RichText::new("The user must change this temporary password at first sign-in.")
-                        .size(11.0)
+                        .size(12.0)
                         .color(theme::MUTED),
                 );
             });
@@ -231,7 +231,7 @@ impl PinpointAppUI {
             RichText::new(
                 "A reset revokes the account's sessions and forces a password change at next sign-in.",
             )
-            .size(11.0)
+            .size(12.0)
             .color(theme::MUTED),
         );
         ui.add_space(4.0);
@@ -271,7 +271,7 @@ impl PinpointAppUI {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(format!("#{id} {name}"));
                         ui.label(
-                            RichText::new(format!("{email} · @{username} · {auth}")).size(11.0),
+                            RichText::new(format!("{email} · @{username} · {auth}")).size(12.0),
                         );
                         if user["must_change_password"].as_bool().unwrap_or(false) {
                             ui.label(
@@ -384,7 +384,7 @@ impl PinpointAppUI {
                             entry.id, entry.actor_username, entry.action, entry.target
                         ));
                         if let Some(detail) = &entry.detail {
-                            ui.label(RichText::new(detail).size(11.0));
+                            ui.label(RichText::new(detail).size(12.0));
                         }
                         ui.label(RichText::new(&entry.created_at).size(12.0));
                     });

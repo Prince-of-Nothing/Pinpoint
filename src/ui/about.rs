@@ -103,7 +103,7 @@ impl PinpointAppUI {
                                 .show(ui, |ui| {
                                     ui.label(
                                         RichText::new(update::notes_plain(&latest.notes))
-                                            .size(11.0)
+                                            .size(12.0)
                                             .color(theme::MUTED),
                                     );
                                 });
@@ -156,7 +156,7 @@ impl PinpointAppUI {
                         );
                         ui.label(
                             RichText::new("Publish a tagged release on GitHub to enable updates.")
-                                .size(11.0)
+                                .size(12.0)
                                 .color(theme::MUTED),
                         );
                     }
@@ -230,7 +230,7 @@ impl PinpointAppUI {
                     RichText::new(
                         "Crash reports and logs stay on this device until you choose to email them.",
                     )
-                    .size(11.0)
+                    .size(12.0)
                     .color(theme::MUTED),
                 );
                 ui.add_space(4.0);

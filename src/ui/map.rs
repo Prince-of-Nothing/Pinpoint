@@ -1600,7 +1600,7 @@ pub(crate) fn draw_place_sheet_view(
                             "{} from map centre",
                             crate::ui::route::format_distance(distance_m)
                         ))
-                        .size(11.0)
+                        .size(12.0)
                         .color(theme::MUTED),
                     );
                     ui.add_space(6.0);

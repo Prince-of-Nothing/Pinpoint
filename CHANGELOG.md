@@ -15,6 +15,9 @@ The per-item flagged list for this release is in
 ### Fixed
 - [INFRA] Tests: the Markdown link check reads the files git tracks, so an untracked scratch folder in the checkout no longer fails the gate. The folder walk stays as the fallback without git.
 
+### Security
+- [SECURITY] Configuration: the server refuses to start, and names the variable, when `PINPOINT_SESSION_IDLE_MINUTES`, `PINPOINT_SESSION_MAX_DAYS`, `TRUST_PROXY` or `DATA_ENCRYPTION_KEY` is malformed. A bad value used to fall back to the default in silence, which could leave a longer session timeout in force.
+
 ## [4.0.0] - 2026-12-08
 
 ### Added

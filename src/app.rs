@@ -2325,8 +2325,9 @@ impl PinpointApp {
         }
     }
 
-    pub async fn mfa_enroll(&self) -> anyhow::Result<()> {
-        let result = self.backend.mfa_enroll().await;
+    /// Starts enrolment with the account password, which the server checks first.
+    pub async fn mfa_enroll(&self, password: &str) -> anyhow::Result<()> {
+        let result = self.backend.mfa_enroll(password).await;
         match result {
             Ok((key, uri)) => {
                 let mut data = self

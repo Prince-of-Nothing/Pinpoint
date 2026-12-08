@@ -86,7 +86,7 @@ async fn enable_mfa(app: &axum::Router, session: &Session) -> String {
         Method::POST,
         "/api/v1/auth/mfa/enroll",
         session,
-        json!({}),
+        json!({ "current_password": PASSWORD }),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "enrolment");
@@ -165,6 +165,40 @@ async fn a_session_cannot_replace_an_enabled_second_factor() {
         StatusCode::OK,
         "the owner can still turn MFA off with a code"
     );
+}
+
+#[tokio::test]
+async fn setting_up_a_second_factor_needs_the_current_password() {
+    let app = router(AppState::new());
+    let session = register(&app).await;
+    let enroll = "/api/v1/auth/mfa/enroll";
+
+    // No password, or a wrong one, is refused and starts no second factor.
+    let (status, body) = send(&app, Method::POST, enroll, &session, json!({})).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "no password: {body}");
+    assert_eq!(body["error"]["code"], "INVALID_CREDENTIALS");
+    let (status, _) = send(
+        &app,
+        Method::POST,
+        enroll,
+        &session,
+        json!({ "current_password": "not-the-password" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "wrong password");
+    assert!(!mfa_enabled(&app, &session).await);
+
+    // The right password starts enrolment.
+    let (status, body) = send(
+        &app,
+        Method::POST,
+        enroll,
+        &session,
+        json!({ "current_password": PASSWORD }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "right password: {body}");
+    assert!(body["secret"].is_string());
 }
 
 #[tokio::test]

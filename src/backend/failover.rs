@@ -346,11 +346,11 @@ impl DiagnosticsBackend for FailoverBackend {
 }
 
 impl MfaBackend for FailoverBackend {
-    fn mfa_enroll<'a>(&'a self) -> BackendFuture<'a, (String, String)> {
+    fn mfa_enroll<'a>(&'a self, password: &'a str) -> BackendFuture<'a, (String, String)> {
         Box::pin(async move {
             self.try_all("mfa_enroll", |b| {
                 let b = b.clone();
-                async move { b.mfa_enroll().await }
+                async move { b.mfa_enroll(password).await }
             })
             .await
         })

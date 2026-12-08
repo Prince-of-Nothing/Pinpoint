@@ -366,9 +366,37 @@ async function loadMfaStatus() {
   }
 }
 
+// The server asks for the account password before it starts a new second factor. The field
+// sits in the enable row, next to its button, and is created here so the markup stays as it is.
+function mfaPasswordInput() {
+  let input = document.getElementById("mfa-current-password");
+  if (!input) {
+    input = document.createElement("input");
+    input.type = "password";
+    input.id = "mfa-current-password";
+    input.autocomplete = "current-password";
+    input.placeholder = "Current password";
+    input.setAttribute("aria-label", "Current password");
+    input.maxLength = 128;
+    $("mfa-enroll").before(input);
+  }
+  return input;
+}
+
 async function startMfaSetup() {
+  const passwordField = mfaPasswordInput();
+  const currentPassword = passwordField.value;
+  if (!currentPassword) {
+    passwordField.focus();
+    setStatus("Enter your current password to set up two-factor sign-in.", true);
+    return;
+  }
   try {
-    const body = await api("/api/v1/auth/mfa/enroll", { method: "POST" });
+    const body = await api("/api/v1/auth/mfa/enroll", {
+      method: "POST",
+      body: { current_password: currentPassword },
+    });
+    passwordField.value = "";
     $("mfa-secret").textContent = body.manual_key || body.secret;
     showMfaQr(body.qr_svg);
     show($("mfa-enable"), false);
@@ -377,6 +405,7 @@ async function startMfaSetup() {
     $("mfa-code").focus();
     setStatus("Add the key to your authenticator app, then enter its code.");
   } catch (err) {
+    passwordField.value = "";
     setStatus(err.message, true);
   }
 }
@@ -2784,6 +2813,7 @@ $("password-form").addEventListener("submit", (e) => {
   e.preventDefault();
   changePassword();
 });
+mfaPasswordInput();
 $("mfa-enroll").addEventListener("click", startMfaSetup);
 $("mfa-cancel").addEventListener("click", () => renderMfa(false));
 $("mfa-copy-secret").addEventListener("click", async () => {

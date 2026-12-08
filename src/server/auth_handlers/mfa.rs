@@ -21,10 +21,14 @@ fn set_mfa_memory(
     }
 }
 
-/// `POST /auth/mfa/enroll` — generate a TOTP secret for the session user.
+/// `POST /auth/mfa/enroll` with `{ current_password }` — generate a TOTP secret for the session user.
+///
+/// The current password is the step-up (owner decision): a session cookie alone cannot start
+/// a new second factor. The check runs under the password attempt limit (M4).
 pub async fn mfa_enroll(
     State(state): State<AppState>,
     cu: Option<Extension<CurrentUser>>,
+    Json(body): Json<Value>,
 ) -> impl IntoResponse {
     let Some(Extension(cu)) = cu else {
         return unauthenticated();
@@ -37,6 +41,39 @@ pub async fn mfa_enroll(
             StatusCode::CONFLICT,
             "MFA_ENABLED",
             "Two-factor sign-in is on. Turn it off with a current code before setting up a new authenticator.",
+        );
+    }
+    let current_password = body
+        .get("current_password")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if let Some(refused) = password_check_throttled(&state, cu.user_id).await {
+        return refused;
+    }
+    let stored_hash = {
+        let store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match store.find_user_by_id(cu.user_id) {
+            Some(me) => me.password_hash.clone(),
+            None => return unauthenticated(),
+        }
+    };
+    let Some(hash) = stored_hash else {
+        // Accounts that sign in through a provider or as anonymous have no password to prove.
+        return error_envelope(
+            "NO_PASSWORD",
+            "This account has no password, so two-factor sign-in cannot be set up with a password check here.",
+        );
+    };
+    if current_password.is_empty()
+        || !crate::security::password::verify_password(current_password, &hash)
+    {
+        return error_with_status(
+            StatusCode::UNAUTHORIZED,
+            "INVALID_CREDENTIALS",
+            "Current password is incorrect.",
         );
     }
     let email = {

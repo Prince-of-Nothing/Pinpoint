@@ -32,6 +32,7 @@ The per-item flagged list for this release is in
 - [DOCS] Quick start: `QUICKSTART.md` describes the Rust stack. It used to describe a Go backend on port 8000, an nginx client, a Python profile and a 1.0.0 release, and it told friends to open the server over plain HTTP, which the apps refuse.
 
 ### Security
+- [SECURITY] Auth: setting up a second factor needs the account password. `POST /auth/mfa/enroll` takes `current_password`, checked under the password attempt limit, and the web and desktop clients send it. An account with no password is refused with `NO_PASSWORD`. This is the owner's decision after audit H1.
 - [SECURITY] Server: the public `sync-status` and `auth/providers` routes no longer reload the whole database on every call. They answer from settings and timestamps, and anyone can call them without signing in. Other requests still reload every domain. A per-domain version is the remaining fix. Audit M2, in part.
 - [SECURITY] Accounts: a save writes only the account columns this replica changed. It used to write the whole row from a copy that could be older than another replica's last write, so a password change or a deactivation made elsewhere could be undone. The write is checked against the saved baseline, and the baseline moves only after the commit. Audit M1.
 - [SECURITY] Map: the loopback friends list (`GET /map/friends`) needs the per-launch token. Any app on the device could read friends' names and coordinates from the loopback port without it. The map page sends the token on that read. Audit M5.

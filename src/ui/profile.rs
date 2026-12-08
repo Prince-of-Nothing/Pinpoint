@@ -501,10 +501,25 @@ impl PinpointAppUI {
                 }
             } else {
                 ui.label("MFA is OFF. Enrol to require an authenticator code at sign-in.");
-                if ui.button("Enrol MFA").clicked() {
+                // Enrolment asks for the account password first. The field keeps its text in
+                // egui's memory, so the account state holds nothing extra.
+                let password_id = egui::Id::new("mfa_enrol_password");
+                let mut password: String =
+                    ui.data(|d| d.get_temp::<String>(password_id).unwrap_or_default());
+                ui.horizontal(|ui| {
+                    ui.label("Current password");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut password)
+                            .password(true)
+                            .desired_width(180.0),
+                    );
+                });
+                ui.data_mut(|d| d.insert_temp(password_id, password.clone()));
+                if ui.button("Enrol MFA").clicked() && !password.is_empty() {
+                    ui.data_mut(|d| d.remove::<String>(password_id));
                     let app = Arc::clone(&self.app);
                     self.rt.spawn(async move {
-                        let _ = app.mfa_enroll().await;
+                        let _ = app.mfa_enroll(&password).await;
                     });
                 }
             }

@@ -1109,7 +1109,14 @@ mod registration_tests {
             }
         }
 
-        let response = post_json(&app, "/api/v1/auth/mfa/enroll", &cookie, &csrf, json!({})).await;
+        let response = post_json(
+            &app,
+            "/api/v1/auth/mfa/enroll",
+            &cookie,
+            &csrf,
+            json!({"current_password": "StrongPass!2026"}),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::OK);
         let secret = json_body(response).await["secret"]
             .as_str()
@@ -1182,7 +1189,14 @@ mod registration_tests {
             .unwrap()
             .to_string();
 
-        let response = post_json(&app, "/api/v1/auth/mfa/enroll", &cookie, &csrf, json!({})).await;
+        let response = post_json(
+            &app,
+            "/api/v1/auth/mfa/enroll",
+            &cookie,
+            &csrf,
+            json!({"current_password": "StrongPass!2026"}),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::OK);
         let body = json_body(response).await;
         let manual_key = body["manual_key"].as_str().unwrap();
@@ -1228,7 +1242,14 @@ mod registration_tests {
             .unwrap()
             .to_string();
 
-        let response = post_json(&app, "/api/v1/auth/mfa/enroll", &cookie, &csrf, json!({})).await;
+        let response = post_json(
+            &app,
+            "/api/v1/auth/mfa/enroll",
+            &cookie,
+            &csrf,
+            json!({"current_password": "StrongPass!2026"}),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::OK);
         let secret = json_body(response).await["secret"]
             .as_str()
@@ -1369,7 +1390,14 @@ mod registration_tests {
         let registration = json_body(response).await;
         let csrf = registration["csrf_token"].as_str().unwrap().to_string();
 
-        let response = post_json(&app, "/api/v1/auth/mfa/enroll", &cookie, &csrf, json!({})).await;
+        let response = post_json(
+            &app,
+            "/api/v1/auth/mfa/enroll",
+            &cookie,
+            &csrf,
+            json!({"current_password": "StrongPass!2026"}),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::OK);
         let enrollment = json_body(response).await;
         let secret = enrollment["secret"].as_str().unwrap().to_string();

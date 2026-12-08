@@ -134,7 +134,8 @@ pub trait DiagnosticsBackend: BackendBounds {
 
 /// Two-factor sign-in.
 pub trait MfaBackend: BackendBounds {
-    fn mfa_enroll<'a>(&'a self) -> BackendFuture<'a, (String, String)>;
+    /// Starts enrolment. The server asks for the current password first (audit step-up).
+    fn mfa_enroll<'a>(&'a self, password: &'a str) -> BackendFuture<'a, (String, String)>;
     fn mfa_verify<'a>(&'a self, code: &'a str) -> BackendFuture<'a, ()>;
     fn mfa_status<'a>(&'a self) -> BackendFuture<'a, bool>;
     fn mfa_disable<'a>(&'a self, code: &'a str) -> BackendFuture<'a, ()>;

@@ -709,6 +709,25 @@
         ],
         "summary": "Mfa enroll",
         "operationId": "post_api_v1_auth_mfa_enroll",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "current_password"
+                ],
+                "properties": {
+                  "current_password": {
+                    "type": "string",
+                    "description": "The account password. The server checks it under the password attempt limit before it starts a new second factor. An account with no password gets 400 NO_PASSWORD."
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success. The body is JSON; the handler defines its fields.",

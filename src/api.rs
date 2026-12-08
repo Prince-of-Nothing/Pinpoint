@@ -485,10 +485,15 @@ impl ApiClient {
     }
 
     /// MFA: start enrolment; returns (base32 manual key, otpauth_uri). The key falls back
-    /// to `secret` for a server that predates `manual_key`.
-    pub async fn mfa_enroll(&self) -> anyhow::Result<(String, String)> {
+    /// to `secret` for a server that predates `manual_key`. The server asks for the current
+    /// password first, so `password` is sent with the request.
+    pub async fn mfa_enroll(&self, password: &str) -> anyhow::Result<(String, String)> {
         let response = self
-            .request(reqwest::Method::POST, "/api/v1/auth/mfa/enroll", None)
+            .request(
+                reqwest::Method::POST,
+                "/api/v1/auth/mfa/enroll",
+                Some(serde_json::json!({ "current_password": password })),
+            )
             .await?;
         let response = Self::check(response, "MFA enrolment failed").await?;
         let body: serde_json::Value = response.json().await?;
@@ -1512,8 +1517,11 @@ impl crate::backend::DiagnosticsBackend for ApiClient {
 }
 
 impl crate::backend::MfaBackend for ApiClient {
-    fn mfa_enroll<'a>(&'a self) -> crate::backend::BackendFuture<'a, (String, String)> {
-        Box::pin(async move { ApiClient::mfa_enroll(self).await })
+    fn mfa_enroll<'a>(
+        &'a self,
+        password: &'a str,
+    ) -> crate::backend::BackendFuture<'a, (String, String)> {
+        Box::pin(async move { ApiClient::mfa_enroll(self, password).await })
     }
     fn mfa_verify<'a>(&'a self, code: &'a str) -> crate::backend::BackendFuture<'a, ()> {
         Box::pin(async move { ApiClient::mfa_verify(self, code).await })

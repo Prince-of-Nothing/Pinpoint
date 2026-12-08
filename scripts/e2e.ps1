@@ -214,7 +214,7 @@ Check "an emergency is raised and not yet resolved" {
 }
 
 # Two-factor on bob's account, with SHA-1 TOTP, then off again.
-$enroll = Invoke-Api $bob POST "/api/v1/auth/mfa/enroll" @{}
+$enroll = Invoke-Api $bob POST "/api/v1/auth/mfa/enroll" @{ current_password = $password }
 $enrolledStep = [math]::Floor((Get-UnixSeconds) / 30)
 Check "two-factor set-up returns a secret" {
     @{ ok = ($enroll.Json.secret -and $enroll.Json.secret.Length -gt 10); evidence = "secret length=" + "$($enroll.Json.secret)".Length }

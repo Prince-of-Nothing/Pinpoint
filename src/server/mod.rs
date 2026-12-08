@@ -298,8 +298,14 @@ fn loggable_uri(uri: &axum::http::Uri) -> &str {
 /// Only API handlers read the shared store. A page load pulls ~20 static
 /// assets; refreshing every table for each one is pure overhead.
 fn needs_store_refresh(path: &str) -> bool {
-    path.starts_with("/api/")
+    path.starts_with("/api/") && !STORE_INDEPENDENT_API.contains(&path)
 }
+
+/// `/api/` routes that answer from this replica's own settings and timestamps, not from the
+/// store. A reload for them would read every table and answer nothing from it. Anyone can
+/// call them without signing in, so they are the cheapest way to make the server reload on
+/// every request (audit M2).
+const STORE_INDEPENDENT_API: [&str; 2] = ["/api/v1/sync-status", "/api/v1/auth/providers"];
 
 pub async fn converge(
     State(state): State<AppState>,
@@ -1573,6 +1579,9 @@ mod offline_router_tests {
     fn only_api_paths_refresh_the_store() {
         assert!(needs_store_refresh("/api/v1/locations/friends"));
         assert!(needs_store_refresh("/api/v1/auth/me"));
+        // Public routes that never read the store do not reload it (M2).
+        assert!(!needs_store_refresh("/api/v1/sync-status"));
+        assert!(!needs_store_refresh("/api/v1/auth/providers"));
         assert!(!needs_store_refresh("/"));
         assert!(!needs_store_refresh("/app.js"));
         assert!(!needs_store_refresh("/map/tiles/10/1/2"));

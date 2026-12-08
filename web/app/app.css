@@ -1,51 +1,11 @@
-/* Pinpoint palette: Chișinău limestone, Codri forest green, and one live
-   colour. Sunflower means "shared right now" and is never used for text on a
-   light surface or for decoration. */
+/* Colour, radius, spacing, type, motion and shadow tokens are generated into
+   web/app/tokens.css from design/tokens.json. This file keeps layout-level
+   custom properties only. */
 :root {
-  color-scheme: light;
-  --bg: #e9ece6; /* Limestone */
-  --panel: #f8faf6; /* Chalk */
-  --panel-2: #eef1eb;
-  --border: #d3dacf;
-  --control-border: #6f8276; /* field and button edges: 3:1 on the panel */
-  --text: #16261d;
-  --muted: #55685c; /* Lichen: 5:1 on the page */
-  --accent: #18382a; /* Codru */
-  --accent-ink: #f8faf6;
-  --live: #f4c21b; /* Sunflower */
-  --live-ink: #18382a;
-  --danger: #b42318; /* Brick */
   /* Display face: a heavy sans, not a serif (kept as --serif for existing rules). */
   --serif: "Segoe UI Variable Display", "SF Pro Display", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --glass: #f8faf6;
-  --glass-strong: #f8faf6;
-  --shadow: 0 8px 24px rgba(16, 40, 28, 0.12), 0 1px 3px rgba(16, 40, 28, 0.1);
-  --radius-sheet: 14px;
-  --pin-friend: #f4c21b;
-  --pin-self: #18382a;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0e1f17; /* forest night */
-  --panel: #15291f;
-  --panel-2: #1b3327;
-  --border: #2a4334;
-  --control-border: #6e8c7a; /* field and button edges: 3.6:1 on the panel */
-  --text: #e6eee6;
-  --muted: #9fb2a5;
-  --accent: #a7d8b6;
-  --accent-ink: #0e1f17;
-  --live: #f4c21b;
-  --live-ink: #18382a;
-  --danger: #f0857a;
-  --glass: #15291f;
-  --glass-strong: #15291f;
-  --shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
-  --pin-friend: #f4c21b;
-  --pin-self: #a7d8b6;
 }
 
 * { box-sizing: border-box; }

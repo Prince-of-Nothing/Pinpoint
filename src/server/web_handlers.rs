@@ -36,6 +36,7 @@ const ADMIN_USERS_JS: &str = include_str!("../../web/app/admin/users.js");
 const ADMIN_DIAGNOSTICS_JS: &str = include_str!("../../web/app/admin/diagnostics.js");
 const ADMIN_AUDIT_JS: &str = include_str!("../../web/app/admin/audit.js");
 const APP_CSS: &str = include_str!("../../web/app/app.css");
+const TOKENS_CSS: &str = include_str!("../../web/app/tokens.css");
 pub(crate) const STATUS_CSS: &str = include_str!("../../web/status.css");
 const FAVICON: &str = include_str!("../../web/app/favicon.svg");
 const MANIFEST: &str = include_str!("../../web/app/manifest.webmanifest");
@@ -171,6 +172,16 @@ fn module_js(content: &'static str) -> Response {
 
 pub async fn app_css() -> Response {
     let mut resp = APP_CSS.into_response();
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/css; charset=utf-8"),
+    );
+    secure(resp)
+}
+
+/// The generated colour, radius, spacing, type and motion tokens, loaded before app.css.
+pub async fn tokens_css() -> Response {
+    let mut resp = TOKENS_CSS.into_response();
     resp.headers_mut().insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("text/css; charset=utf-8"),

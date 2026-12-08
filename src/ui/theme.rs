@@ -1,15 +1,18 @@
 //! One palette and one egui `Style` for the whole native client.
 //!
 //! Screen modules must not hard-code colors; they read the semantic constants
-//! here or use [`card`] / [`primary_button`]. The palette mirrors
-//! `web/app/app.css` so desktop, Android and the web shell read as one product.
+//! here or use [`card`] / [`primary_button`]. The palette comes from
+//! `design/tokens.json` through `tokens.rs`, which also writes the web custom
+//! properties, so desktop, Android and the web shell read as one product.
 
 use eframe::egui::{
     self, Color32, CornerRadius, FontId, Margin, RichText, Stroke, TextStyle, Vec2,
 };
 
-/// The semantic colours of one theme. The values mirror the custom properties
-/// in `web/app/app.css`; a test fails when either side changes alone.
+use super::tokens;
+
+/// The semantic colours of one theme. The values come from `tokens.rs`, which is
+/// generated from `design/tokens.json`.
 #[allow(dead_code)] // The light palette is read by the parity test until the theme switch lands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Palette {
@@ -32,33 +35,33 @@ pub(crate) struct Palette {
 /// Forest-night theme, the palette the native client draws with
 /// (`[data-theme="dark"]` in the web shell).
 pub(crate) const DARK: Palette = Palette {
-    bg: Color32::from_rgb(0x0e, 0x1f, 0x17),
-    panel: Color32::from_rgb(0x15, 0x29, 0x1f),
-    panel_2: Color32::from_rgb(0x1b, 0x33, 0x27),
-    border: Color32::from_rgb(0x2a, 0x43, 0x34),
-    control_border: Color32::from_rgb(0x6e, 0x8c, 0x7a),
-    text: Color32::from_rgb(0xe6, 0xee, 0xe6),
-    muted: Color32::from_rgb(0x9f, 0xb2, 0xa5),
-    accent: Color32::from_rgb(0xa7, 0xd8, 0xb6),
-    accent_ink: Color32::from_rgb(0x0e, 0x1f, 0x17),
-    live: Color32::from_rgb(0xf4, 0xc2, 0x1b),
-    danger: Color32::from_rgb(0xf0, 0x85, 0x7a),
+    bg: tokens::dark::BG,
+    panel: tokens::dark::PANEL,
+    panel_2: tokens::dark::PANEL_2,
+    border: tokens::dark::BORDER,
+    control_border: tokens::dark::CONTROL_BORDER,
+    text: tokens::dark::TEXT,
+    muted: tokens::dark::MUTED,
+    accent: tokens::dark::ACCENT,
+    accent_ink: tokens::dark::ACCENT_INK,
+    live: tokens::dark::LIVE,
+    danger: tokens::dark::DANGER,
 };
 
 /// Limestone theme (`:root` in the web shell). Not applied yet.
-#[allow(dead_code)] // Read by the parity test until the theme switch lands.
+#[allow(dead_code)] // Read by the tests until the theme switch lands.
 pub(crate) const LIGHT: Palette = Palette {
-    bg: Color32::from_rgb(0xe9, 0xec, 0xe6),
-    panel: Color32::from_rgb(0xf8, 0xfa, 0xf6),
-    panel_2: Color32::from_rgb(0xee, 0xf1, 0xeb),
-    border: Color32::from_rgb(0xd3, 0xda, 0xcf),
-    control_border: Color32::from_rgb(0x6f, 0x82, 0x76),
-    text: Color32::from_rgb(0x16, 0x26, 0x1d),
-    muted: Color32::from_rgb(0x55, 0x68, 0x5c),
-    accent: Color32::from_rgb(0x18, 0x38, 0x2a),
-    accent_ink: Color32::from_rgb(0xf8, 0xfa, 0xf6),
-    live: Color32::from_rgb(0xf4, 0xc2, 0x1b),
-    danger: Color32::from_rgb(0xb4, 0x23, 0x18),
+    bg: tokens::light::BG,
+    panel: tokens::light::PANEL,
+    panel_2: tokens::light::PANEL_2,
+    border: tokens::light::BORDER,
+    control_border: tokens::light::CONTROL_BORDER,
+    text: tokens::light::TEXT,
+    muted: tokens::light::MUTED,
+    accent: tokens::light::ACCENT,
+    accent_ink: tokens::light::ACCENT_INK,
+    live: tokens::light::LIVE,
+    danger: tokens::light::DANGER,
 };
 
 pub const BG: Color32 = DARK.bg;
@@ -69,13 +72,13 @@ pub const CONTROL_BORDER: Color32 = DARK.control_border;
 /// The surface of a focused or pressed control. Text on it is `TEXT` (9.6:1);
 /// the focus itself is the 2 px accent ring around it. The accent fill used
 /// before put `TEXT` at 1.35:1 on the button.
-pub const FOCUS_FILL: Color32 = Color32::from_rgb(0x24, 0x40, 0x2f);
+pub const FOCUS_FILL: Color32 = tokens::dark::FOCUS_FILL;
 pub const TEXT: Color32 = DARK.text;
 pub const MUTED: Color32 = DARK.muted;
 pub const ACCENT: Color32 = DARK.accent;
 pub const ACCENT_INK: Color32 = DARK.accent_ink;
 pub const DANGER: Color32 = DARK.danger;
-pub const SUCCESS: Color32 = Color32::from_rgb(0x8f, 0xc9, 0x9f);
+pub const SUCCESS: Color32 = tokens::dark::SUCCESS;
 
 /// Fill for a surface that floats over content (the map's search pill, its
 /// controls and chips, the sharing strip and the tab bar). It is the panel
@@ -300,9 +303,6 @@ mod tests {
         assert!(light.a() < 50, "light shadow alpha {}", light.a());
     }
 
-    /// The web shell stylesheet, the source both palettes must match.
-    const WEB_CSS: &str = include_str!("../../web/app/app.css");
-
     /// WCAG relative luminance of an opaque sRGB colour.
     fn luminance(c: Color32) -> f32 {
         let channel = |v: u8| {
@@ -360,86 +360,6 @@ mod tests {
                 "light muted on {surface:?}"
             );
         }
-    }
-
-    fn strip_css_comments(css: &str) -> String {
-        let mut out = String::new();
-        let mut rest = css;
-        while let Some(open) = rest.find("/*") {
-            out.push_str(&rest[..open]);
-            rest = match rest[open..].find("*/") {
-                Some(close) => &rest[open + close + 2..],
-                None => "",
-            };
-        }
-        out.push_str(rest);
-        out
-    }
-
-    /// The `--name: value` declarations in the block that opens with `selector`.
-    fn web_tokens(selector: &str) -> Vec<(String, String)> {
-        let css = strip_css_comments(WEB_CSS);
-        let start = css
-            .find(selector)
-            .unwrap_or_else(|| panic!("app.css has no `{selector}` block"));
-        let body_start = start + css[start..].find('{').expect("block opening") + 1;
-        let body_end = body_start + css[body_start..].find('}').expect("block closing");
-        css[body_start..body_end]
-            .split(';')
-            .filter_map(|declaration| {
-                let (name, value) = declaration.split_once(':')?;
-                let name = name.trim().strip_prefix("--")?;
-                Some((name.to_string(), value.trim().to_string()))
-            })
-            .collect()
-    }
-
-    fn hex_colour(value: &str) -> Color32 {
-        let hex = value
-            .strip_prefix('#')
-            .filter(|hex| hex.len() == 6)
-            .unwrap_or_else(|| panic!("not a #rrggbb colour: {value}"));
-        let channel = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).expect("hex channel");
-        Color32::from_rgb(channel(0), channel(2), channel(4))
-    }
-
-    fn assert_palette_matches_web(selector: &str, palette: Palette) {
-        let tokens = web_tokens(selector);
-        let pairs = [
-            ("bg", palette.bg),
-            ("panel", palette.panel),
-            ("panel-2", palette.panel_2),
-            ("border", palette.border),
-            ("control-border", palette.control_border),
-            ("text", palette.text),
-            ("muted", palette.muted),
-            ("accent", palette.accent),
-            ("accent-ink", palette.accent_ink),
-            ("live", palette.live),
-            ("danger", palette.danger),
-        ];
-        for (name, expected) in pairs {
-            let value = tokens
-                .iter()
-                .find(|(token, _)| token == name)
-                .map(|(_, value)| value.as_str())
-                .unwrap_or_else(|| panic!("`{selector}` in app.css has no --{name}"));
-            assert_eq!(
-                hex_colour(value),
-                expected,
-                "--{name} in `{selector}` differs from theme.rs"
-            );
-        }
-    }
-
-    #[test]
-    fn dark_palette_matches_the_web_dark_theme() {
-        assert_palette_matches_web("[data-theme=\"dark\"] {", DARK);
-    }
-
-    #[test]
-    fn light_palette_matches_the_web_light_theme() {
-        assert_palette_matches_web(":root {", LIGHT);
     }
 
     #[test]

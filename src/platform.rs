@@ -761,7 +761,7 @@ pub extern "system" fn Java_com_pinpoint_desktop_PinpointActivity_nativeMapClick
     latitude: f64,
     longitude: f64,
 ) {
-    let _ = unowned_env
+    unowned_env
         .with_env(|_env| -> jni::errors::Result<()> {
             android_webview_map::record_click(latitude, longitude);
             crate::ui::android_wake();
@@ -780,7 +780,7 @@ pub extern "system" fn Java_com_pinpoint_desktop_PinpointActivity_nativeMapWebVi
     mut unowned_env: jni::EnvUnowned<'caller>,
     _this: jni::objects::JObject<'caller>,
 ) {
-    let _ = unowned_env
+    unowned_env
         .with_env(|_env| -> jni::errors::Result<()> {
             android_webview_map::mark_closed();
             crate::ui::android_wake();
@@ -797,7 +797,7 @@ pub extern "system" fn Java_com_pinpoint_desktop_PinpointActivity_nativeWakeUi<'
     mut unowned_env: jni::EnvUnowned<'caller>,
     _this: jni::objects::JObject<'caller>,
 ) {
-    let _ = unowned_env
+    unowned_env
         .with_env(|_env| -> jni::errors::Result<()> {
             crate::ui::android_wake();
             Ok(())
@@ -818,7 +818,7 @@ pub extern "system" fn Java_com_pinpoint_desktop_PinpointLocationService_nativeP
     longitude: f64,
     accuracy: f64,
 ) {
-    let _ = unowned_env
+    unowned_env
         .with_env(|_env| -> jni::errors::Result<()> {
             android_service::publish(latitude, longitude, accuracy);
             Ok(())

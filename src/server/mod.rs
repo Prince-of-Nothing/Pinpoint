@@ -415,6 +415,7 @@ pub fn router(state: AppState) -> Router {
         .route("/", get(web_handlers::index))
         .route("/privacy", get(web_handlers::privacy))
         .route("/app.css", get(web_handlers::app_css))
+        .route("/tokens.css", get(web_handlers::tokens_css))
         .route("/favicon.svg", get(web_handlers::favicon))
         .route("/favicon.ico", get(web_handlers::favicon))
         .route("/manifest.webmanifest", get(web_handlers::manifest))

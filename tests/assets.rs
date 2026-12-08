@@ -11,6 +11,7 @@ use tower::ServiceExt;
 
 const HTML: &str = include_str!("../web/app/index.html");
 const CSS: &str = include_str!("../web/app/app.css");
+const TOKENS_CSS: &str = include_str!("../web/app/tokens.css");
 const JS: &str = include_str!("../web/app/app.js");
 const MAP_ADAPTER: &str = include_str!("../web/app/map.js");
 const MESSAGE_CRYPTO: &str = include_str!("../web/app/message-crypto.js");
@@ -83,6 +84,7 @@ fn shipped_web_assets_have_no_third_party_hosts() {
     for (name, text) in [
         ("index.html", HTML),
         ("app.css", CSS),
+        ("tokens.css", TOKENS_CSS),
         ("app.js", JS),
         ("map.js (adapter)", MAP_ADAPTER),
         ("message-crypto.js", MESSAGE_CRYPTO),

@@ -31,7 +31,7 @@ cargo run --bin pinpoint-server
 - With Compose, Postgres has no host port by default. To run the server natively against the Compose database, start it with `docker compose -f docker-compose.yml -f docker-compose.dev-db.yml up -d db`, which publishes it on `127.0.0.1:5432` only.
 - Migrations v1-24 are applied at startup, by each service as its own role. A role that does not own a table skips the statements whose index or column already exists and leaves the rest to the table's owner; a migration stays unrecorded, with a log line, until that owner's service has finished it.
 - Sessions become PostgreSQL-authoritative: every authenticated `/api/` request reads the session row, so a revocation on another replica takes effect on the next request.
-- Session lifetime: `PINPOINT_SESSION_IDLE_MINUTES` and `PINPOINT_SESSION_MAX_DAYS` (default 30). The compose stack sets the idle limit to 30 minutes unless `.env` says otherwise; the server on its own defaults to 120 minutes.
+- Session lifetime: `PINPOINT_SESSION_IDLE_MINUTES` and `PINPOINT_SESSION_MAX_DAYS` (default 30). The compose stack sets the idle limit to 30 minutes unless `.env` says otherwise; the server on its own defaults to 120 minutes. A malformed value, such as `soon`, `0` or a limit past one year (idle) or ten years (absolute), stops the server at startup and names the variable. It never falls back to the default. The same holds for `TRUST_PROXY` (accepts `1`, `true`, `yes`, `0`, `false`, `no`, or unset) and `DATA_ENCRYPTION_KEY`.
 - The private trail is pruned hourly after 7 days.
 
 ## 3. Full stack with Docker Compose

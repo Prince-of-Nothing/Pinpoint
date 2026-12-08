@@ -17,6 +17,7 @@ The per-item flagged list for this release is in
 
 ### Changed
 - [INFRA] CI: the web-tests job runs every browser-free file in `web/app/test`. It used to be 23 hand-written steps plus a guard that failed on an unlisted file. A new test file now runs without an edit to `ci.yml`; `route-ui.mjs` and `search-ui.mjs` still need a browser and run nowhere yet.
+- [DOCS] Testing and security: `docs/TESTING.md` lists the newer checks and says that no CI job runs the Postgres tests, which skip themselves without `PINPOINT_TEST_PG_ADMIN_URL`. The threat model's session timeout (F-13) and the deployment checklist now match the 30-minute compose default, and `DEPLOYMENT.md` says what a malformed setting does.
 
 ### Fixed
 - [FIX] Server: an unknown path or a wrong method gets the same JSON error as every other failure (`not_found` or `method_not_allowed`), not an empty 404 or 405. The request ID is echoed on those answers too, on every service.

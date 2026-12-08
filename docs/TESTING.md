@@ -12,8 +12,15 @@ requirement → implementation → test).
 | Offline packs | `cargo test --lib` (region catalog, install and loopback pack serving tests) | `src/region_catalog.rs`, `src/offline_install.rs`, `src/mobile/map_server.rs` | `rust` |
 | Integration | `cargo test --test <name>` | `tests/*.rs` — contract, router_probe, location_consent, today, auth_password, account_delete, assets, map_* | `rust` |
 | Contract | recorded HTTP/1.1 mock (`tests/common`) | `tests/contract.rs` | `rust` |
-| Request guards | `cargo test --test server_guards`: panic to JSON 500, deadline to 408, body limit to 413, shutdown waits for a stop signal | `src/server/guards.rs`, `src/server/shutdown.rs` | `rust` |
-| Web client | pure Node checks | `web/app/test/*.mjs` (sharing, admin, search, offline, map) | `web-tests` |
+| Request guards | `cargo test --test server_guards`: panic to JSON 500, deadline to 408, body limit to 413, unknown path to JSON 404, wrong method to JSON 405, request ID echoed, shutdown waits for a stop signal | `src/server/guards.rs`, `src/server/shutdown.rs` | `rust` |
+| Startup settings | `cargo test --lib startup_settings_tests`: a malformed `PINPOINT_SESSION_IDLE_MINUTES`, `PINPOINT_SESSION_MAX_DAYS`, `TRUST_PROXY` or `DATA_ENCRYPTION_KEY` stops the start and names the variable | `src/server/state/mod.rs`, `src/server/state/sessions.rs` | `rust` |
+| Desktop CLI | `cargo test --test cli_flags`: `--version`, `-V`, `--help` and an unknown argument, run on the real binary | `tests/cli_flags.rs`, `src/main.rs` | `rust` |
+| Panic ratchet | `cargo test --test panic_ratchet`: a production file in `src/server`, `src/security` or `src/patterns` may not gain an `unwrap`, `expect` or `panic!`; its allowance comes down as sites go | `tests/panic_ratchet.rs` | `rust` |
+| Log hygiene | `cargo test --test log_hygiene`: no log call in server, security or binary code names a secret | `tests/log_hygiene.rs` | `rust` |
+| API reference | `cargo test --test api_reference_drift`: every route the server registers is in `docs/reference` | `tests/api_reference_drift.rs` | `rust` |
+| Doc links | `cargo test --test doc_links`: relative links in the Markdown files git tracks resolve, and the binaries the docs name exist | `tests/doc_links.rs` | `rust` |
+| Postgres (gated) | Runs only when `PINPOINT_TEST_PG_ADMIN_URL` is set; otherwise each test prints a skip line and passes. No CI job sets it, so run these by hand (see below) | `tests/account_deletion_postgres.rs`, `tests/password_change_postgres.rs`, `tests/snapshot_parts_postgres.rs`, `tests/unfriend_postgres.rs`, `src/server/migrations/pg_tests.rs` | manual |
+| Web client | pure Node checks: every browser-free `web/app/test/*.mjs` runs (23 files, found by a glob). `route-ui.mjs` and `search-ui.mjs` need Puppeteer, and no job runs them yet | `web/app/test/*.mjs` | `web-tests` |
 | Live web | headless Chromium against the served client (`/` focus and gating, drawer open/inside/Escape/map-click/focus+Tab-trap+inert/1280-900-700 layout, place/route focus handoff, share and message handoffs with stubbed data, sheet Escape with a stubbed reverse geocode, search result keyboard access) | `web/app/test/live-*.cjs` | `web-live` |
 | Wasm | wasm32 compile check of the portable core | `src/webapp`, wasm stubs | `wasm` |
 | Desktop build | release build of the native client | `src/`, `Cargo.toml` | `client-macos`, `release-windows` |
@@ -68,6 +75,23 @@ cargo audit
 node web/app/test/sharing-ui.mjs
 node web/app/test/admin-ui.mjs
 ```
+
+Postgres tests, by hand. They need a superuser URL on a database the test may create and drop;
+each test makes its own throwaway database and removes it at the end. Use a local server and
+replace the placeholder password:
+
+```powershell
+$env:PINPOINT_TEST_PG_ADMIN_URL = "postgres://postgres:<password>@localhost:5432/postgres"
+cargo test --locked --test unfriend_postgres --test account_deletion_postgres --test password_change_postgres --test snapshot_parts_postgres
+cargo test --locked --lib pg_tests
+```
+
+Without the variable these tests pass without checking anything, so a green run in CI says
+nothing about them. A CI job with a Postgres service would close that gap; until one exists,
+run the commands above before a release.
+
+Build and scratch output stay in the checkout: `target/` for Cargo, and `data/` for everything
+else (see `AGENTS.md`). Nothing from `data/` is committed.
 
 End-to-end smoke against a single binary and the in-memory store:
 

@@ -1502,6 +1502,13 @@ pub(crate) fn draw_publish_sheet_view(
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let close_button = ui.button("×");
+                            close_button.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::Button,
+                                    true,
+                                    crate::ui::theme::CLOSE_NAME,
+                                )
+                            });
                             if close_button.clicked() {
                                 action = Some(PublishSheetAction::Close);
                             }
@@ -1590,6 +1597,13 @@ pub(crate) fn draw_place_sheet_view(
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let close_button = ui.button("×");
+                            close_button.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::Button,
+                                    true,
+                                    crate::ui::theme::CLOSE_NAME,
+                                )
+                            });
                             if close_button.clicked() {
                                 action = Some(PlaceSheetAction::Close);
                             }

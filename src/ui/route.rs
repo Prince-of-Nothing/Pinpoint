@@ -854,7 +854,15 @@ impl super::PinpointAppUI {
                                         RichText::new(format!("{}. {}", index + 1, stop.label()))
                                             .size(crate::ui::tokens::type_scale::CAPTION),
                                     );
-                                    if ui.button("×").clicked() {
+                                    let close_button = ui.button("×");
+                                    close_button.widget_info(|| {
+                                        egui::WidgetInfo::labeled(
+                                            egui::WidgetType::Button,
+                                            true,
+                                            crate::ui::theme::CLOSE_NAME,
+                                        )
+                                    });
+                                    if close_button.clicked() {
                                         remove_stop = Some(index);
                                     }
                                 });

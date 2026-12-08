@@ -470,6 +470,9 @@ pub(crate) const SHEET_RADIUS: u8 = tokens::radius::LG;
 /// The inner padding of a sheet: the space-4 token.
 pub(crate) const SHEET_PADDING: f32 = tokens::space::SPACE_4;
 
+/// The spoken name of a close control. The glyph alone reads as a multiplication sign.
+pub(crate) const CLOSE_NAME: &str = "Close";
+
 /// The corners of a floating sheet: all four at the sheet radius.
 pub(crate) fn sheet_corners() -> CornerRadius {
     CornerRadius::same(SHEET_RADIUS)
@@ -496,7 +499,11 @@ pub(crate) fn sheet_frame(
             ui.horizontal(|ui| {
                 add_title(ui);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    close = Some(button(ui, "×", ButtonVariant::Icon));
+                    let close_control = button(ui, "×", ButtonVariant::Icon);
+                    close_control.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, CLOSE_NAME)
+                    });
+                    close = Some(close_control);
                 });
             });
             add_body(ui)
@@ -772,6 +779,39 @@ mod tests {
         assert!(
             height >= 44.0,
             "map chips are {height} pt tall, the target is 44 pt"
+        );
+    }
+
+    #[test]
+    fn the_sheet_close_control_is_spoken_as_close() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let output = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                sheet_frame(
+                    ui,
+                    sheet_corners(),
+                    panel_col(),
+                    border_col(),
+                    |ui| {
+                        ui.label("Route");
+                    },
+                    |_| {},
+                );
+            });
+        });
+        let update = output
+            .platform_output
+            .accesskit_update
+            .expect("the frame produces an accessibility tree");
+        let spoken: Vec<String> = update
+            .nodes
+            .iter()
+            .filter_map(|(_, node)| node.label().map(str::to_owned))
+            .collect();
+        assert!(
+            spoken.iter().any(|label| label == "Close"),
+            "the close control is not spoken as Close; spoken names: {spoken:?}"
         );
     }
 }

@@ -95,7 +95,7 @@ Signer #1 certificate SHA-1 digest: d4ed97061962a791e116fb10ba1e1f20ee4984db
 Signer #1 certificate MD5 digest: d7ba0ca7c0992ec82691b9e343116333
 Signer #1 key algorithm: RSA
 Signer #1 key size (bits): 4096
-Signer #1 public key SHA-256 digest: 621a338de49a7e5d280da49c6c07af6050180438936d3a12b2146b24708bcda4
+Signer #1 public key SHA-256 digest: [redacted]
 ```
 
 `verify` exits `0`. The certificate is not the throwaway build key

@@ -335,36 +335,45 @@ impl AppState {
         out
     }
 
-    pub async fn delete_session(&self, session_id: &str) {
-        self.sessions
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(session_id);
+    /// Revoke one session. With PostgreSQL the row is what validation reads, so the
+    /// row goes first and memory follows only once it is gone. Returns `false`, and
+    /// leaves memory as it was, when the row could not be removed: the session is
+    /// still live and the caller must say so.
+    pub async fn delete_session(&self, session_id: &str) -> bool {
         if let Some(pool) = &self.pg {
             if let Err(error) = sqlx::query("DELETE FROM pinpoint_sessions WHERE session_id=$1")
                 .bind(session_id)
                 .execute(pool)
                 .await
             {
-                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+                tracing::error!(%error, "could not revoke a session in PostgreSQL");
+                return false;
             }
         }
-    }
-
-    pub async fn delete_user_sessions(&self, user_id: i64) {
         self.sessions
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|_, s| s.user_id != user_id);
+            .remove(session_id);
+        true
+    }
+
+    /// Revoke every session of one account, database first, as `delete_session`.
+    pub async fn delete_user_sessions(&self, user_id: i64) -> bool {
         if let Some(pool) = &self.pg {
             if let Err(error) = sqlx::query("DELETE FROM pinpoint_sessions WHERE user_id=$1")
                 .bind(user_id)
                 .execute(pool)
                 .await
             {
-                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+                tracing::error!(%error, "could not revoke an account's sessions in PostgreSQL");
+                return false;
             }
         }
+        self.sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|_, s| s.user_id != user_id);
+        true
     }
 
     /// Sliding activity refresh (memory every request, DB every 5 min).

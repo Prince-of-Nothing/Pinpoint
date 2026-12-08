@@ -466,10 +466,18 @@ pub async fn logout(
         Json(json!({"message": "Successfully logged out"})),
     )
         .into_response();
-    append_clear_cookies(&mut resp);
+    // The cookie is cleared only once the server has revoked the session. If the
+    // revocation could not be saved, the cookie stays so the sign-out can be retried.
     if let Some(Extension(cu)) = cu {
-        state.delete_session(&cu.session_id).await;
+        if !state.delete_session(&cu.session_id).await {
+            return error_with_status(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "SESSION_NOT_REVOKED",
+                "Could not sign out on the server. Try again.",
+            );
+        }
     }
+    append_clear_cookies(&mut resp);
     resp
 }
 
@@ -850,8 +858,15 @@ pub async fn change_password(
         verified_must_change.then_some("forced"),
     )
     .await;
-    // Revoke every session for the user (regular + forced change).
-    state.delete_user_sessions(cu.user_id).await;
+    // Revoke every session for the user (regular + forced change). The new password
+    // is saved; if the old sessions could not be revoked, say so instead of claiming success.
+    if !state.delete_user_sessions(cu.user_id).await {
+        return error_with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "SESSIONS_NOT_REVOKED",
+            "The password changed, but other sessions could not be signed out. Sign out everywhere again.",
+        );
+    }
     let mut resp = (
         StatusCode::OK,
         Json(json!({"message": "Password changed."})),
@@ -930,7 +945,13 @@ pub async fn revoke_session(
         None,
     )
     .await;
-    state.delete_session(&target.session_id).await;
+    if !state.delete_session(&target.session_id).await {
+        return error_with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "SESSION_NOT_REVOKED",
+            "The session could not be revoked. Try again.",
+        );
+    }
     let mut resp = (
         StatusCode::OK,
         Json(json!({"message": "Session revoked.", "current": revoking_current})),
@@ -958,7 +979,13 @@ pub async fn logout_all(
         None,
     )
     .await;
-    state.delete_user_sessions(cu.user_id).await;
+    if !state.delete_user_sessions(cu.user_id).await {
+        return error_with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "SESSIONS_NOT_REVOKED",
+            "Some sessions could not be signed out. Try again.",
+        );
+    }
     let mut resp = (
         StatusCode::OK,
         Json(json!({"message": "All sessions revoked."})),

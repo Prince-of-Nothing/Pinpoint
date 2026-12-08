@@ -12,7 +12,7 @@ use axum::{
 use serde_json::{json, Value};
 
 use super::state::AppState;
-use super::{error_envelope, CurrentUser, IntoResponse};
+use super::{error_envelope, error_with_status, CurrentUser, IntoResponse};
 
 fn forbidden() -> axum::response::Response {
     (
@@ -329,7 +329,14 @@ pub async fn reset_password(
             "Password could not be reset. Try again.",
         );
     }
-    state.delete_user_sessions(id).await;
+    // The old sessions must not outlive the reset: if they cannot be revoked, say so.
+    if !state.delete_user_sessions(id).await {
+        return error_with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "SESSIONS_NOT_REVOKED",
+            "The password was reset, but the account's sessions could not be signed out. Reset again to retry.",
+        );
+    }
     let detail = if reset_mfa {
         format!("@{handle} temporary password issued, MFA cleared")
     } else {

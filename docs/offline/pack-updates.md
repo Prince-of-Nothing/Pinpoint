@@ -103,6 +103,7 @@ GET  /map/catalog          regions[] += {version, transfer_bytes, installed_byte
                             installed: {version, bytes, verified, can_rollback}|null,
                             update_available, fits}
 POST /map/offline/download {region}   202 | 404 | 409 | 507
+POST /map/offline/cancel               202 | 409 (no download running)
 POST /map/offline/delete   {region}   200 {freed_bytes, free_bytes} | 409
 POST /map/offline/rollback {region}   202 | 404 | 409
 GET  /map/offline/status   += {region, version, installed_version, previous_version,

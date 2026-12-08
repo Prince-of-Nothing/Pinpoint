@@ -175,6 +175,7 @@ impl MapServer {
                             "/map/offline/download",
                             post(crate::offline_install::download),
                         )
+                        .route("/map/offline/cancel", post(crate::offline_install::cancel))
                         .route(
                             "/packs/:region/:name",
                             get(crate::offline_install::serve_region_pack),

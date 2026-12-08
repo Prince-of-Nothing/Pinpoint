@@ -294,6 +294,7 @@ fn router(
             "/map/offline/download",
             post(crate::offline_install::download),
         )
+        .route("/map/offline/cancel", post(crate::offline_install::cancel))
         .route(
             "/map/offline/:region",
             delete(crate::offline_install::remove_region),

@@ -1075,7 +1075,7 @@ impl PinpointAppUI {
                             .fill(theme::float_fill())
                             .stroke(egui::Stroke::new(1.0_f32, border))
                             .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
-                            .min_size(egui::vec2(0.0, 40.0));
+                            .min_size(egui::vec2(0.0, CHIP_MIN_HEIGHT));
                             if ui.add(button).clicked() {
                                 chip_query = Some(query);
                             }
@@ -1718,6 +1718,9 @@ pub(crate) enum MapIcon {
 }
 
 /// The category chips under the search pill: a label and the query it runs.
+/// The category chips' minimum height: the 44 pt touch target.
+pub(crate) const CHIP_MIN_HEIGHT: f32 = 44.0;
+
 const CATEGORY_CHIPS: [(&str, &str); 9] = [
     ("Food", "restaurant"),
     ("Cafe", "cafe"),

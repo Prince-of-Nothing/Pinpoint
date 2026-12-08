@@ -765,4 +765,13 @@ mod tests {
     fn the_theme_preference_defaults_to_dark() {
         assert!(!crate::prefs::LocalPrefs::default().light_theme);
     }
+
+    #[test]
+    fn map_category_chips_reach_the_44_point_target() {
+        let height = std::hint::black_box(crate::ui::map::CHIP_MIN_HEIGHT);
+        assert!(
+            height >= 44.0,
+            "map chips are {height} pt tall, the target is 44 pt"
+        );
+    }
 }

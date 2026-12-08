@@ -16,7 +16,7 @@ use anyhow::{Context, Result};
 use osmpbfreader::{OsmObj, OsmPbfReader};
 use pinpoint_desktop::offline_search::{init_schema, insert_places, normalize_name, Place};
 #[cfg(test)]
-use pinpoint_desktop::offline_search::{search, search_terms};
+use pinpoint_desktop::offline_search::search;
 use rusqlite::Connection;
 
 const NAME_KEYS: &[&str] = &[

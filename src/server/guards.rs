@@ -50,6 +50,10 @@ impl Default for RequestLimits {
 /// headers, so every response, including the guard's own errors, carries them.
 pub fn guard(router: Router, limits: RequestLimits) -> Router {
     router
+        // Set before the layers below, so the request ID, deadline and panic guard also
+        // cover the answers for unknown paths and wrong methods.
+        .fallback(not_found)
+        .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(limits.deadline, deadline))
         .layer(DefaultBodyLimit::max(limits.max_body_bytes))
         .layer(CatchPanicLayer::custom(internal_error))
@@ -112,6 +116,25 @@ async fn deadline(State(limit): State<Duration>, req: Request<Body>, next: Next)
             "The request took too long. Try again.",
         ),
     }
+}
+
+/// No route matches the path. The answer uses the same JSON envelope as every other error,
+/// not axum's empty 404.
+async fn not_found() -> Response {
+    error_with_status(
+        StatusCode::NOT_FOUND,
+        "not_found",
+        "There is no route at this address.",
+    )
+}
+
+/// The path exists, but not for this method. Answered in the JSON envelope, like `not_found`.
+async fn method_not_allowed() -> Response {
+    error_with_status(
+        StatusCode::METHOD_NOT_ALLOWED,
+        "method_not_allowed",
+        "This address does not accept that method.",
+    )
 }
 
 /// A handler panicked. The panic message goes to stderr through the default hook; the

@@ -20,6 +20,7 @@ The per-item flagged list for this release is in
 - [INFRA] Tests: `tests/csrf_routes.rs` sends every state-changing `/api/` route a write with a valid session and no CSRF token, and expects a refusal. The routes are read from the source, so a new write route is covered without an edit to the test. The route reader moved to `tests/support/routes.rs`, which the API reference test also uses.
 
 ### Changed
+- [DOCS] Design: component specs for the button, surface, segmented control, tab bar, chip, field, badge and sheet, in design/components. Each spec names its variants, states, accessibility and tokens, and lists the known gaps the code has today.
 - [INFRA] Design tokens: `design/tokens.json` is the one source for colours, scales, motion and shadows. `tools/design-tokens/generate.mjs` writes `web/app/tokens.css` and `src/ui/tokens.rs`, so the web and native palettes are generated rather than mirrored by hand.
 - [INFRA] Lints: the QR code module no longer allows every clippy lint. Its three small style findings are fixed, and only the two index-loop lints remain, each with its reason. The unexplained allows elsewhere now carry a reason, and the unused `PgRepository::from_pool` is removed.
 - [INFRA] Server: `auth_handlers.rs` is a module folder. `mfa.rs` holds TOTP, `password.rs` the password change and `anonymous.rs` the anonymous accounts and recovery; `mod.rs` keeps register, login, logout and sessions. Behaviour is unchanged. The architecture ratchet reads a module folder as one module, so its counts still cover all of it.

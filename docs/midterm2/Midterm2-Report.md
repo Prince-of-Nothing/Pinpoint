@@ -308,7 +308,7 @@ unarchived).
   speaker notes, timing and Q&A preparation.
 - **Printable deck:** [`slides.html`](./slides.html) (open in a browser and
   print to PDF; A4 landscape).
-- **Screenshots:** [`assets/`](./assets) - login, map, Today, notes, mobile,
+- **Screenshots:** [`assets/`](https://github.com/Prince-of-Nothing/Pinpoint/releases/tag/v3.0.0) - login, map, Today, notes, mobile,
   native theme, offline pack, offline route.
 
 The run is: start `scripts/demo.ps1`; sign in as Alice; Moldova map from the

@@ -8,8 +8,8 @@ services behind the gateway).
 This page describes **what is implemented today**. The contract is pinned by
 `tests/contract.rs` and `tests/router_probe.rs`; route definitions live in
 `src/server/mod.rs`. The Go/FastAPI-era documents
-([`api-contract-reference.md`](./api-contract-reference.md),
-[`api-security-implementation.md`](./api-security-implementation.md)) describe
+([`api-contract-reference.md`](../archive/api-contract-reference.md),
+[`api-security-implementation.md`](../archive/api-security-implementation.md)) describe
 the historical/target design and are **not** the current contract.
 
 ## Conventions

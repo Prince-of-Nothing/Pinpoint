@@ -80,7 +80,24 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           # Accepted risk, mirrored in audit.toml: unmaintained/unsound
           # transitive crates with no fixed upgrade in the current tree.
-          ignore: RUSTSEC-2026-0620,RUSTSEC-2026-0543,RUSTSEC-2024-0436,RUSTSEC-2024-0370,RUSTSEC-2026-0249,RUSTSEC-2026-0192,RUSTSEC-2026-0371,RUSTSEC-2026-0370,RUSTSEC-2026-0372,RUSTSEC-2024-0429
+          ignore: RUSTSEC-2026-0620,RUSTSEC-2026-0543,RUSTSEC-2024-0436,RUSTSEC-2024-0370,RUSTSEC-2026-0192,RUSTSEC-2026-0371,RUSTSEC-2026-0370,RUSTSEC-2026-0372,RUSTSEC-2024-0429
+
+  cargo-deny:
+    # Licences, banned crates and sources for the locked graph. Advisories are checked by
+    # the audit step in the rust job. Non-blocking until its first run has been checked:
+    # the tree has licence strings that are not SPDX (for example "MIT/Apache-2.0"), which
+    # cargo-deny may need clarified. Remove continue-on-error once the job is green.
+    name: cargo-deny (licences, bans, sources)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check licences, bans and sources (cargo-deny)
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check bans licenses sources
 
   web-tests:
     # Pure Node checks for the web client: sharing consent helpers, the
@@ -105,6 +122,14 @@ jobs:
         run: node web/app/test/social-poll.mjs
       - name: SOS UI checks
         run: node web/app/test/sos-ui.mjs
+      - name: DOM sink checks
+        run: node web/app/test/dom-sinks.mjs
+      - name: SOS flow checks
+        run: node web/app/test/sos-flow.mjs
+      - name: Recovery dialog checks
+        run: node web/app/test/recovery-dialog.mjs
+      - name: Voice guidance checks
+        run: node web/app/test/voice-guidance.mjs
       - name: Map layer checks
         run: node web/app/test/map-layers.mjs
       - name: Search feedback checks
@@ -125,6 +150,29 @@ jobs:
         run: node web/app/test/search-shortcut.mjs
       - name: OAuth UI checks
         run: node web/app/test/oauth-ui.mjs
+      - name: Map adapter checks (static)
+        run: node web/app/test/map-adapter.mjs
+      - name: Offline search mapping checks
+        run: node web/app/test/offline-search.mjs
+      - name: Offline pack checks (static)
+        run: node web/app/test/offline-smoke.mjs
+      - name: Online map checks (static)
+        run: node web/app/test/online-map.mjs
+      - name: Every web test file is run here or declared browser-only
+        run: |
+          # These two need Puppeteer, which this job does not install; they are not
+          # run by any job yet (see docs/TESTING.md).
+          browser_only="route-ui.mjs search-ui.mjs"
+          status=0
+          for file in web/app/test/*.mjs; do
+            name="$(basename "$file")"
+            case " $browser_only " in *" $name "*) continue ;; esac
+            if ! grep -q "web/app/test/$name" .github/workflows/ci.yml; then
+              echo "::error file=$file::$name is not run by the web-tests job"
+              status=1
+            fi
+          done
+          exit $status
 
   web-live:
     # Headless Chromium against the served web client: the "/" shortcut must
@@ -248,6 +296,42 @@ jobs:
           name: pinpoint-desktop-macos
           path: target/release/pinpoint-desktop
           if-no-files-found: warn
+
+  docker-images:
+    # The server and service images must still build. A broken Dockerfile or a missing
+    # build input fails here, on the pull request, rather than at deploy time.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the combined server image
+        run: docker build -f Dockerfile.server -t pinpoint-server:ci .
+      - name: Build the split service image
+        run: docker build -f Dockerfile.service -t pinpoint-service:ci .
+
+  client-ios:
+    # The iOS target compiles on a macOS runner. The release workflow builds the unsigned
+    # IPA; this job reports a break on the pull request that causes it.
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain with the iOS target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - name: Cache cargo registry and build output
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-ios-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - name: Check the iOS binary compiles (locked)
+        run: cargo check --locked --target aarch64-apple-ios --bin pinpoint-desktop
 
   release-windows:
     if: github.event_name == 'push'

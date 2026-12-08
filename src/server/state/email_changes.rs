@@ -73,22 +73,28 @@ impl AppState {
     /// Counts one wrong code, so a code cannot be guessed without limit.
     pub async fn sql_record_wrong_email_code(&self, user_id: i64) {
         if let Some(pool) = &self.pg {
-            let _ = sqlx::query(
+            if let Err(error) = sqlx::query(
                 "UPDATE pinpoint_email_changes SET attempts = attempts + 1 WHERE user_id = $1",
             )
             .bind(user_id)
             .execute(pool)
-            .await;
+            .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
     }
 
     /// Drops the pending change, after a success, a failure or an expiry.
     pub async fn sql_clear_email_change(&self, user_id: i64) {
         if let Some(pool) = &self.pg {
-            let _ = sqlx::query("DELETE FROM pinpoint_email_changes WHERE user_id = $1")
+            if let Err(error) = sqlx::query("DELETE FROM pinpoint_email_changes WHERE user_id = $1")
                 .bind(user_id)
                 .execute(pool)
-                .await;
+                .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
     }
 

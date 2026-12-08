@@ -31,6 +31,7 @@ fn seed_test_users(state: &pinpoint_desktop::server::AppState) {
         public_key: None,
         recovery_code_hash: None,
         identity_subject: None,
+        admin_reset_pending: false,
     };
     store.users = vec![
         mk(1, "admin@example.com", "Administrator", "administrator"),
@@ -233,6 +234,7 @@ async fn session_list_and_revoke_flow() {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         });
     }
     let (sid, csrf) = state.create_session(42, "email", false).await;
@@ -359,9 +361,15 @@ async fn anonymous_account_creation_and_recovery() {
         .as_str()
         .expect("account nonce");
     assert!(!nonce.is_empty(), "the nonce namespaces local message keys");
+    // A new account gets a random handle, not one that counts up with its id.
     assert!(
-        handle.ends_with(&format!("-{user_id}")),
-        "handle must carry the unique id suffix"
+        !handle.ends_with(&format!("-{user_id}")),
+        "a new handle must not be derived from the account id"
+    );
+    assert_eq!(
+        handle.rsplit('-').next().map(str::len),
+        Some(7),
+        "a new handle ends in seven random digits"
     );
 
     // Recover with the code: a fresh session + a rotated code.
@@ -469,6 +477,246 @@ async fn admin_delete_user_revokes_sessions() {
     assert_eq!(resp.status(), StatusCode::OK);
     assert!(state.get_session(&bob_sid).await.is_none());
     assert!(state.store.lock().unwrap().find_user_by_id(3).is_none());
+}
+
+/// One row of every kind that belongs to Bob (3), one of every kind that belongs to Alice
+/// (2), and Alice's and Bob's shares and messages with each other. After Bob goes, only
+/// Alice's own rows are left.
+fn seed_a_full_account_and_its_friend(state: &pinpoint_desktop::server::AppState) {
+    use pinpoint_desktop::models::{
+        AdminAuditEntry, CheckIn, DiagnosticReport, EmergencyAlert, FriendLocation, LocationPoint,
+        LocationShare, Message, PlaceNote,
+    };
+
+    seed_test_users(state);
+    let mut store = state.store.lock().unwrap();
+    for (id, owner) in [(10, 3), (11, 2)] {
+        store.shares.push(LocationShare {
+            id,
+            friendship_id: 1,
+            owner_id: owner,
+            direction: "to_friend".into(),
+            precision_level: "exact".into(),
+            is_active: true,
+            last_location_update_at: None,
+            expires_at: None,
+            label: None,
+        });
+    }
+    for user_id in [2, 3] {
+        let id = user_id * 100;
+        store.locations.push(FriendLocation {
+            user_id,
+            user_name: format!("User {user_id}"),
+            latitude: 47.0,
+            longitude: 28.8,
+            precision_level: "exact".into(),
+            updated_at: "2026-01-01T00:00:00Z".into(),
+            accuracy: None,
+        });
+        store.check_ins.push(CheckIn {
+            id,
+            user_id,
+            user_name: format!("User {user_id}"),
+            latitude: 47.0,
+            longitude: 28.8,
+            note: String::new(),
+            kind: "manual".into(),
+            created_at: "2026-01-01T00:00:00Z".into(),
+        });
+        store.emergencies.push(EmergencyAlert {
+            id,
+            user_id,
+            user_name: format!("User {user_id}"),
+            latitude: 47.0,
+            longitude: 28.8,
+            created_at: "2026-01-01T00:00:00Z".into(),
+            resolved: false,
+        });
+        store.location_history.push(LocationPoint {
+            id,
+            user_id,
+            latitude: 47.0,
+            longitude: 28.8,
+            accuracy: None,
+            recorded_at: "2026-01-01T00:00:00Z".into(),
+        });
+        store.place_notes.push(PlaceNote {
+            id,
+            user_id,
+            latitude: 47.0,
+            longitude: 28.8,
+            label: "Home".into(),
+            message: "private".into(),
+            photo: None,
+            created_at: "2026-01-01T00:00:00Z".into(),
+        });
+        store.message_keys.insert(user_id, "{}".into());
+        store.diagnostic_reports.push(DiagnosticReport {
+            id,
+            user_id: Some(user_id),
+            username: Some(format!("user{user_id}")),
+            category: "other".into(),
+            message: "report".into(),
+            app_version: "1.0.0".into(),
+            platform: "web".into(),
+            status: "open".into(),
+            created_at: "2026-01-01T00:00:00Z".into(),
+        });
+        store.admin_audit.push(AdminAuditEntry {
+            id,
+            actor_id: user_id,
+            actor_username: format!("user{user_id}"),
+            action: "user.update".into(),
+            target: "user:9".into(),
+            detail: None,
+            created_at: "2026-01-01T00:00:00Z".into(),
+        });
+    }
+    for (id, sender_id, recipient_id) in [(1, 3, 2), (2, 2, 3)] {
+        store.messages.push(Message {
+            id,
+            sender_id,
+            recipient_id,
+            ephemeral_public_key: String::new(),
+            salt_to: String::new(),
+            nonce_to: String::new(),
+            ciphertext_to: String::new(),
+            salt_from: String::new(),
+            nonce_from: String::new(),
+            ciphertext_from: String::new(),
+            signature: String::new(),
+            created_at: "2026-01-01T00:00:00Z".into(),
+            read_at: None,
+        });
+    }
+}
+
+/// Everything Bob (3) owned is gone, and everything Alice (2) owned is still there.
+fn assert_bob_is_erased_and_alice_is_untouched(state: &pinpoint_desktop::server::AppState) {
+    fn owners<T>(rows: &[T], owner: impl Fn(&T) -> i64) -> Vec<i64> {
+        rows.iter().map(owner).collect()
+    }
+    let store = state.store.lock().unwrap();
+    assert!(store.find_user_by_id(3).is_none(), "the account");
+    assert!(store.find_user_by_id(2).is_some(), "the friend is kept");
+    assert!(store.friendships.is_empty(), "their friendship");
+    assert!(
+        store.shares.is_empty(),
+        "both shares on the friendship, including Alice's share to Bob"
+    );
+    assert!(store.messages.is_empty(), "messages in both directions");
+    assert_eq!(owners(&store.locations, |l| l.user_id), [2]);
+    assert_eq!(owners(&store.check_ins, |c| c.user_id), [2]);
+    assert_eq!(owners(&store.emergencies, |e| e.user_id), [2]);
+    assert_eq!(
+        owners(&store.location_history, |p| p.user_id),
+        [2],
+        "the private trail"
+    );
+    assert_eq!(
+        owners(&store.place_notes, |n| n.user_id),
+        [2],
+        "private notes"
+    );
+    assert_eq!(
+        store.message_keys.keys().copied().collect::<Vec<_>>(),
+        [2],
+        "the message key"
+    );
+    assert_eq!(
+        owners(&store.diagnostic_reports, |r| r.user_id.unwrap_or(0)),
+        [2],
+        "the diagnostic reports"
+    );
+    assert!(
+        store.admin_audit.iter().all(|a| a.actor_id != 3),
+        "audit rows the account authored"
+    );
+    drop(store);
+    assert!(
+        state.deleted_users.lock().unwrap().contains(&3),
+        "the id is tombstoned so a stale snapshot cannot write it back"
+    );
+}
+
+#[tokio::test]
+async fn admin_deletion_erases_everything_the_account_owned() {
+    use pinpoint_desktop::server::{router, AppState};
+
+    let state = AppState::new();
+    seed_a_full_account_and_its_friend(&state);
+    let (admin_sid, admin_csrf) = state.create_session(1, "email", false).await;
+    let app = router(state.clone());
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri("/api/v1/admin/users/3")
+                .header("cookie", format!("session_id={admin_sid}"))
+                .header("x-csrf-token", &admin_csrf)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    assert_bob_is_erased_and_alice_is_untouched(&state);
+}
+
+#[tokio::test]
+async fn deleting_your_own_account_erases_the_same_things_as_an_admin_does() {
+    use pinpoint_desktop::server::{router, AppState};
+
+    let state = AppState::new();
+    seed_a_full_account_and_its_friend(&state);
+    let (bob_sid, bob_csrf) = state.create_session(3, "email", false).await;
+    let app = router(state.clone());
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri("/api/v1/users/me")
+                .header("cookie", format!("session_id={bob_sid}"))
+                .header("x-csrf-token", &bob_csrf)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"confirm":"DELETE"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    assert_bob_is_erased_and_alice_is_untouched(&state);
+}
+
+#[tokio::test]
+async fn the_users_service_delete_route_erases_the_same_things_too() {
+    use pinpoint_desktop::server::{router, AppState};
+
+    let state = AppState::new();
+    seed_a_full_account_and_its_friend(&state);
+    let (admin_sid, admin_csrf) = state.create_session(1, "email", false).await;
+    let app = router(state.clone());
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri("/api/v1/users/3")
+                .header("cookie", format!("session_id={admin_sid}"))
+                .header("x-csrf-token", &admin_csrf)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    assert_bob_is_erased_and_alice_is_untouched(&state);
 }
 
 #[tokio::test]
@@ -1072,6 +1320,7 @@ async fn admin_created_user_requires_a_password_and_forces_a_change() {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         });
         store.next_user_id = 2;
     }
@@ -1272,6 +1521,7 @@ async fn deactivating_an_account_revokes_its_sessions() {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         };
         store.users = vec![
             mk(1, "deactivate-admin@example.com", "administrator"),
@@ -1414,6 +1664,7 @@ async fn admin_can_issue_a_temporary_password() {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         };
         store.users = vec![
             mk(1, "reset-admin@example.com", "administrator", None),
@@ -1621,6 +1872,7 @@ async fn admin_can_force_a_password_rotation_with_patch() {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         };
         store.users = vec![
             mk(1, "patch-admin@example.com", "administrator", None),

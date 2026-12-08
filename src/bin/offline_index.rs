@@ -1,7 +1,8 @@
 //! Build a SQLite FTS5 place index from an OSM PBF extract.
 //!
 //! This binary is behind the `offline-build` Cargo feature so the normal app
-//! build does not link SQLite or the PBF reader.
+//! build does not link the PBF reader. The search code it writes and queries lives
+//! in `pinpoint_desktop::offline_search`, which the app also uses.
 //!
 //! Usage:
 //!   pinpoint-offline-index --osm <file.osm.pbf> --out <file.sqlite>
@@ -13,20 +14,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use osmpbfreader::{OsmObj, OsmPbfReader};
-use rusqlite::{params, Connection};
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Place {
-    pub id: i64,
-    pub name: String,
-    pub normalized: String,
-    pub aliases: String,
-    pub kind: String,
-    pub lat: f64,
-    pub lon: f64,
-    pub address: Option<String>,
-    pub importance: f64,
-}
+use pinpoint_desktop::offline_search::{init_schema, insert_places, normalize_name, Place};
+#[cfg(test)]
+use pinpoint_desktop::offline_search::{search, search_terms};
+use rusqlite::Connection;
 
 const NAME_KEYS: &[&str] = &[
     "name",
@@ -44,121 +35,6 @@ const NAME_KEYS: &[&str] = &[
 const DISPLAY_KEYS: &[&str] = &[
     "name:ro", "name:ru", "name:uk", "name:bg", "name:gag", "name:en", "name",
 ];
-
-pub fn normalize_name(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for ch in input.chars() {
-        let mapped = match ch {
-            'ă' | 'Ă' | 'â' | 'Â' => 'a',
-            'î' | 'Î' => 'i',
-            'ș' | 'Ș' | 'ş' | 'Ş' => 's',
-            'ț' | 'Ț' | 'ţ' | 'Ţ' => 't',
-            'ё' | 'Ё' => 'е',
-            other => other,
-        };
-        for lower in mapped.to_lowercase() {
-            out.push(lower);
-        }
-    }
-    out
-}
-
-/// Turns a free-form query into safe FTS5 prefix terms. Punctuation is a word
-/// separator, never query syntax, so `"str. Ștefan"`, `"balti-oras"` and
-/// `"balti'"` cannot produce an FTS syntax error.
-fn search_terms(query: &str) -> Vec<String> {
-    normalize_name(query)
-        .split(|ch: char| !ch.is_alphanumeric())
-        .filter(|token| !token.is_empty())
-        .map(|token| format!("{token}*"))
-        .collect()
-}
-
-pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS places (
-            id INTEGER PRIMARY KEY,
-            name TEXT NOT NULL,
-            normalized TEXT NOT NULL,
-            aliases TEXT NOT NULL DEFAULT '',
-            kind TEXT NOT NULL,
-            lat REAL NOT NULL,
-            lon REAL NOT NULL,
-            address TEXT,
-            importance REAL NOT NULL DEFAULT 0
-        );
-        CREATE VIRTUAL TABLE IF NOT EXISTS places_fts USING fts5(
-            name, normalized, aliases, address,
-            content='places', content_rowid='id',
-            tokenize='unicode61 remove_diacritics 2'
-        );
-        CREATE TRIGGER IF NOT EXISTS places_ai AFTER INSERT ON places BEGIN
-            INSERT INTO places_fts(rowid, name, normalized, aliases, address)
-            VALUES (new.id, new.name, new.normalized, new.aliases, new.address);
-        END;
-        CREATE TRIGGER IF NOT EXISTS places_ad AFTER DELETE ON places BEGIN
-            INSERT INTO places_fts(places_fts, rowid, name, normalized, aliases, address)
-            VALUES ('delete', old.id, old.name, old.normalized, old.aliases, old.address);
-        END;",
-    )
-}
-
-pub fn insert_places(conn: &mut Connection, places: &[Place]) -> rusqlite::Result<()> {
-    let tx = conn.transaction()?;
-    {
-        let mut stmt = tx.prepare(
-            "INSERT OR REPLACE INTO places
-             (id, name, normalized, aliases, kind, lat, lon, address, importance)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        )?;
-        for place in places {
-            stmt.execute(params![
-                place.id,
-                place.name,
-                place.normalized,
-                place.aliases,
-                place.kind,
-                place.lat,
-                place.lon,
-                place.address,
-                place.importance
-            ])?;
-        }
-    }
-    tx.commit()
-}
-
-pub fn search(conn: &Connection, query: &str, limit: usize) -> rusqlite::Result<Vec<Place>> {
-    let match_query = search_terms(query).join(" ");
-    if match_query.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    // BM25's `rank` is negative (lower is a better match). Importance shifts a
-    // place by up to 10 rank points so a known city such as Bălți outranks a
-    // bar or payment terminal that happens to share the same search term.
-    let mut stmt = conn.prepare(
-        "SELECT p.id, p.name, p.normalized, p.aliases, p.kind, p.lat, p.lon, p.address, p.importance
-         FROM places_fts JOIN places p ON p.id = places_fts.rowid
-         WHERE places_fts MATCH ?1
-         ORDER BY (places_fts.rank - p.importance * 10.0)
-         LIMIT ?2",
-    )?;
-    let rows = stmt.query_map(params![match_query, limit as i64], |row| {
-        Ok(Place {
-            id: row.get(0)?,
-            name: row.get(1)?,
-            normalized: row.get(2)?,
-            aliases: row.get(3)?,
-            kind: row.get(4)?,
-            lat: row.get(5)?,
-            lon: row.get(6)?,
-            address: row.get(7)?,
-            importance: row.get(8)?,
-        })
-    })?;
-    rows.collect()
-}
 
 fn tag<'a>(node: &'a osmpbfreader::Node, key: &str) -> Option<&'a str> {
     node.tags.get(key).map(|value| value.as_str())

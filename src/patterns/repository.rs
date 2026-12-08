@@ -79,6 +79,14 @@ pub trait Repository:
 {
 }
 
+/// Locks one in-memory store. A poisoned lock (a panic while another caller held
+/// it) becomes a storage error, so the caller gets an answer instead of a panic.
+fn lock_store<T>(store: &std::sync::Mutex<T>) -> RepositoryResult<std::sync::MutexGuard<'_, T>> {
+    store
+        .lock()
+        .map_err(|_| RepositoryError::StorageError("in-memory store lock was poisoned".to_string()))
+}
+
 /// In-memory repository implementation. Suitable for offline mode and
 /// testing. Data is lost when the process exits unless paired with a
 /// persistence layer.
@@ -98,11 +106,11 @@ impl InMemoryRepository {
 
 impl UserRepository for InMemoryRepository {
     fn get_current_user(&self) -> RepositoryResult<Option<User>> {
-        Ok(self.users.lock().unwrap().first().cloned())
+        Ok(lock_store(&self.users)?.first().cloned())
     }
 
     fn set_current_user(&self, user: Option<User>) -> RepositoryResult<()> {
-        let mut users = self.users.lock().unwrap();
+        let mut users = lock_store(&self.users)?;
         users.clear();
         if let Some(u) = user {
             users.push(u);
@@ -111,7 +119,7 @@ impl UserRepository for InMemoryRepository {
     }
 
     fn update_user(&self, user: &User) -> RepositoryResult<()> {
-        let mut users = self.users.lock().unwrap();
+        let mut users = lock_store(&self.users)?;
         if let Some(existing) = users.iter_mut().find(|u| u.id == user.id) {
             *existing = user.clone();
             Ok(())
@@ -123,21 +131,18 @@ impl UserRepository for InMemoryRepository {
 
 impl FriendshipRepository for InMemoryRepository {
     fn list_friendships(&self) -> RepositoryResult<Vec<Friendship>> {
-        Ok(self.friendships.lock().unwrap().clone())
+        Ok(lock_store(&self.friendships)?.clone())
     }
 
     fn get_friendship(&self, id: i64) -> RepositoryResult<Option<Friendship>> {
-        Ok(self
-            .friendships
-            .lock()
-            .unwrap()
+        Ok(lock_store(&self.friendships)?
             .iter()
             .find(|f| f.id == id)
             .cloned())
     }
 
     fn create_friendship(&self, friendship: &Friendship) -> RepositoryResult<Friendship> {
-        let mut friendships = self.friendships.lock().unwrap();
+        let mut friendships = lock_store(&self.friendships)?;
         if friendships.iter().any(|f| f.id == friendship.id) {
             return Err(RepositoryError::AlreadyExists(format!(
                 "Friendship {}",
@@ -149,7 +154,7 @@ impl FriendshipRepository for InMemoryRepository {
     }
 
     fn update_friendship(&self, friendship: &Friendship) -> RepositoryResult<()> {
-        let mut friendships = self.friendships.lock().unwrap();
+        let mut friendships = lock_store(&self.friendships)?;
         if let Some(existing) = friendships.iter_mut().find(|f| f.id == friendship.id) {
             *existing = friendship.clone();
             Ok(())
@@ -162,7 +167,7 @@ impl FriendshipRepository for InMemoryRepository {
     }
 
     fn delete_friendship(&self, id: i64) -> RepositoryResult<()> {
-        let mut friendships = self.friendships.lock().unwrap();
+        let mut friendships = lock_store(&self.friendships)?;
         let initial_len = friendships.len();
         friendships.retain(|f| f.id != id);
         if friendships.len() == initial_len {
@@ -175,21 +180,18 @@ impl FriendshipRepository for InMemoryRepository {
 
 impl LocationShareRepository for InMemoryRepository {
     fn list_shares(&self) -> RepositoryResult<Vec<LocationShare>> {
-        Ok(self.shares.lock().unwrap().clone())
+        Ok(lock_store(&self.shares)?.clone())
     }
 
     fn get_share(&self, id: i64) -> RepositoryResult<Option<LocationShare>> {
-        Ok(self
-            .shares
-            .lock()
-            .unwrap()
+        Ok(lock_store(&self.shares)?
             .iter()
             .find(|s| s.id == id)
             .cloned())
     }
 
     fn create_share(&self, share: &LocationShare) -> RepositoryResult<LocationShare> {
-        let mut shares = self.shares.lock().unwrap();
+        let mut shares = lock_store(&self.shares)?;
         if shares.iter().any(|s| s.id == share.id) {
             return Err(RepositoryError::AlreadyExists(format!(
                 "Share {}",
@@ -201,7 +203,7 @@ impl LocationShareRepository for InMemoryRepository {
     }
 
     fn update_share(&self, share: &LocationShare) -> RepositoryResult<()> {
-        let mut shares = self.shares.lock().unwrap();
+        let mut shares = lock_store(&self.shares)?;
         if let Some(existing) = shares.iter_mut().find(|s| s.id == share.id) {
             *existing = share.clone();
             Ok(())
@@ -211,7 +213,7 @@ impl LocationShareRepository for InMemoryRepository {
     }
 
     fn delete_share(&self, id: i64) -> RepositoryResult<()> {
-        let mut shares = self.shares.lock().unwrap();
+        let mut shares = lock_store(&self.shares)?;
         let initial_len = shares.len();
         shares.retain(|s| s.id != id);
         if shares.len() == initial_len {
@@ -224,21 +226,18 @@ impl LocationShareRepository for InMemoryRepository {
 
 impl FriendLocationRepository for InMemoryRepository {
     fn list_locations(&self) -> RepositoryResult<Vec<FriendLocation>> {
-        Ok(self.locations.lock().unwrap().clone())
+        Ok(lock_store(&self.locations)?.clone())
     }
 
     fn get_location(&self, user_id: i64) -> RepositoryResult<Option<FriendLocation>> {
-        Ok(self
-            .locations
-            .lock()
-            .unwrap()
+        Ok(lock_store(&self.locations)?
             .iter()
             .find(|l| l.user_id == user_id)
             .cloned())
     }
 
     fn upsert_location(&self, location: &FriendLocation) -> RepositoryResult<()> {
-        let mut locations = self.locations.lock().unwrap();
+        let mut locations = lock_store(&self.locations)?;
         if let Some(existing) = locations.iter_mut().find(|l| l.user_id == location.user_id) {
             *existing = location.clone();
         } else {
@@ -248,7 +247,7 @@ impl FriendLocationRepository for InMemoryRepository {
     }
 
     fn delete_location(&self, user_id: i64) -> RepositoryResult<()> {
-        let mut locations = self.locations.lock().unwrap();
+        let mut locations = lock_store(&self.locations)?;
         let initial_len = locations.len();
         locations.retain(|l| l.user_id != user_id);
         if locations.len() == initial_len {
@@ -305,15 +304,23 @@ mod postgres_impl {
             F: Future<Output = RepositoryResult<T>> + Send,
             T: Send,
         {
-            static RT: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
-            let rt = RT.get_or_init(|| {
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .expect("repository runtime")
-            });
-            rt.block_on(fut)
+            shared_runtime()?.block_on(fut)
         }
+    }
+
+    /// The runtime that runs the blocking Postgres calls. A failure to build it
+    /// is a storage error for the caller, not a panic.
+    pub(super) fn shared_runtime() -> RepositoryResult<&'static tokio::runtime::Runtime> {
+        static RT: std::sync::OnceLock<Result<tokio::runtime::Runtime, String>> =
+            std::sync::OnceLock::new();
+        RT.get_or_init(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(|e| RepositoryError::StorageError(format!("repository runtime: {e}")))
     }
 
     impl UserRepository for PostgresRepository {
@@ -369,6 +376,7 @@ mod postgres_impl {
                         public_key: None,
                         recovery_code_hash: None,
                         identity_subject: None,
+                        admin_reset_pending: false,
                     },
                 ))
             })
@@ -825,14 +833,7 @@ mod postgres_impl {
 #[cfg(not(target_arch = "wasm32"))]
 impl postgres_impl::PostgresRepository {
     fn connect_checked(database_url: &str) -> RepositoryResult<Self> {
-        static RT: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
-        let rt = RT.get_or_init(|| {
-            tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("repository runtime")
-        });
-        rt.block_on(Self::connect(database_url))
+        postgres_impl::shared_runtime()?.block_on(Self::connect(database_url))
     }
 }
 
@@ -852,6 +853,27 @@ pub fn open_repository(database_url: Option<&str>) -> RepositoryResult<Box<dyn R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// CORE-09: a panic while a store lock is held poisons it. Later calls must
+    /// get a storage error back, not panic in turn.
+    #[test]
+    fn a_poisoned_store_lock_is_a_storage_error_not_a_panic() {
+        let repo = std::sync::Arc::new(InMemoryRepository::new());
+        let poisoner = repo.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = poisoner.users.lock().unwrap();
+            panic!("poison the users lock");
+        })
+        .join();
+        assert!(matches!(
+            repo.get_current_user(),
+            Err(RepositoryError::StorageError(_))
+        ));
+        assert!(matches!(
+            repo.set_current_user(None),
+            Err(RepositoryError::StorageError(_))
+        ));
+    }
 
     #[test]
     fn friendship_crud() {

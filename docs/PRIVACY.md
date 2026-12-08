@@ -12,12 +12,18 @@
 | **Private trail (owner-only)** | Your Today list and map line | 7 days retained, last 24 hours returned; deleted with the account |
 | Share permissions           | The consent records themselves        | Until revoked/expired      |
 | Friendship relations        | Precondition for any share            | Until removed              |
+| Emergency alert (SOS)       | Tells friends with an active share you need help; location and time, sent only when confirmed | Until resolved, or account deletion |
+| Check-ins                   | A place and time you record yourself; never in the background | Until deleted, or account deletion |
+| Private notes               | Your own notes, encrypted on the server (ADR-0025) | Until deleted, or account deletion |
+| Two-step sign-in            | Authenticator secret and hashed recovery code | Until turned off, or account deletion |
+| Google / GitHub sign-in     | Provider account ID, email and name, only where the server is configured (ADR-0024) | Until account deletion |
+| Saved places, GPS tracks, nicknames | On the device only; never sent to the server or friends | Until deleted in the app or app data cleared |
 
 ## What we do NOT do
 - No advertising, no profiling, no third-party analytics, no data sales. Ever.
 - No background tracking: the server stores only what you actively publish.
 - No implicit access: **friendship does not grant visibility** — only explicit, directional
-  `SharePermission` records do, each with precision, purpose, and optional expiry.
+  `SharePermission` records do, each with precision, an optional label, and an optional expiry.
 - No covert features: everything a recipient can see, the sharer can see and revoke instantly.
 - No OSM query leakage: only user-initiated searches/routes/POIs reach the OSM
   services, and production self-hosts them (ADR-0011); friend coordinates never
@@ -63,20 +69,20 @@ fetches, and nothing else. 3D buildings use the vector tiles already loaded.
 
 ## The consent lifecycle
 1. **Grant** — sharer creates a permission naming one recipient, one precision level,
-   one purpose, optional expiry.
+   an optional label, and optional expiry.
 2. **Use** — each recipient read re-validates the permission server-side (state, pause, expiry).
 3. **Pause / Resume** — temporary freeze without destroying the grant's audit trail.
 4. **Revoke** — immediate, complete; next request already fails. No grace period, no cache.
 5. **Expire** — automatic equivalent of revoke at the timestamp the sharer chose.
 
 ## Transparency controls for users
-- View every active grant you've given (who, precision, purpose, expiry).
+- View every active grant you've given (who, precision, label, expiry).
 - See who has *asked* nothing — recipients gain access only when you grant it.
 - Freshness honesty: stale/dead indicators prevent others from over-trusting old data.
 - Account deletion removes identity, relations, permissions, and current location.
 
 ## Data subject rights (implemented intent)
-- **Access**: export profile, friendships, permissions, current publish.
+- **Access**: profile, friendships, permissions and current publish are visible in the app. A machine-readable export is not available yet.
 - **Rectification**: profile update endpoints.
 - **Erasure**: delete account cascades to relations/permissions/locations.
 - **Objection/withdrawal**: revoke = withdrawal, effective immediately.

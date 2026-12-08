@@ -63,31 +63,31 @@ impl PinpointAppUI {
         // Android asks once on the first map view, then centres on the fix
         // when the system dialog is accepted. Desktop and iOS stay unchanged.
         let android = cfg!(target_os = "android");
-        if android && !self.location_prompted {
-            self.location_prompted = true;
+        if android && !self.map_view.location_prompted {
+            self.map_view.location_prompted = true;
             if crate::platform::ensure_location_permission()
                 == crate::platform::LocationPermission::Granted
             {
                 self.spawn_action(PendingAction::Locate, ctx);
             } else {
-                self.location_pending = true;
+                self.map_view.location_pending = true;
                 self.app.set_notice(Some(
                     "Allow location access to show your position on the map.".to_string(),
                 ));
             }
-        } else if self.location_pending && crate::platform::location_permission_granted() {
-            self.location_pending = false;
+        } else if self.map_view.location_pending && crate::platform::location_permission_granted() {
+            self.map_view.location_pending = false;
             self.spawn_action(PendingAction::Locate, ctx);
         }
         self.tick_follow(ctx);
-        let modal_open = self.crash_dialog.is_some()
-            || self.update_dialog_open
-            || self.share_sheet.is_some()
-            || self.route_plan.open
-            || self.mobile_publish_open
-            || self.mobile_selected_place.is_some()
+        let modal_open = self.crash.dialog.is_some()
+            || self.updates.dialog_open
+            || self.sharing.sheet.is_some()
+            || self.route_planner.plan.open
+            || self.shell.publish_open
+            || self.shell.selected_place.is_some()
             || self.recovery_code_visible()
-            || (Self::is_compact(ctx) && self.mobile_nav_open);
+            || (Self::is_compact(ctx) && self.shell.nav_open);
         let slash = ctx.input(|input| input.key_pressed(egui::Key::Slash));
         if search_shortcut_fires(slash, modal_open, ctx.wants_keyboard_input()) {
             ctx.memory_mut(|memory| memory.request_focus(egui::Id::new(SEARCH_INPUT_ID)));
@@ -124,25 +124,25 @@ impl PinpointAppUI {
 
     /// Locate, or stop following when it is already on.
     pub(crate) fn request_locate(&mut self, ctx: &egui::Context) {
-        if self.follow_me {
-            self.follow_me = false;
+        if self.map_view.follow_me {
+            self.map_view.follow_me = false;
             self.app
                 .set_notice(Some("Stopped following your location.".to_string()));
             return;
         }
-        self.follow_me = true;
-        self.last_follow_fix = Some(std::time::Instant::now());
+        self.map_view.follow_me = true;
+        self.map_view.last_follow_fix = Some(std::time::Instant::now());
         self.spawn_action(PendingAction::Locate, ctx);
     }
 
     /// While following, ask for a fresh fix whenever the last one is due.
     fn tick_follow(&mut self, ctx: &egui::Context) {
-        if !self.follow_me {
+        if !self.map_view.follow_me {
             return;
         }
         let now = std::time::Instant::now();
-        if follow_due(self.last_follow_fix, now) {
-            self.last_follow_fix = Some(now);
+        if follow_due(self.map_view.last_follow_fix, now) {
+            self.map_view.last_follow_fix = Some(now);
             self.spawn_action(PendingAction::Locate, ctx);
         }
         ctx.request_repaint_after(FOLLOW_EVERY);
@@ -165,10 +165,10 @@ impl PinpointAppUI {
 
         // Place/publish sheets are compact-only; desktop keeps the map live
         // while a search result is shown in the details column.
-        let map_blocked = self.crash_dialog.is_some()
-            || self.update_dialog_open
-            || self.share_sheet.is_some()
-            || self.route_plan.open
+        let map_blocked = self.crash.dialog.is_some()
+            || self.updates.dialog_open
+            || self.sharing.sheet.is_some()
+            || self.route_planner.plan.open
             || self.recovery_code_visible();
         if map_shortcuts_enabled(map_blocked, ctx.wants_keyboard_input()) {
             ctx.input(|input| {
@@ -309,14 +309,14 @@ impl PinpointAppUI {
         };
         match action {
             MapMenuAction::DirectionsFrom(lat, lon) => {
-                self.route_plan.origin = Some(RoutePoint::new(lat, lon, "Dropped pin"));
-                self.route_plan.show();
-                self.route_plan.error = None;
+                self.route_planner.plan.origin = Some(RoutePoint::new(lat, lon, "Dropped pin"));
+                self.route_planner.plan.show();
+                self.route_planner.plan.error = None;
                 self.app
                     .set_notice(Some("Origin set. Choose a destination.".into()));
             }
             MapMenuAction::DirectionsTo(lat, lon) => {
-                if self.route_plan.origin.is_none() {
+                if self.route_planner.plan.origin.is_none() {
                     let origin = {
                         let binding = self.app.data();
                         let data = binding.lock().unwrap();
@@ -331,11 +331,12 @@ impl PinpointAppUI {
                             "Map centre",
                         )
                     });
-                    self.route_plan.origin = Some(origin);
+                    self.route_planner.plan.origin = Some(origin);
                 }
-                self.route_plan.destination = Some(RoutePoint::new(lat, lon, "Dropped pin"));
-                self.route_plan.show();
-                self.route_plan.error = None;
+                self.route_planner.plan.destination =
+                    Some(RoutePoint::new(lat, lon, "Dropped pin"));
+                self.route_planner.plan.show();
+                self.route_planner.plan.error = None;
             }
             MapMenuAction::MeasureFrom(lat, lon) => {
                 let data = self.app.data();
@@ -369,23 +370,25 @@ impl PinpointAppUI {
             theme::caption(ui, "Manual coordinates or a fresh GPS fix.");
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.publish_lat)
-                        .hint_text(i18n::t(lang, key::LATITUDE))
-                        .desired_width(110.0),
-                );
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.publish_lon)
-                        .hint_text(i18n::t(lang, key::LONGITUDE))
-                        .desired_width(110.0),
-                );
+                theme::labelled_field(ui, &i18n::t(lang, key::LATITUDE), |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.map_view.publish_lat)
+                            .desired_width(110.0),
+                    )
+                });
+                theme::labelled_field(ui, &i18n::t(lang, key::LONGITUDE), |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.map_view.publish_lon)
+                            .desired_width(110.0),
+                    )
+                });
             });
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 if theme::primary_button(ui, i18n::t(lang, key::PUBLISH)).clicked() {
                     match (
-                        self.publish_lat.trim().parse::<f64>(),
-                        self.publish_lon.trim().parse::<f64>(),
+                        self.map_view.publish_lat.trim().parse::<f64>(),
+                        self.map_view.publish_lon.trim().parse::<f64>(),
                     ) {
                         (Ok(lat), Ok(lon))
                             if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon) =>
@@ -524,18 +527,28 @@ impl PinpointAppUI {
                 let data = binding.lock().unwrap();
                 (data.search_results.clone(), data.search_error.clone())
             };
-            ui.add(
-                egui::TextEdit::singleline(&mut self.search_query)
+            let search = ui.add(
+                egui::TextEdit::singleline(&mut self.map_view.search_query)
                     .id(egui::Id::new(SEARCH_INPUT_ID))
                     .hint_text(i18n::t(lang, key::SEARCH_PLACES))
                     .char_limit(120)
                     .desired_width((ui.available_width() - 16.0).max(120.0)),
             );
+            // The placeholder is the only hint on the search bar, so name it too.
+            search.widget_info(|| egui::WidgetInfo {
+                label: Some("Search places".to_owned()),
+                ..egui::WidgetInfo::text_edit(
+                    true,
+                    &self.map_view.search_query,
+                    &self.map_view.search_query,
+                    i18n::t(lang, key::SEARCH_PLACES),
+                )
+            });
             ui.add_space(4.0);
             if theme::primary_button(ui, i18n::t(lang, key::SEARCH)).clicked()
-                && !self.search_query.trim().is_empty()
+                && !self.map_view.search_query.trim().is_empty()
             {
-                let query = self.search_query.clone();
+                let query = self.map_view.search_query.clone();
                 self.spawn_action(PendingAction::SearchPlaces { query }, ctx);
             }
             if !results.is_empty() {
@@ -567,7 +580,7 @@ impl PinpointAppUI {
                             d.map_center_lon = place.longitude;
                             d.map_zoom = 15;
                             drop(d);
-                            self.route_plan.open_with_destination(&place);
+                            self.route_planner.plan.open_with_destination(&place);
                         }
                         if ui.button(i18n::t(lang, key::OSM_MAP)).clicked() {
                             let url = format!(
@@ -633,15 +646,16 @@ impl PinpointAppUI {
                                         "Map centre".to_string(),
                                     ))
                             };
-                            self.route_plan.origin =
+                            self.route_planner.plan.origin =
                                 Some(crate::ui::route::RoutePoint::new(lat, lon, name));
-                            self.route_plan.destination = Some(crate::ui::route::RoutePoint::new(
-                                loc.latitude,
-                                loc.longitude,
-                                loc.user_name.clone(),
-                            ));
-                            self.route_plan.show();
-                            self.route_plan.error = None;
+                            self.route_planner.plan.destination =
+                                Some(crate::ui::route::RoutePoint::new(
+                                    loc.latitude,
+                                    loc.longitude,
+                                    loc.user_name.clone(),
+                                ));
+                            self.route_planner.plan.show();
+                            self.route_planner.plan.error = None;
                         }
                         if ui.button(i18n::t(lang, key::OSM_MAP)).clicked() {
                             let url = format!(
@@ -877,20 +891,17 @@ impl PinpointAppUI {
         let online = !self.app.is_offline_mode();
         let lang = self.lang;
 
-        let blocked = self.crash_dialog.is_some()
-            || self.update_dialog_open
-            || self.share_sheet.is_some()
-            || self.route_plan.open
+        let blocked = self.crash.dialog.is_some()
+            || self.updates.dialog_open
+            || self.sharing.sheet.is_some()
+            || self.route_planner.plan.open
             || self.recovery_code_visible();
-        let map_blocked =
-            blocked || self.mobile_selected_place.is_some() || self.mobile_publish_open;
+        let map_blocked = blocked || self.shell.selected_place.is_some() || self.shell.publish_open;
         if super::escape_dismisses(ctx.input(|i| i.key_pressed(egui::Key::Escape)), blocked) {
-            match sheet_escape_target(
-                self.mobile_publish_open,
-                self.mobile_selected_place.is_some(),
-            ) {
-                Some(EscapableSheet::Publish) => self.mobile_publish_open = false,
-                Some(EscapableSheet::Place) => self.mobile_selected_place = None,
+            match sheet_escape_target(self.shell.publish_open, self.shell.selected_place.is_some())
+            {
+                Some(EscapableSheet::Publish) => self.shell.publish_open = false,
+                Some(EscapableSheet::Place) => self.shell.selected_place = None,
                 None => {}
             }
         }
@@ -900,7 +911,7 @@ impl PinpointAppUI {
         // overlay is closed (the WebView covers egui while it is open).
         if crate::platform::map_webview_supported() {
             if let Some((lat, lon)) = crate::platform::take_map_webview_click() {
-                self.webview_map_click = Some((lat, lon));
+                self.map_view.webview_click = Some((lat, lon));
                 let binding = self.app.data();
                 let mut data = binding.lock().unwrap();
                 data.map_center_lat = lat;
@@ -940,7 +951,7 @@ impl PinpointAppUI {
             .map(|user| user.full_name.clone());
         let search = draw_mobile_map_search(
             ctx,
-            &mut self.search_query,
+            &mut self.map_view.search_query,
             width,
             top,
             signed_in,
@@ -949,26 +960,27 @@ impl PinpointAppUI {
         );
         // Everything below the search pill keeps a 12 pt gap from it.
         let chips_top = search.search_bottom + 12.0;
-        if search.submit && !self.search_query.trim().is_empty() {
-            let query = self.search_query.clone();
+        if search.submit && !self.map_view.search_query.trim().is_empty() {
+            let query = self.map_view.search_query.clone();
             self.spawn_action(PendingAction::SearchPlaces { query }, ctx);
         }
         if search.account_clicked {
             if signed_in {
-                self.mobile_nav_open = true;
+                self.shell.nav_open = true;
             } else {
                 self.app.set_screen(CurrentScreen::Login);
             }
         }
-        if search.submit && !self.search_query.trim().is_empty() {
-            let query = self.search_query.clone();
+        if search.submit && !self.map_view.search_query.trim().is_empty() {
+            let query = self.map_view.search_query.clone();
             self.spawn_action(PendingAction::SearchPlaces { query }, ctx);
         }
 
         // "Sharing with you" strip above the tab bar. It steps aside for the
         // drawer, the sheets, the route planner and the measure tool.
         let measuring = self.app.data().lock().unwrap().measure_mode;
-        let strip_hidden = map_blocked || self.mobile_nav_open || self.route_plan.open || measuring;
+        let strip_hidden =
+            map_blocked || self.shell.nav_open || self.route_planner.plan.open || measuring;
         let mut strip_height = 0.0;
         if !strip_hidden {
             let entries = {
@@ -1013,7 +1025,7 @@ impl PinpointAppUI {
                     });
                 });
             if let Some(query) = chip_query {
-                self.search_query = query.to_string();
+                self.map_view.search_query = query.to_string();
                 self.spawn_action(
                     PendingAction::SearchPlaces {
                         query: query.to_string(),
@@ -1066,9 +1078,9 @@ impl PinpointAppUI {
                 data.search_results.clear();
                 data.selected_place = Some(place.clone());
                 drop(data);
-                self.mobile_selected_place = Some(place);
-                self.place_focus = true;
-                self.mobile_publish_open = false;
+                self.shell.selected_place = Some(place);
+                self.shell.place_focus = true;
+                self.shell.publish_open = false;
             }
         }
 
@@ -1084,7 +1096,7 @@ impl PinpointAppUI {
         let webview_visible = crate::platform::map_webview_visible();
         // The controls sit bottom right, as on the web, and step aside while a
         // sheet owns the bottom of the map.
-        if !self.mobile_nav_open && !map_blocked {
+        if !self.shell.nav_open && !map_blocked {
             egui::Area::new(egui::Id::new("mobile_map_controls"))
                 .order(egui::Order::Foreground)
                 .anchor(
@@ -1138,7 +1150,7 @@ impl PinpointAppUI {
                                         toggle_webview = true;
                                     }
                                     if !webview_visible {
-                                        if let Some((lat, lon)) = self.webview_map_click {
+                                        if let Some((lat, lon)) = self.map_view.webview_click {
                                             if map_icon_button(
                                                 ui,
                                                 MapIcon::Share,
@@ -1175,11 +1187,11 @@ impl PinpointAppUI {
             self.request_locate(ctx);
         }
         if menu {
-            self.mobile_nav_open = !self.mobile_nav_open;
+            self.shell.nav_open = !self.shell.nav_open;
         }
         if open_route {
-            self.route_plan.show();
-            if self.route_plan.origin.is_none() {
+            self.route_planner.plan.show();
+            if self.route_planner.plan.origin.is_none() {
                 let (lat, lon, name) = {
                     let d = self.app.data();
                     let d = d.lock().unwrap();
@@ -1188,14 +1200,15 @@ impl PinpointAppUI {
                         .map(|l| (l.latitude, l.longitude, "My location".to_string()))
                         .unwrap_or((d.map_center_lat, d.map_center_lon, "Map centre".to_string()))
                 };
-                self.route_plan.origin = Some(crate::ui::route::RoutePoint::new(lat, lon, name));
+                self.route_planner.plan.origin =
+                    Some(crate::ui::route::RoutePoint::new(lat, lon, name));
             }
         }
         if toggle_webview {
             self.toggle_webview_map();
         }
         if share_webview {
-            if let Some((lat, lon)) = self.webview_map_click {
+            if let Some((lat, lon)) = self.map_view.webview_click {
                 if let Err(error) =
                     crate::platform::share_map_webview_point(lat, lon, "Pinpoint map")
                 {
@@ -1206,27 +1219,27 @@ impl PinpointAppUI {
         }
 
         // Bottom sheet: publish form or selected place.
-        if self.mobile_publish_open {
-            let focus_close = std::mem::take(&mut self.publish_focus);
+        if self.shell.publish_open {
+            let focus_close = std::mem::take(&mut self.shell.publish_focus);
             let outcome = draw_publish_sheet_view(
                 ctx,
                 self.lang,
-                &mut self.publish_lat,
-                &mut self.publish_lon,
+                &mut self.map_view.publish_lat,
+                &mut self.map_view.publish_lon,
                 width,
                 focus_close,
             );
             let dispatch = publish_sheet_dispatch(
                 outcome.action,
-                &self.publish_lat,
-                &self.publish_lon,
+                &self.map_view.publish_lat,
+                &self.map_view.publish_lon,
                 crate::platform::ensure_location_permission,
             );
             if let Some(pending) = dispatch.pending {
                 self.spawn_action(pending, ctx);
             }
             if dispatch.close {
-                self.mobile_publish_open = false;
+                self.shell.publish_open = false;
             }
             if let Some(error) = dispatch.error {
                 self.app.set_error(Some(error));
@@ -1241,7 +1254,7 @@ impl PinpointAppUI {
                         .set_error(Some(format!("Could not open app settings: {error}")));
                 }
             }
-        } else if let Some(place) = self.mobile_selected_place.clone() {
+        } else if let Some(place) = self.shell.selected_place.clone() {
             let distance_m = {
                 let d = self.app.data();
                 let d = d.lock().unwrap();
@@ -1252,13 +1265,13 @@ impl PinpointAppUI {
                     place.longitude,
                 )
             };
-            let focus_close = take_place_focus(&mut self.place_focus);
+            let focus_close = take_place_focus(&mut self.shell.place_focus);
             let outcome = draw_place_sheet_view(ctx, &place, distance_m, width, focus_close);
             let store = crate::bookmarks::BookmarkStore::default_location();
             let dispatch = place_sheet_dispatch(outcome.action, &place, &store);
             if dispatch.close || dispatch.directions || dispatch.set_origin {
-                self.mobile_selected_place = None;
-                self.place_focus = false;
+                self.shell.selected_place = None;
+                self.shell.place_focus = false;
                 self.app.data().lock().unwrap().selected_place = None;
             }
             if dispatch.save_bookmark.is_some() {
@@ -1271,10 +1284,10 @@ impl PinpointAppUI {
                 self.share_text(ctx, &url);
             }
             if dispatch.directions {
-                self.route_plan.open_with_destination(&place);
+                self.route_planner.plan.open_with_destination(&place);
             }
             if dispatch.set_origin {
-                self.route_plan.open_with_origin(&place);
+                self.route_planner.plan.open_with_origin(&place);
             }
             if let Some(url) = dispatch.open_url {
                 let _ = webbrowser::open(&url);
@@ -1335,6 +1348,16 @@ pub(crate) fn draw_mobile_map_search(
                                 .char_limit(120)
                                 .desired_width((ui.available_width() - 52.0).max(100.0)),
                         );
+                        // The placeholder is the only hint on this bar, so name it too.
+                        edit.widget_info(|| egui::WidgetInfo {
+                            label: Some("Search places".to_owned()),
+                            ..egui::WidgetInfo::text_edit(
+                                true,
+                                query.as_str(),
+                                query.as_str(),
+                                "Search places…",
+                            )
+                        });
                         let search_button = map_icon_cell(ui, MapIcon::Search, "Search", false);
                         outcome.search_id = Some(search_button.id);
                         outcome.submit = search_button.clicked()
@@ -1417,18 +1440,20 @@ pub(crate) fn draw_publish_sheet_view(
                         });
                     });
                     ui.horizontal(|ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(lat)
-                                .id(egui::Id::new("publish_lat"))
-                                .hint_text(i18n::t(lang, key::LATITUDE))
-                                .desired_width(120.0),
-                        );
-                        ui.add(
-                            egui::TextEdit::singleline(lon)
-                                .id(egui::Id::new("publish_lon"))
-                                .hint_text(i18n::t(lang, key::LONGITUDE))
-                                .desired_width(120.0),
-                        );
+                        theme::labelled_field(ui, &i18n::t(lang, key::LATITUDE), |ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(lat)
+                                    .id(egui::Id::new("publish_lat"))
+                                    .desired_width(120.0),
+                            )
+                        });
+                        theme::labelled_field(ui, &i18n::t(lang, key::LONGITUDE), |ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(lon)
+                                    .id(egui::Id::new("publish_lon"))
+                                    .desired_width(120.0),
+                            )
+                        });
                     });
                     ui.horizontal_wrapped(|ui| {
                         let publish_button = ui.button(i18n::t(lang, key::PUBLISH));
@@ -1668,6 +1693,15 @@ fn map_icon_cell(ui: &mut egui::Ui, icon: MapIcon, tip: &str, divider: bool) -> 
         );
     }
     paint_map_icon(painter, icon, rect.center(), theme::TEXT);
+    // Keyboard focus on a painted icon: a 2 px accent ring.
+    if response.has_focus() {
+        painter.rect_stroke(
+            rect.shrink(4.0),
+            egui::CornerRadius::same(12),
+            egui::Stroke::new(2.0_f32, theme::ACCENT),
+            egui::StrokeKind::Inside,
+        );
+    }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
     response.on_hover_text(tip)
 }

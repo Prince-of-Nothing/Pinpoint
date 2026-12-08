@@ -18,8 +18,8 @@
 //! user, so it cannot reintroduce a demo or seeded account.
 
 use pinpoint_desktop::server::{
-    admin_router, converge, health, security_headers, session_auth, status_routes, AppState,
-    ServiceKind,
+    admin_router, converge, guard, health, security_headers, session_auth, status_routes, AppState,
+    RequestLimits, ServiceKind,
 };
 use std::time::Duration;
 
@@ -42,7 +42,7 @@ enum Command {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt::init();
+    pinpoint_desktop::server::init_logs();
     match parse_args(std::env::args().skip(1))? {
         Command::Serve => serve().await,
         Command::Promote(email) => promote(&email).await,
@@ -76,12 +76,14 @@ async fn serve() -> anyhow::Result<()> {
         .layer(axum::middleware::from_fn_with_state(
             session_state,
             session_auth,
-        ))
-        .layer(axum::middleware::from_fn(security_headers));
+        ));
+    let app =
+        guard(app, RequestLimits::default()).layer(axum::middleware::from_fn(security_headers));
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
+    .with_graceful_shutdown(pinpoint_desktop::server::shutdown_signal())
     .await?;
     Ok(())
 }

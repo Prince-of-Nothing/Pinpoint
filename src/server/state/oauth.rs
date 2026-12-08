@@ -30,11 +30,11 @@ impl AppState {
         let provider = client.provider.name.to_string();
         self.oauth_secrets
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(provider.clone(), secret);
         self.provider_endpoints
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(provider.clone(), client.endpoints());
         self.oauth_clients
             .lock()
@@ -58,7 +58,7 @@ impl AppState {
     ) -> Option<crate::security::oauth::OAuthEndpoints> {
         self.provider_endpoints
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(provider)
             .cloned()
     }

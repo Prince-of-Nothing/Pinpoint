@@ -394,3 +394,26 @@
     scroll-behavior: auto;
   }
 }
+
+/* Stops between A and B (route-ui.js): one typed stop per row, with its remove button. */
+.pinpoint-route__stops {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0 0 0.6rem;
+}
+
+.pinpoint-route__stop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.pinpoint-route__stop .pinpoint-route__input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.pinpoint-route__stops > .pinpoint-route__button {
+  justify-self: start;
+}

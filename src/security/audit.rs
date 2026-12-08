@@ -80,7 +80,10 @@ impl FileAuditSink {
 impl AuditSink for FileAuditSink {
     fn write(&self, event: &AuditEvent) -> std::io::Result<()> {
         let line = serde_json::to_string(event).unwrap_or_default();
-        let mut writer = self.writer.lock().unwrap();
+        let mut writer = self
+            .writer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(w) = writer.as_mut() {
             writeln!(w, "{line}")?;
             w.flush()?;
@@ -89,7 +92,10 @@ impl AuditSink for FileAuditSink {
     }
 
     fn flush(&self) -> std::io::Result<()> {
-        let mut writer = self.writer.lock().unwrap();
+        let mut writer = self
+            .writer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(w) = writer.as_mut() {
             w.flush()?;
         }

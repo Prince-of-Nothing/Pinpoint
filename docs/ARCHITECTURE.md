@@ -34,7 +34,7 @@ Android / iOS    ─┘        (cookie + CSRF)      │              │
 | `server/auth_handlers.rs` | Register/login/logout/sessions/anonymous/MFA/password |
 | `server/messages_handlers.rs` | E2E message key registry, send/thread/inbox/read endpoints |
 | `server/state/` | Store facade: users, friendships, locations, sessions, messages |
-| `server/migrations.rs` | Postgres migrations 1-17 (`pinpoint_messages` in 17) |
+| `server/migrations.rs` | Postgres migrations 1-24 (`pinpoint_messages` in 17) |
 | `security/` | One mechanism per file: password (Argon2id), session, CSRF, rate limit, encryption, audit, signing, MFA, OAuth primitives, `message_crypto` |
 | `patterns/` | Repository, Strategy, Command, State, Observer, Factory, Decorator, Proxy |
 | `map.rs`, `tilepacks.rs`, `bookmarks.rs` | Pins, offline tiles, on-device bookmarks |

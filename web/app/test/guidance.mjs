@@ -135,4 +135,35 @@ assert.equal(g.isSamePlace({ lat: 47.0, lon: 28.8 }, { lat: 47.0001, lon: 28.8 }
 assert.equal(g.isSamePlace({ lat: 47.0, lon: 28.8 }, { lat: 47.001, lon: 28.8 }), false);
 assert.equal(g.isSamePlace(null, { lat: 47.0, lon: 28.8 }), false);
 
-console.log("PASS  guidance: projection, steps, off-route, arrival and same-place checks");
+// A travel mode the server has no router for says what to do instead, in
+// words a rider or walker understands (not the server's profile wording).
+assert.match(g.unavailableModeMessage("foot"), /^Walking routes are not set up on this server\. Choose Car/);
+assert.match(g.unavailableModeMessage("bike"), /^Cycling routes are not set up on this server/);
+assert.match(g.unavailableModeMessage("driving"), /^Car routes are not available/);
+assert.doesNotMatch(g.unavailableModeMessage("bike"), /profile|OSRM|PINPOINT_/);
+
+// "Edit in OpenStreetMap" opens the editor at the place (zoom 18, 7 decimals), and
+// a place without usable coordinates gets no link.
+assert.equal(g.osmEditUrl(47.0105, 28.8638), "https://www.openstreetmap.org/edit#map=18/47.0105000/28.8638000");
+assert.equal(g.osmEditUrl("47.5", "28.25", 16), "https://www.openstreetmap.org/edit#map=16/47.5000000/28.2500000");
+assert.equal(g.osmEditUrl(Number.NaN, 28.8), null);
+assert.equal(g.osmEditUrl(47.0, undefined), null);
+
+// Stops already passed are dropped from a re-route; the rest keep their order.
+{
+  const pts = [
+    [47.0, 28.8],
+    [47.0, 28.81],
+    [47.0, 28.82],
+  ];
+  const first = { lat: 47.0, lon: 28.805 }; // about a third of the way
+  const second = { lat: 47.0, lon: 28.815 }; // about two thirds
+  const past = { lat: 47.0, lon: 28.812 }; // beyond the first stop, before the second
+  assert.deepEqual(g.remainingStops(pts, past, [first, second]), [second]);
+  assert.deepEqual(g.remainingStops(pts, { lat: 47.0, lon: 28.8 }, [first, second]), [first, second]);
+  assert.deepEqual(g.remainingStops(pts, { lat: 47.0, lon: 28.82 }, [first, second]), []);
+  assert.deepEqual(g.remainingStops(pts, past, []), []);
+  assert.deepEqual(g.remainingStops([], past, [first]), [first], "no route to measure against keeps every stop");
+}
+
+console.log("PASS  guidance: projection, steps, off-route, arrival, same-place, mode-unavailable, OSM edit and remaining-stop checks");

@@ -55,13 +55,18 @@ impl<T: ?Sized> BackendBounds for T {}
 /// Shared backend handle used across app/UI/webapp layers.
 pub type DynBackend = Arc<dyn Backend>;
 
-/// Abstracts all backend operations the Pinpoint clients need.
-///
-/// Implementations must preserve the security/contract expectations documented
-/// on each method. The default REST adapter (`api::ApiClient`) maps these to
-/// the current `/api/v1/*` contract; future adapters may target a different
-/// backend architecture while keeping this surface stable.
-pub trait Backend: BackendBounds {
+/// Live updates over server-sent events (ADR 0030). Adapters without push keep the
+/// default, and the app falls back to timed refreshes.
+pub trait LiveBackend: BackendBounds {
+    /// Open the event stream at `path`, such as `/api/v1/messages/stream`. The response
+    /// body stays open until the caller drops it.
+    fn open_event_stream<'a>(&'a self, path: &'a str) -> BackendFuture<'a, reqwest::Response> {
+        Box::pin(async move { anyhow::bail!("this backend has no live updates for {path}") })
+    }
+}
+
+/// Sign-in, the session, and the signed-in account itself.
+pub trait SessionBackend: BackendBounds {
     /// Base URL / identifier for diagnostics (never contains secrets).
     fn backend_url(&self) -> &str;
     /// Whether an authenticated session/state is currently held.
@@ -70,7 +75,6 @@ pub trait Backend: BackendBounds {
     fn export_session(&self) -> Option<String>;
     /// Import opaque session material; fail closed on malformed data.
     fn import_session(&self, raw: &str) -> anyhow::Result<()>;
-
     fn login<'a>(&'a self, email: &'a str, password: &'a str) -> BackendFuture<'a, User>;
     /// Login with an optional TOTP code for MFA-enabled accounts.
     fn login_with_totp<'a>(
@@ -93,18 +97,43 @@ pub trait Backend: BackendBounds {
     fn list_sessions(&self) -> BackendFuture<'_, Vec<SessionInfo>>;
     fn revoke_session<'a>(&'a self, id: &'a str) -> BackendFuture<'a, ()>;
     fn logout_all(&self) -> BackendFuture<'_, ()>;
+    /// Returns `Ok(true)` when the backend revoked sessions (regular change),
+    /// `Ok(false)` when the current session remains valid (forced change).
+    fn change_password<'a>(
+        &'a self,
+        current_password: Option<&'a str>,
+        new_password: &'a str,
+        confirm_password: &'a str,
+    ) -> BackendFuture<'a, bool>;
+    /// Delete the signed-in user's own account. `confirm` must be `"DELETE"`;
+    /// email accounts also pass `current_password`.
+    fn delete_my_account<'a>(
+        &'a self,
+        confirm: &'a str,
+        current_password: Option<&'a str>,
+    ) -> BackendFuture<'a, ()>;
+}
+
+/// Help and diagnostics reports.
+pub trait DiagnosticsBackend: BackendBounds {
     fn submit_diagnostic<'a>(
         &'a self,
         category: &'a str,
         message: &'a str,
         platform: &'a str,
     ) -> BackendFuture<'a, i64>;
+}
 
+/// Two-factor sign-in.
+pub trait MfaBackend: BackendBounds {
     fn mfa_enroll<'a>(&'a self) -> BackendFuture<'a, (String, String)>;
     fn mfa_verify<'a>(&'a self, code: &'a str) -> BackendFuture<'a, ()>;
     fn mfa_status<'a>(&'a self) -> BackendFuture<'a, bool>;
     fn mfa_disable<'a>(&'a self, code: &'a str) -> BackendFuture<'a, ()>;
+}
 
+/// End-to-end encrypted messages; the server only ever sees ciphertext.
+pub trait MessagingBackend: BackendBounds {
     fn publish_message_key<'a>(&'a self, bundle: &'a MessagePublicBundle) -> BackendFuture<'a, ()>;
     fn get_message_key<'a>(
         &'a self,
@@ -124,21 +153,18 @@ pub trait Backend: BackendBounds {
     fn message_conversations<'a>(&'a self) -> BackendFuture<'a, Vec<MessageConversation>>;
     fn mark_messages_read<'a>(&'a self, friend_id: i64) -> BackendFuture<'a, i64>;
     fn unread_messages<'a>(&'a self) -> BackendFuture<'a, i64>;
+}
 
-    /// Returns `Ok(true)` when the backend revoked sessions (regular change),
-    /// `Ok(false)` when the current session remains valid (forced change).
-    fn change_password<'a>(
-        &'a self,
-        current_password: Option<&'a str>,
-        new_password: &'a str,
-        confirm_password: &'a str,
-    ) -> BackendFuture<'a, bool>;
-
+/// Friend requests and friendships.
+pub trait FriendsBackend: BackendBounds {
     fn get_friendships<'a>(&'a self) -> BackendFuture<'a, Vec<Friendship>>;
     fn send_friend_request<'a>(&'a self, email: &'a str) -> BackendFuture<'a, ()>;
     fn respond_to_friendship<'a>(&'a self, id: i64, action: &'a str) -> BackendFuture<'a, ()>;
     fn delete_friendship<'a>(&'a self, id: i64) -> BackendFuture<'a, ()>;
+}
 
+/// Sharing, locations, private notes, check-ins and emergencies.
+pub trait LocationBackend: BackendBounds {
     fn get_location_shares<'a>(&'a self) -> BackendFuture<'a, Vec<LocationShare>>;
     fn create_location_share<'a>(
         &'a self,
@@ -163,7 +189,6 @@ pub trait Backend: BackendBounds {
         label: Option<String>,
     ) -> BackendFuture<'a, ()>;
     fn delete_share<'a>(&'a self, share_id: i64) -> BackendFuture<'a, ()>;
-
     fn get_friend_locations<'a>(&'a self) -> BackendFuture<'a, Vec<FriendLocation>>;
     fn publish_location<'a>(
         &'a self,
@@ -172,7 +197,6 @@ pub trait Backend: BackendBounds {
         accuracy: f64,
     ) -> BackendFuture<'a, ()>;
     fn get_my_location<'a>(&'a self) -> BackendFuture<'a, FriendLocation>;
-
     /// Owner-only 24-hour trail, oldest first.
     fn get_location_history(&self) -> BackendFuture<'_, Vec<LocationPoint>>;
     /// Owner-only private place notes.
@@ -186,7 +210,20 @@ pub trait Backend: BackendBounds {
         photo: Option<&'a str>,
     ) -> BackendFuture<'a, PlaceNote>;
     fn delete_place_note<'a>(&'a self, id: i64) -> BackendFuture<'a, ()>;
+    fn create_check_in<'a>(
+        &'a self,
+        lat: f64,
+        lon: f64,
+        note: &'a str,
+        kind: &'a str,
+    ) -> BackendFuture<'a, ()>;
+    fn list_check_ins<'a>(&'a self) -> BackendFuture<'a, Vec<CheckIn>>;
+    fn trigger_emergency<'a>(&'a self, lat: f64, lon: f64) -> BackendFuture<'a, ()>;
+    fn list_emergencies<'a>(&'a self) -> BackendFuture<'a, Vec<EmergencyAlert>>;
+}
 
+/// Place search, reverse geocoding and routing.
+pub trait MapBackend: BackendBounds {
     fn map_capabilities(&self) -> BackendFuture<'_, MapCapabilities>;
     fn map_search<'a>(
         &'a self,
@@ -205,18 +242,18 @@ pub trait Backend: BackendBounds {
         avoid: &'a [String],
         alternatives: bool,
     ) -> BackendFuture<'a, Vec<Route>>;
+}
 
+/// The user directory.
+pub trait UsersBackend: BackendBounds {
     fn list_users<'a>(&'a self) -> BackendFuture<'a, Vec<User>>;
     fn search_users<'a>(&'a self, q: &'a str) -> BackendFuture<'a, Vec<User>>;
     fn update_user<'a>(&'a self, id: i64, body: serde_json::Value) -> BackendFuture<'a, ()>;
     fn delete_user<'a>(&'a self, id: i64) -> BackendFuture<'a, ()>;
-    /// Delete the signed-in user's own account. `confirm` must be `"DELETE"`;
-    /// email accounts also pass `current_password`.
-    fn delete_my_account<'a>(
-        &'a self,
-        confirm: &'a str,
-        current_password: Option<&'a str>,
-    ) -> BackendFuture<'a, ()>;
+}
+
+/// Admin console operations.
+pub trait AdminBackend: BackendBounds {
     fn admin_overview(&self) -> BackendFuture<'_, serde_json::Value>;
     fn admin_users(&self) -> BackendFuture<'_, Vec<serde_json::Value>>;
     /// Admin-only account creation with a temporary password.
@@ -243,18 +280,43 @@ pub trait Backend: BackendBounds {
     ) -> BackendFuture<'a, (Vec<DiagnosticReport>, i64, i64)>;
     fn admin_update_report<'a>(&'a self, id: i64, status: &'a str) -> BackendFuture<'a, ()>;
     fn admin_audit(&self) -> BackendFuture<'_, Vec<AdminAuditEntry>>;
+}
 
-    fn create_check_in<'a>(
-        &'a self,
-        lat: f64,
-        lon: f64,
-        note: &'a str,
-        kind: &'a str,
-    ) -> BackendFuture<'a, ()>;
-    fn list_check_ins<'a>(&'a self) -> BackendFuture<'a, Vec<CheckIn>>;
+/// Abstracts all backend operations the Pinpoint clients need, as the combination
+/// of the role traits above. Code that needs one area can depend on that role alone;
+/// an adapter implements the roles and gets `Backend` for free.
+///
+/// Implementations must preserve the security/contract expectations documented
+/// on each method. The default REST adapter (`api::ApiClient`) maps these to
+/// the current `/api/v1/*` contract; future adapters may target a different
+/// backend architecture while keeping this surface stable.
+pub trait Backend:
+    SessionBackend
+    + DiagnosticsBackend
+    + MfaBackend
+    + MessagingBackend
+    + FriendsBackend
+    + LocationBackend
+    + MapBackend
+    + UsersBackend
+    + AdminBackend
+    + LiveBackend
+    + BackendBounds
+{
+}
 
-    fn trigger_emergency<'a>(&'a self, lat: f64, lon: f64) -> BackendFuture<'a, ()>;
-    fn list_emergencies<'a>(&'a self) -> BackendFuture<'a, Vec<EmergencyAlert>>;
+impl<T> Backend for T where
+    T: SessionBackend
+        + DiagnosticsBackend
+        + MfaBackend
+        + MessagingBackend
+        + FriendsBackend
+        + LocationBackend
+        + MapBackend
+        + UsersBackend
+        + AdminBackend
+        + LiveBackend
+{
 }
 
 /// Selects which backend adapter to construct. Add variants here when the
@@ -433,5 +495,25 @@ mod tests {
         let cfg = BackendConfig::from_env();
         assert!(!cfg.base_url.is_empty());
         assert_eq!(cfg.kind, BackendKind::RestV1);
+    }
+
+    /// A consumer that needs one area depends on that role alone.
+    fn session_url(backend: &dyn SessionBackend) -> String {
+        backend.backend_url().to_string()
+    }
+
+    #[test]
+    fn a_consumer_can_depend_on_one_role() {
+        let client = crate::api::ApiClient::new("http://127.0.0.1:8000").expect("client");
+        // The concrete adapter satisfies the narrow role directly.
+        assert_eq!(session_url(&client), "http://127.0.0.1:8000");
+
+        // The full handle used across the app narrows to a role without a new adapter.
+        let full: DynBackend = Arc::new(client);
+        let narrow: Arc<dyn SessionBackend> = full.clone();
+        assert_eq!(session_url(&*narrow), "http://127.0.0.1:8000");
+        // The combined type is still what the app holds.
+        fn takes_full(_: &dyn Backend) {}
+        takes_full(&*full);
     }
 }

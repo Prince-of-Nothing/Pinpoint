@@ -20,12 +20,16 @@ mod sessions;
 mod store;
 mod users;
 
+pub use friendships::FriendshipRemoval;
 #[cfg(test)]
 pub(crate) use rate_limit::AuthLimit;
+pub(crate) use rate_limit::MESSAGE_SEND_LIMIT;
+pub(crate) use rate_limit::MFA_CODE_LIMIT;
 pub use rate_limit::{auth_limit, client_ip, map_limit, AuthRateLimiter};
 pub use sessions::session_idle_seconds;
 pub use sessions::StoredSession;
 pub use store::Store;
+pub use users::PasswordSaved;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -35,42 +39,20 @@ use std::time::SystemTime;
 ///
 /// A concurrent persist can snapshot the store just before a delete commits
 /// and upsert it just after. Tombstoning the ids and filtering every clone
-/// before it reaches Postgres makes resurrection impossible.
+/// before it reaches Postgres makes resurrection impossible. What counts as
+/// "tied to an account" is defined once, by [`Store::erase_users`].
 fn strip_deleted_users(store: &mut Store, deleted: &HashSet<i64>) {
-    if deleted.is_empty() {
-        return;
-    }
-    let deleted_friendships: HashSet<i64> = store
-        .friendships
-        .iter()
-        .filter(|f| deleted.contains(&f.requester_id) || deleted.contains(&f.receiver_id))
-        .map(|f| f.id)
-        .collect();
-    store.users.retain(|u| !deleted.contains(&u.id));
-    store
-        .friendships
-        .retain(|f| !deleted.contains(&f.requester_id) && !deleted.contains(&f.receiver_id));
-    store.shares.retain(|s| {
-        !deleted.contains(&s.owner_id) && !deleted_friendships.contains(&s.friendship_id)
-    });
-    store.locations.retain(|l| !deleted.contains(&l.user_id));
-    store.check_ins.retain(|c| !deleted.contains(&c.user_id));
-    store.emergencies.retain(|e| !deleted.contains(&e.user_id));
-    store
-        .diagnostic_reports
-        .retain(|r| r.user_id.is_none_or(|id| !deleted.contains(&id)));
-    store.admin_audit.retain(|a| !deleted.contains(&a.actor_id));
-    store.message_keys.retain(|id, _| !deleted.contains(id));
-    store
-        .messages
-        .retain(|m| !deleted.contains(&m.sender_id) && !deleted.contains(&m.recipient_id));
+    store.erase_users(deleted);
 }
 
 /// Application state shared between handlers.
 #[derive(Debug, Clone)]
 pub struct AppState {
     pub store: Arc<Mutex<Store>>,
-    pub pg: Option<sqlx::PgPool>,
+    /// The database pool. Private on purpose: only this module and its children
+    /// talk to Postgres, so a handler cannot run SQL. It asks `AppState` for an
+    /// operation instead (see ADR 0028).
+    pg: Option<sqlx::PgPool>,
     /// Which service owns this instance — scopes `persist()` to owned tables
     /// only, so services never clobber each other's rows.
     pub owner: ServiceKind,
@@ -98,6 +80,9 @@ pub struct AppState {
     /// Set `TRUST_PROXY=1` only behind a proxy that overwrites `X-Forwarded-For`
     /// (the bundled gateway does). It makes the header the rate-limit client key.
     pub trust_proxy: bool,
+    /// Open live-update streams (ADR 0030). Signals reach them from handlers in this
+    /// process and from each refresh from Postgres.
+    pub events: Arc<super::events::EventHub>,
 }
 
 /// Which deployable this `AppState` backs (controls persistence ownership).
@@ -232,6 +217,61 @@ fn trust_proxy_from_env() -> bool {
     )
 }
 
+/// Delete share rows whose friendship no longer exists.
+///
+/// Unfriending used to delete the friendship row and leave its shares behind. Reloads now
+/// ignore such rows (`Store::drop_orphaned_shares`), and this removes them from the database
+/// as well. Only the role that owns `pinpoint_shares` may delete from it, so only the
+/// shares-owning service runs this, and a role without the privilege just logs a warning.
+async fn prune_orphaned_shares(pool: &sqlx::PgPool) {
+    match sqlx::query(
+        "DELETE FROM pinpoint_shares WHERE friendship_id NOT IN (SELECT id FROM pinpoint_friendships)",
+    )
+    .execute(pool)
+    .await
+    {
+        Ok(result) if result.rows_affected() > 0 => {
+            tracing::info!(
+                "removed {} share row(s) whose friendship no longer exists",
+                result.rows_affected()
+            );
+        }
+        Ok(_) => {}
+        Err(error) => {
+            tracing::warn!("could not remove share rows whose friendship is gone: {error}");
+        }
+    }
+}
+
+/// How many times the server tries to reach the database named by `DATABASE_URL`.
+const DATABASE_CONNECT_ATTEMPTS: u32 = 5;
+
+/// Connect to the database, pausing 1, 2, 4 and 8 seconds between attempts.
+///
+/// When it still cannot connect, the process stops. Running in memory instead would
+/// accept writes, lose them at the next restart, and show every user a success. Unsetting
+/// `DATABASE_URL` is the deliberate way to run without persistence.
+async fn connect_or_refuse(database_url: &str) -> sqlx::PgPool {
+    let mut attempt = 1;
+    loop {
+        let options =
+            sqlx::postgres::PgPoolOptions::new().acquire_timeout(std::time::Duration::from_secs(5));
+        match options.connect(database_url).await {
+            Ok(pool) => return pool,
+            Err(error) if attempt < DATABASE_CONNECT_ATTEMPTS => {
+                tracing::warn!(
+                    "Postgres did not answer (attempt {attempt} of {DATABASE_CONNECT_ATTEMPTS}): {error}. Retrying."
+                );
+                tokio::time::sleep(std::time::Duration::from_secs(1u64 << (attempt - 1))).await;
+                attempt += 1;
+            }
+            Err(error) => panic!(
+                "DATABASE_URL is set, but Postgres did not answer after {DATABASE_CONNECT_ATTEMPTS} attempts: {error}. Refusing to run in memory, because writes would be lost at the next restart. Fix the database, or unset DATABASE_URL to run without persistence."
+            ),
+        }
+    }
+}
+
 /// Private notes are encrypted at rest, so a database-backed server refuses to start without a key.
 fn check_data_key(key: Option<&str>) -> Result<(), String> {
     match key.map(str::trim) {
@@ -285,7 +325,7 @@ impl AppState {
         {
             Ok(rows) => rows,
             Err(error) => {
-                eprintln!("warning: could not check place notes for encryption: {error}");
+                tracing::warn!("warning: could not check place notes for encryption: {error}");
                 return;
             }
         };
@@ -297,7 +337,7 @@ impl AppState {
                 self.note_field_at_rest(&label),
                 self.note_field_at_rest(&message),
             ) else {
-                eprintln!(
+                tracing::warn!(
                     "warning: could not encrypt place note {id}; leaving it for the next boot"
                 );
                 continue;
@@ -305,7 +345,7 @@ impl AppState {
             let photo_at_rest = match photo.as_deref().map(|p| self.note_field_at_rest(p)) {
                 Some(Ok(value)) => Some(value),
                 Some(Err(_)) => {
-                    eprintln!(
+                    tracing::warn!(
                         "warning: could not encrypt place note {id}; leaving it for the next boot"
                     );
                     continue;
@@ -329,7 +369,7 @@ impl AppState {
             }
         }
         if encrypted > 0 {
-            eprintln!("encrypted {encrypted} legacy private note row(s) at rest");
+            tracing::info!("encrypted {encrypted} legacy private note row(s) at rest");
         }
     }
 
@@ -381,7 +421,17 @@ impl AppState {
             oauth_pending: Arc::new(Mutex::new(HashMap::new())),
             data_cipher: data_cipher_from_env(),
             trust_proxy: trust_proxy_from_env(),
+            events: Arc::new(super::events::EventHub::new()),
         }
+    }
+
+    /// State over an existing Postgres pool, without running migrations or loading
+    /// the store. The Postgres tests use it to act as one restricted role: their
+    /// pool runs `SET ROLE` on every connection.
+    pub fn over_pool_for(owner: ServiceKind, pool: sqlx::PgPool) -> Self {
+        let mut app = Self::for_owner(owner);
+        app.pg = Some(pool);
+        app
     }
 
     pub async fn from_env() -> Self {
@@ -396,42 +446,42 @@ impl AppState {
         if let Err(message) = check_data_key(std::env::var("DATA_ENCRYPTION_KEY").ok().as_deref()) {
             panic!("{message}");
         }
-        match sqlx::PgPool::connect(&database_url).await {
-            Ok(pool) => {
-                let (oauth_clients, oauth_secrets, provider_endpoints) = default_oauth_clients();
-                let app = AppState {
-                    store: Arc::new(Mutex::new(Store::new())),
-                    pg: Some(pool),
-                    owner,
-                    last_persist_at: Arc::new(Mutex::new(None)),
-                    sessions: Arc::new(Mutex::new(HashMap::new())),
-                    deleted_users: Arc::new(Mutex::new(HashSet::new())),
-                    auth_rate: Arc::new(AuthRateLimiter::new()),
-                    oauth_clients: Arc::new(Mutex::new(oauth_clients)),
-                    oauth_secrets: Arc::new(Mutex::new(oauth_secrets)),
-                    provider_endpoints: Arc::new(Mutex::new(provider_endpoints)),
-                    oauth_pending: Arc::new(Mutex::new(HashMap::new())),
-                    data_cipher: data_cipher_from_env(),
-                    trust_proxy: trust_proxy_from_env(),
-                };
-                app.init_postgres().await;
-                app.encrypt_legacy_place_notes().await;
-                app
-            }
-            Err(e) => {
-                eprintln!(
-                    "warning: Postgres unavailable ({e}); running in-memory mode (data is not persisted)"
-                );
-                Self::for_owner(owner)
-            }
-        }
+        let pool = connect_or_refuse(&database_url).await;
+        let (oauth_clients, oauth_secrets, provider_endpoints) = default_oauth_clients();
+        let app = AppState {
+            store: Arc::new(Mutex::new(Store::new())),
+            pg: Some(pool),
+            owner,
+            last_persist_at: Arc::new(Mutex::new(None)),
+            sessions: Arc::new(Mutex::new(HashMap::new())),
+            deleted_users: Arc::new(Mutex::new(HashSet::new())),
+            auth_rate: Arc::new(AuthRateLimiter::new()),
+            oauth_clients: Arc::new(Mutex::new(oauth_clients)),
+            oauth_secrets: Arc::new(Mutex::new(oauth_secrets)),
+            provider_endpoints: Arc::new(Mutex::new(provider_endpoints)),
+            oauth_pending: Arc::new(Mutex::new(HashMap::new())),
+            data_cipher: data_cipher_from_env(),
+            trust_proxy: trust_proxy_from_env(),
+            events: Arc::new(super::events::EventHub::new()),
+        };
+        app.init_postgres().await;
+        app.encrypt_legacy_place_notes().await;
+        app
     }
 
     async fn init_postgres(&self) {
         let Some(pool) = &self.pg else { return };
-        let applied = crate::server::migrations::apply_migrations(pool).await;
-        if !applied.is_empty() {
-            eprintln!("applied migrations: {:?}", applied);
+        // Services never change the schema. The pinpoint_migrator role does, through
+        // pinpoint-migrate. A service whose schema is behind must not run on it.
+        let pending = crate::server::migrations::pending_migrations(pool).await;
+        if !pending.is_empty() {
+            panic!(
+                "the database schema is behind: migrations {pending:?} are not recorded. \
+                 Run pinpoint-migrate with the pinpoint_migrator role first."
+            );
+        }
+        if self.owner.owns_shares() {
+            prune_orphaned_shares(pool).await;
         }
         if self.load_normalized().await {
             return;
@@ -473,14 +523,35 @@ impl AppState {
         }
         self.load_friendships(&mut store).await;
         self.load_locations_domain(&mut store).await;
+        let orphaned = store.drop_orphaned_shares();
+        if orphaned > 0 {
+            tracing::info!("ignored {orphaned} share row(s) whose friendship no longer exists");
+        }
         self.load_diagnostics(&mut store).await;
         if self.owner.owns_messages() {
             self.load_messages_domain(&mut store).await;
         }
+        // Compare with the store this refresh replaces, so open streams hear about changes
+        // made by other replicas and services. Skipped while nobody is listening.
+        let changes = if self.events.has_subscribers() {
+            let current = self
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            super::events::changed_streams(
+                &current,
+                &store,
+                self.owner.owns_messages(),
+                self.owner.owns_locations(),
+            )
+        } else {
+            Vec::new()
+        };
         *self
             .store
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = store;
+        self.events.publish_changes(changes);
         true
     }
 
@@ -489,16 +560,47 @@ impl AppState {
         self.load_normalized().await;
     }
 
+    /// Whether a database is configured, as opposed to the in-memory demo mode.
+    pub fn uses_postgres(&self) -> bool {
+        self.pg.is_some()
+    }
+
+    /// How this instance keeps its data, for the health, status and sync
+    /// reports.
+    pub fn storage_mode(&self) -> &'static str {
+        if self.uses_postgres() {
+            "postgres"
+        } else {
+            "in-memory"
+        }
+    }
+
+    /// Probe the database with a trivial query. `None` when no database is
+    /// configured; `Some(Err(reason))` when one is but does not answer.
+    pub async fn probe_database(&self) -> Option<Result<(), String>> {
+        let pool = self.pg.as_ref()?;
+        Some(
+            sqlx::query("SELECT 1")
+                .fetch_one(pool)
+                .await
+                .map(|_| ())
+                .map_err(|error| error.to_string()),
+        )
+    }
+
     pub async fn persist(&self) {
         let Some(pool) = &self.pg else { return };
         let mut tx = match pool.begin().await {
             Ok(tx) => tx,
             Err(_) => return,
         };
-        let _ = sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        if let Err(error) = sqlx::query("SELECT pg_advisory_xact_lock($1)")
             .bind(self.owner.lock_key())
             .execute(&mut *tx)
-            .await;
+            .await
+        {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
         let mut store = self
             .store
             .lock()
@@ -513,47 +615,67 @@ impl AppState {
         }
         if self.owner.owns_snapshot() {
             let data = serde_json::to_value(&store).unwrap_or_default();
-            let _ = sqlx::query(
+            if let Err(error) = sqlx::query(
                 "INSERT INTO pinpoint_state(id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
             )
             .bind(data)
             .execute(&mut *tx)
-            .await;
+            .await {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
         }
         self.persist_users(&mut tx, &store).await;
         self.persist_friendships(&mut tx, &store).await;
         self.persist_locations_domain(&mut tx, &store).await;
         if self.owner.owns_users() {
-            let _ = sqlx::query("UPDATE pinpoint_counters SET next_user_id=$1 WHERE id=1")
-                .bind(store.next_user_id)
-                .execute(&mut *tx)
-                .await;
+            if let Err(error) =
+                sqlx::query("UPDATE pinpoint_counters SET next_user_id=$1 WHERE id=1")
+                    .bind(store.next_user_id)
+                    .execute(&mut *tx)
+                    .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
         if self.owner.owns_friendships() {
-            let _ = sqlx::query("UPDATE pinpoint_counters SET next_friendship_id=$1 WHERE id=1")
-                .bind(store.next_friendship_id)
-                .execute(&mut *tx)
-                .await;
+            if let Err(error) =
+                sqlx::query("UPDATE pinpoint_counters SET next_friendship_id=$1 WHERE id=1")
+                    .bind(store.next_friendship_id)
+                    .execute(&mut *tx)
+                    .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
         if self.owner.owns_shares() {
-            let _ = sqlx::query("UPDATE pinpoint_counters SET next_share_id=$1, next_checkin_id=$2, next_emergency_id=$3 WHERE id=1")
+            if let Err(error) = sqlx::query("UPDATE pinpoint_counters SET next_share_id=$1, next_checkin_id=$2, next_emergency_id=$3 WHERE id=1")
                 .bind(store.next_share_id)
                 .bind(store.next_check_in_id)
                 .bind(store.next_emergency_id)
                 .execute(&mut *tx)
-                .await;
+                .await {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
         }
         if self.owner.owns_reports() {
-            let _ = sqlx::query("UPDATE pinpoint_counters SET next_report_id=$1 WHERE id=1")
-                .bind(store.next_report_id)
-                .execute(&mut *tx)
-                .await;
+            if let Err(error) =
+                sqlx::query("UPDATE pinpoint_counters SET next_report_id=$1 WHERE id=1")
+                    .bind(store.next_report_id)
+                    .execute(&mut *tx)
+                    .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
         if self.owner.owns_audit() {
-            let _ = sqlx::query("UPDATE pinpoint_counters SET next_audit_id=$1 WHERE id=1")
-                .bind(store.next_audit_id)
-                .execute(&mut *tx)
-                .await;
+            if let Err(error) =
+                sqlx::query("UPDATE pinpoint_counters SET next_audit_id=$1 WHERE id=1")
+                    .bind(store.next_audit_id)
+                    .execute(&mut *tx)
+                    .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
         let _ = tx.commit().await;
         *self
@@ -649,6 +771,7 @@ mod tests {
                 public_key: None,
                 recovery_code_hash: None,
                 identity_subject: None,
+                admin_reset_pending: false,
             }
         }
 

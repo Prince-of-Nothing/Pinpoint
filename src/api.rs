@@ -111,6 +111,9 @@ impl SessionSnapshot {
 pub struct ApiClient {
     backend_url: String,
     http: reqwest::Client,
+    /// Client for live streams (ADR 0030). It has no total timeout, because a stream stays
+    /// open for hours; the read timeout is what notices a dead connection.
+    stream_http: reqwest::Client,
     session: Arc<Mutex<Option<Session>>>,
 }
 
@@ -125,15 +128,47 @@ impl ApiClient {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(15))
             .build()?;
+        // The server sends a comment every 20 s, so 60 s of silence means the connection is gone.
+        let stream_http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(60))
+            .build()?;
         Ok(Self {
             backend_url,
             http,
+            stream_http,
             session: Arc::new(Mutex::new(None)),
         })
     }
 
     pub fn backend_url(&self) -> &str {
         &self.backend_url
+    }
+
+    /// Open a live event stream (ADR 0030), such as `/api/v1/messages/stream`. Returns once
+    /// the headers arrive; the body keeps streaming until the caller drops it.
+    pub async fn open_stream(&self, path: &str) -> anyhow::Result<reqwest::Response> {
+        let url = format!("{}{}", self.backend_url, path);
+        let mut request = self
+            .stream_http
+            .get(&url)
+            .header("Accept", "text/event-stream");
+        if let Some(session) = self.session_snapshot() {
+            if !session.cookies.is_empty() {
+                request = request.header("Cookie", session.cookies.join("; "));
+            }
+        }
+        let response = request.send().await?;
+        let status = response.status();
+        let event_stream = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("text/event-stream"));
+        if !status.is_success() || !event_stream {
+            anyhow::bail!("live updates answered {status} without an event stream");
+        }
+        Ok(response)
     }
 
     /// True while a session cookie (and therefore an authenticated client
@@ -440,15 +475,20 @@ impl ApiClient {
         Ok(body["id"].as_i64().unwrap_or(0))
     }
 
-    /// MFA: start enrolment; returns (secret, otpauth_uri).
+    /// MFA: start enrolment; returns (base32 manual key, otpauth_uri). The key falls back
+    /// to `secret` for a server that predates `manual_key`.
     pub async fn mfa_enroll(&self) -> anyhow::Result<(String, String)> {
         let response = self
             .request(reqwest::Method::POST, "/api/v1/auth/mfa/enroll", None)
             .await?;
         let response = Self::check(response, "MFA enrolment failed").await?;
         let body: serde_json::Value = response.json().await?;
+        let key = body["manual_key"]
+            .as_str()
+            .or_else(|| body["secret"].as_str())
+            .unwrap_or("");
         Ok((
-            body["secret"].as_str().unwrap_or("").to_string(),
+            key.to_string(),
             body["otpauth_uri"].as_str().unwrap_or("").to_string(),
         ))
     }
@@ -1358,7 +1398,16 @@ fn format_api_error(status: reqwest::StatusCode, body: &str, fallback: &str) -> 
 // Implements the modular backend abstraction so app/UI code can target
 // `backend::Backend` while this file remains the canonical REST v1 adapter.
 
-impl crate::backend::Backend for ApiClient {
+impl crate::backend::LiveBackend for ApiClient {
+    fn open_event_stream<'a>(
+        &'a self,
+        path: &'a str,
+    ) -> crate::backend::BackendFuture<'a, reqwest::Response> {
+        Box::pin(self.open_stream(path))
+    }
+}
+
+impl crate::backend::SessionBackend for ApiClient {
     fn backend_url(&self) -> &str {
         ApiClient::backend_url(self)
     }
@@ -1421,6 +1470,26 @@ impl crate::backend::Backend for ApiClient {
     fn logout_all(&self) -> crate::backend::BackendFuture<'_, ()> {
         Box::pin(async move { ApiClient::logout_all(self).await })
     }
+    fn change_password<'a>(
+        &'a self,
+        current_password: Option<&'a str>,
+        new_password: &'a str,
+        confirm_password: &'a str,
+    ) -> crate::backend::BackendFuture<'a, bool> {
+        Box::pin(async move {
+            ApiClient::change_password(self, current_password, new_password, confirm_password).await
+        })
+    }
+    fn delete_my_account<'a>(
+        &'a self,
+        confirm: &'a str,
+        current_password: Option<&'a str>,
+    ) -> crate::backend::BackendFuture<'a, ()> {
+        Box::pin(async move { ApiClient::delete_my_account(self, confirm, current_password).await })
+    }
+}
+
+impl crate::backend::DiagnosticsBackend for ApiClient {
     fn submit_diagnostic<'a>(
         &'a self,
         category: &'a str,
@@ -1431,6 +1500,9 @@ impl crate::backend::Backend for ApiClient {
             async move { ApiClient::submit_diagnostic(self, category, message, platform).await },
         )
     }
+}
+
+impl crate::backend::MfaBackend for ApiClient {
     fn mfa_enroll<'a>(&'a self) -> crate::backend::BackendFuture<'a, (String, String)> {
         Box::pin(async move { ApiClient::mfa_enroll(self).await })
     }
@@ -1443,6 +1515,9 @@ impl crate::backend::Backend for ApiClient {
     fn mfa_disable<'a>(&'a self, code: &'a str) -> crate::backend::BackendFuture<'a, ()> {
         Box::pin(async move { ApiClient::mfa_disable(self, code).await })
     }
+}
+
+impl crate::backend::MessagingBackend for ApiClient {
     fn publish_message_key<'a>(
         &'a self,
         bundle: &'a MessagePublicBundle,
@@ -1481,16 +1556,9 @@ impl crate::backend::Backend for ApiClient {
     fn unread_messages<'a>(&'a self) -> crate::backend::BackendFuture<'a, i64> {
         Box::pin(async move { ApiClient::unread_messages(self).await })
     }
-    fn change_password<'a>(
-        &'a self,
-        current_password: Option<&'a str>,
-        new_password: &'a str,
-        confirm_password: &'a str,
-    ) -> crate::backend::BackendFuture<'a, bool> {
-        Box::pin(async move {
-            ApiClient::change_password(self, current_password, new_password, confirm_password).await
-        })
-    }
+}
+
+impl crate::backend::FriendsBackend for ApiClient {
     fn get_friendships<'a>(
         &'a self,
     ) -> crate::backend::BackendFuture<'a, Vec<crate::models::Friendship>> {
@@ -1509,6 +1577,9 @@ impl crate::backend::Backend for ApiClient {
     fn delete_friendship<'a>(&'a self, id: i64) -> crate::backend::BackendFuture<'a, ()> {
         Box::pin(async move { ApiClient::delete_friendship(self, id).await })
     }
+}
+
+impl crate::backend::LocationBackend for ApiClient {
     fn get_location_shares<'a>(
         &'a self,
     ) -> crate::backend::BackendFuture<'a, Vec<crate::models::LocationShare>> {
@@ -1610,6 +1681,35 @@ impl crate::backend::Backend for ApiClient {
     fn delete_place_note<'a>(&'a self, id: i64) -> crate::backend::BackendFuture<'a, ()> {
         Box::pin(async move { ApiClient::delete_place_note(self, id).await })
     }
+    fn create_check_in<'a>(
+        &'a self,
+        lat: f64,
+        lon: f64,
+        note: &'a str,
+        kind: &'a str,
+    ) -> crate::backend::BackendFuture<'a, ()> {
+        Box::pin(async move { ApiClient::create_check_in(self, lat, lon, note, kind).await })
+    }
+    fn list_check_ins<'a>(
+        &'a self,
+    ) -> crate::backend::BackendFuture<'a, Vec<crate::models::CheckIn>> {
+        Box::pin(async move { ApiClient::list_check_ins(self).await })
+    }
+    fn trigger_emergency<'a>(
+        &'a self,
+        lat: f64,
+        lon: f64,
+    ) -> crate::backend::BackendFuture<'a, ()> {
+        Box::pin(async move { ApiClient::trigger_emergency(self, lat, lon).await })
+    }
+    fn list_emergencies<'a>(
+        &'a self,
+    ) -> crate::backend::BackendFuture<'a, Vec<crate::models::EmergencyAlert>> {
+        Box::pin(async move { ApiClient::list_emergencies(self).await })
+    }
+}
+
+impl crate::backend::MapBackend for ApiClient {
     fn map_capabilities(&self) -> crate::backend::BackendFuture<'_, crate::osm::MapCapabilities> {
         Box::pin(async move { ApiClient::map_capabilities(self).await })
     }
@@ -1642,6 +1742,9 @@ impl crate::backend::Backend for ApiClient {
             ApiClient::map_route(self, from, to, mode, via, avoid, alternatives).await
         })
     }
+}
+
+impl crate::backend::UsersBackend for ApiClient {
     fn list_users<'a>(&'a self) -> crate::backend::BackendFuture<'a, Vec<crate::models::User>> {
         Box::pin(async move { ApiClient::list_users(self).await })
     }
@@ -1661,13 +1764,9 @@ impl crate::backend::Backend for ApiClient {
     fn delete_user<'a>(&'a self, id: i64) -> crate::backend::BackendFuture<'a, ()> {
         Box::pin(async move { ApiClient::delete_user(self, id).await })
     }
-    fn delete_my_account<'a>(
-        &'a self,
-        confirm: &'a str,
-        current_password: Option<&'a str>,
-    ) -> crate::backend::BackendFuture<'a, ()> {
-        Box::pin(async move { ApiClient::delete_my_account(self, confirm, current_password).await })
-    }
+}
+
+impl crate::backend::AdminBackend for ApiClient {
     fn admin_overview(&self) -> crate::backend::BackendFuture<'_, serde_json::Value> {
         Box::pin(async move { ApiClient::admin_overview(self).await })
     }
@@ -1722,32 +1821,6 @@ impl crate::backend::Backend for ApiClient {
         &self,
     ) -> crate::backend::BackendFuture<'_, Vec<crate::models::AdminAuditEntry>> {
         Box::pin(async move { ApiClient::admin_audit(self).await })
-    }
-    fn create_check_in<'a>(
-        &'a self,
-        lat: f64,
-        lon: f64,
-        note: &'a str,
-        kind: &'a str,
-    ) -> crate::backend::BackendFuture<'a, ()> {
-        Box::pin(async move { ApiClient::create_check_in(self, lat, lon, note, kind).await })
-    }
-    fn list_check_ins<'a>(
-        &'a self,
-    ) -> crate::backend::BackendFuture<'a, Vec<crate::models::CheckIn>> {
-        Box::pin(async move { ApiClient::list_check_ins(self).await })
-    }
-    fn trigger_emergency<'a>(
-        &'a self,
-        lat: f64,
-        lon: f64,
-    ) -> crate::backend::BackendFuture<'a, ()> {
-        Box::pin(async move { ApiClient::trigger_emergency(self, lat, lon).await })
-    }
-    fn list_emergencies<'a>(
-        &'a self,
-    ) -> crate::backend::BackendFuture<'a, Vec<crate::models::EmergencyAlert>> {
-        Box::pin(async move { ApiClient::list_emergencies(self).await })
     }
 }
 

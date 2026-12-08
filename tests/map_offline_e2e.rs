@@ -10,7 +10,7 @@
 //! Ignored because it needs Node, Puppeteer (`NODE_PATH`) and Chromium:
 //!
 //! ```powershell
-//! $env:NODE_PATH="C:\Users\<user>\AppData\Local\Temp\opencode\node_modules"
+//! $env:NODE_PATH="$env:TEMP\opencode\node_modules"
 //! cargo test --locked --test map_offline_e2e -- --ignored --nocapture
 //! ```
 //!

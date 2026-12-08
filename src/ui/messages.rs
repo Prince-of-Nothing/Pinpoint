@@ -10,30 +10,41 @@ use eframe::egui::{self, RichText};
 
 impl PinpointAppUI {
     pub fn draw_messages_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let pending = self.message_draft_restore.lock().unwrap().take();
-        restore_message_draft(&mut self.message_draft, pending);
-        if !self.message_loaded {
-            self.message_loaded = true;
+        let pending = self.messages.draft_restore.lock().unwrap().take();
+        restore_message_draft(&mut self.messages.draft, pending);
+        if !self.messages.loaded {
+            self.messages.loaded = true;
             self.spawn_action(PendingAction::RefreshMessages, ctx);
         }
+        // Live updates (ADR 0030): a message signal reloads the open thread at once. The
+        // five-second timer runs only while the messages stream is down.
+        let refreshes = self.app.live().message_refreshes();
+        let signal_due = refreshes != self.messages.seen_refreshes;
+        self.messages.seen_refreshes = refreshes;
+        let live = self.app.live().is_connected(crate::live::Channel::Messages);
         let now = std::time::Instant::now();
-        if self
-            .message_poll_at
-            .is_none_or(|last| now.duration_since(last).as_secs() >= 5)
-        {
-            self.message_poll_at = Some(now);
-            // An open thread must show incoming messages without a manual
-            // re-entry; the inbox only needs its own refresh when closed.
-            match self.message_selected {
-                Some(friend_id) => {
-                    self.spawn_action(PendingAction::LoadMessageThread { friend_id }, ctx);
-                }
-                None => {
-                    self.spawn_action(PendingAction::RefreshMessages, ctx);
-                }
-            }
+        let timer_due = !live
+            && self
+                .messages
+                .poll_at
+                .is_none_or(|last| now.duration_since(last).as_secs() >= 5);
+        if timer_due {
+            self.messages.poll_at = Some(now);
         }
-        ctx.request_repaint_after(std::time::Duration::from_secs(5));
+        // An open thread must show incoming messages without a manual re-entry; the inbox
+        // only needs its own refresh when closed.
+        match self.messages.selected {
+            Some(friend_id) if signal_due || timer_due => {
+                self.spawn_action(PendingAction::LoadMessageThread { friend_id }, ctx);
+            }
+            None if timer_due => {
+                self.spawn_action(PendingAction::RefreshMessages, ctx);
+            }
+            _ => {}
+        }
+        if !live {
+            ctx.request_repaint_after(std::time::Duration::from_secs(5));
+        }
 
         let (conversations, peer, messages, unread) = {
             let data = self.app.data();
@@ -47,7 +58,7 @@ impl PinpointAppUI {
         };
 
         if Self::is_compact(ctx) {
-            if self.message_selected.is_none() {
+            if self.messages.selected.is_none() {
                 self.draw_message_inbox(ui, ctx, &conversations, unread);
             } else {
                 self.draw_message_thread(ui, ctx, true, peer.as_ref(), &messages);
@@ -143,8 +154,8 @@ impl PinpointAppUI {
     ) {
         ui.horizontal_wrapped(|ui| {
             if compact && ui.button("Back").clicked() {
-                self.message_selected = None;
-                self.message_focus_composer = false;
+                self.messages.selected = None;
+                self.messages.focus_composer = false;
             }
             match peer {
                 Some(peer) => {
@@ -186,7 +197,7 @@ impl PinpointAppUI {
                     .data(|d| d.get_temp::<bool>(info_id))
                     .unwrap_or(false);
                 ui.horizontal(|ui| {
-                    let info = ui.add(egui::Button::new("i").min_size(egui::vec2(28.0, 28.0)));
+                    let info = ui.add(egui::Button::new("i").min_size(egui::vec2(44.0, 44.0)));
                     info.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Safety number")
                     });
@@ -282,14 +293,14 @@ impl PinpointAppUI {
                                 ui.set_max_width((ui.available_width() * 0.72).max(180.0));
                                 ui.label(RichText::new(text).size(14.0).color(ink));
                                 let time = format_message_time(&message.created_at);
-                                ui.label(RichText::new(time).size(10.0).color(if message.mine {
+                                ui.label(RichText::new(time).size(12.0).color(if message.mine {
                                     theme::ACCENT_INK
                                 } else {
                                     theme::MUTED
                                 }));
                                 if message.mine && message.read_at.is_some() {
                                     ui.label(
-                                        RichText::new("Read").size(10.0).color(theme::ACCENT_INK),
+                                        RichText::new("Read").size(12.0).color(theme::ACCENT_INK),
                                     );
                                 }
                             });
@@ -298,7 +309,7 @@ impl PinpointAppUI {
                 }
             });
         ui.separator();
-        let Some(friend_id) = self.message_selected else {
+        let Some(friend_id) = self.messages.selected else {
             return;
         };
         if peer.is_none() {
@@ -321,18 +332,29 @@ impl PinpointAppUI {
             let input_width = (ui.available_width() - send_width - 8.0).max(120.0);
             let input = ui.add_sized(
                 [input_width, 44.0],
-                egui::TextEdit::singleline(&mut self.message_draft)
+                egui::TextEdit::singleline(&mut self.messages.draft)
                     .hint_text("Message (1-2000 characters)")
                     .char_limit(2000),
             );
+            // The placeholder is the only hint on this compact bar, so the
+            // field is also named for screen readers.
+            input.widget_info(|| egui::WidgetInfo {
+                label: Some("Message".to_owned()),
+                ..egui::WidgetInfo::text_edit(
+                    true,
+                    &self.messages.draft,
+                    &self.messages.draft,
+                    "Message (1-2000 characters)",
+                )
+            });
             let enter = input.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-            if composer_should_focus(self.message_focus_composer, peer.is_some()) {
+            if composer_should_focus(self.messages.focus_composer, peer.is_some()) {
                 input.request_focus();
-                self.message_focus_composer = false;
+                self.messages.focus_composer = false;
             }
             if (theme::primary_button(ui, "Send").clicked() || enter) && send_allowed {
-                if let Some(text) = message_to_send(&self.message_draft) {
-                    self.message_draft.clear();
+                if let Some(text) = message_to_send(&self.messages.draft) {
+                    self.messages.draft.clear();
                     self.spawn_action(PendingAction::SendMessage { friend_id, text }, ctx);
                 }
             }
@@ -356,9 +378,9 @@ impl PinpointAppUI {
     }
 
     pub(crate) fn select_message_friend(&mut self, friend_id: i64, ctx: &egui::Context) {
-        self.message_selected = Some(friend_id);
-        self.message_draft.clear();
-        self.message_focus_composer = true;
+        self.messages.selected = Some(friend_id);
+        self.messages.draft.clear();
+        self.messages.focus_composer = true;
         {
             let data = self.app.data();
             let mut data = data.lock().unwrap();

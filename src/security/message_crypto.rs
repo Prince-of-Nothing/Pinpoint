@@ -438,6 +438,72 @@ mod tests {
         assert!(open(&bob, &alice.public_bundle(), 1, 2, &sealed, false).is_none());
     }
 
+    /// SEC-13: `open` takes bytes from the server, so any malformed field must be
+    /// refused with `None` and never panic. Each field the chosen role reads is
+    /// set to a stream of malformed values (empty, bad base64, wrong lengths,
+    /// random bytes, 1 MiB) and must refuse. The unread fields of the other role
+    /// are not checked.
+    #[test]
+    fn malformed_fields_are_refused_without_panicking() {
+        use rand::{rngs::StdRng, Rng, SeedableRng};
+
+        let (alice, bob) = pair();
+        let valid = seal(&alice, &bob.public_bundle(), 1, 2, "secret").unwrap();
+        let sender = alice.public_bundle();
+
+        let mut rng = StdRng::seed_from_u64(0x0005_EC13);
+        let mut inputs: Vec<String> = vec![
+            String::new(),
+            "!!!".to_string(),
+            "AA".to_string(),
+            "é".repeat(64),
+            "A".repeat(1 << 20),
+        ];
+        for _ in 0..200 {
+            let len = rng.gen_range(0..96);
+            let bytes: Vec<u8> = (0..len).map(|_| rng.gen()).collect();
+            inputs.push(B64.encode(&bytes));
+            inputs.push(String::from_utf8_lossy(&bytes).into_owned());
+        }
+
+        type Field = fn(&mut SealedMessage) -> &mut String;
+        // Fields read when opening as the recipient, and as the sender.
+        let as_recipient: [Field; 4] = [
+            |s| &mut s.ephemeral_public_key,
+            |s| &mut s.salt_to,
+            |s| &mut s.nonce_to,
+            |s| &mut s.ciphertext_to,
+        ];
+        let as_sender: [Field; 4] = [
+            |s| &mut s.ephemeral_public_key,
+            |s| &mut s.salt_from,
+            |s| &mut s.nonce_from,
+            |s| &mut s.ciphertext_from,
+        ];
+        for (role_fields, recipient) in [(&as_recipient, true), (&as_sender, false)] {
+            let identity = if recipient { &bob } else { &alice };
+            for field in role_fields {
+                let original = field(&mut valid.clone()).clone();
+                for input in &inputs {
+                    if *input == original {
+                        continue;
+                    }
+                    let mut tampered = valid.clone();
+                    *field(&mut tampered) = input.clone();
+                    assert!(
+                        open(identity, &sender, 1, 2, &tampered, recipient).is_none(),
+                        "a malformed field (len {}) opened as recipient={recipient}",
+                        input.len()
+                    );
+                }
+            }
+        }
+
+        // Wrong or swapped ids derive a different key, so the message does not open.
+        assert!(open(&bob, &sender, 2, 1, &valid, true).is_none());
+        assert!(open(&bob, &sender, 0, 2, &valid, true).is_none());
+    }
+
     #[test]
     fn tampered_ciphertext_fails() {
         let (alice, bob) = pair();
@@ -446,6 +512,25 @@ mod tests {
         bytes[0] ^= 0x01;
         sealed.ciphertext_to = B64.encode(bytes);
         assert!(open(&bob, &alice.public_bundle(), 1, 2, &sealed, true).is_none());
+    }
+
+    /// Every byte of the sealed recipient ciphertext is covered by the AEAD tag: flipping any
+    /// one of them, in turn, must make the message refuse to open.
+    #[test]
+    fn every_byte_of_the_recipient_ciphertext_is_authenticated() {
+        let (alice, bob) = pair();
+        let sealed = seal(&alice, &bob.public_bundle(), 1, 2, "secret").unwrap();
+        let original = B64.decode(&sealed.ciphertext_to).unwrap();
+        for index in 0..original.len() {
+            let mut bytes = original.clone();
+            bytes[index] ^= 0x80;
+            let mut tampered = sealed.clone();
+            tampered.ciphertext_to = B64.encode(bytes);
+            assert!(
+                open(&bob, &alice.public_bundle(), 1, 2, &tampered, true).is_none(),
+                "a change to byte {index} of the ciphertext opened"
+            );
+        }
     }
 
     #[test]

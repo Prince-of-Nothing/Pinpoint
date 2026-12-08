@@ -1,10 +1,12 @@
-//! Stable, human-friendly usernames for every account.
+//! Human-friendly usernames for every account.
 //!
 //! Anonymous accounts have no usable email, so friends add them by username.
-//! Deriving the name from the numeric id keeps it stable without a schema
-//! change and guarantees uniqueness through the id suffix:
-//! `calm-otter-42`. The word lists are deliberately small and safe; the id
-//! supplies the uniqueness, not the words.
+//! A new account gets a random handle when it is created, such as
+//! `calm-otter-4829173`, and that handle is stored in the username column
+//! (`new_handle`). Accounts created before that keep the name derived from
+//! their id (`username_for`), such as `calm-otter-42`, until they choose one.
+//! The word lists are deliberately small and safe; the number supplies the
+//! uniqueness, not the words.
 
 const ADJECTIVES: &[&str] = &[
     "amber", "brave", "bright", "calm", "clever", "coral", "cosmic", "crisp", "gentle", "golden",
@@ -20,8 +22,22 @@ const NOUNS: &[&str] = &[
     "tide", "willow",
 ];
 
-/// Stable username for an account. `id` is unique, so the suffix guarantees
-/// no collisions even when two accounts pick the same adjective/noun pair.
+/// Handle for an account created now: a random pair of words and a random
+/// seven-digit number, such as `calm-otter-4829173`. Nothing in it counts up
+/// with the account id. It ends in digits, which `validate_chosen` reserves for
+/// generated names, so a chosen name can never equal it. The caller makes it
+/// unique (see `AppState::new_account_handle`).
+pub fn new_handle() -> String {
+    let adjective = ADJECTIVES[rand::random::<usize>() % ADJECTIVES.len()];
+    let noun = NOUNS[rand::random::<usize>() % NOUNS.len()];
+    let number = 1_000_000 + rand::random::<u32>() % 9_000_000;
+    format!("{adjective}-{noun}-{number}")
+}
+
+/// The name an account created before random handles has: derived from its
+/// id. `id` is unique, so the number guarantees no collisions even when two
+/// accounts pick the same adjective/noun pair. Kept so those accounts do not
+/// change name.
 pub fn username_for(id: i64) -> String {
     let n = id.unsigned_abs() as usize;
     let adjective = ADJECTIVES[n % ADJECTIVES.len()];
@@ -122,6 +138,30 @@ mod tests {
     }
 
     #[test]
+    fn new_handles_are_random_and_cannot_be_chosen() {
+        let handles: std::collections::HashSet<String> = (0..200).map(|_| new_handle()).collect();
+        assert_eq!(handles.len(), 200, "fresh handles should all differ");
+        for handle in &handles {
+            let number = handle.rsplit('-').next().unwrap_or("");
+            assert_eq!(number.len(), 7, "{handle} ends in seven digits");
+            assert!(number.chars().all(|c| c.is_ascii_digit()), "{handle}");
+            assert!(
+                validate_chosen(handle).is_err(),
+                "{handle} is reserved for generated names"
+            );
+        }
+    }
+
+    #[test]
+    fn new_handles_do_not_count_up_with_the_id() {
+        // A new account's handle is never the name an account with a small id
+        // used to get, so a newcomer cannot be guessed from its id.
+        for id in 1..=500 {
+            assert!(!new_handle().ends_with(&format!("-{id}")));
+        }
+    }
+
+    #[test]
     fn lookup_is_exact_and_case_insensitive() {
         use crate::models::User;
         let users = vec![User {
@@ -143,6 +183,7 @@ mod tests {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         }];
         let name = username_for(7);
         assert!(find_user_by_username(&users, &name).is_some());
@@ -170,6 +211,7 @@ mod tests {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         }
     }
 

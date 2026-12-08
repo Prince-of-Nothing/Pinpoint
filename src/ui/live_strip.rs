@@ -179,17 +179,25 @@ pub(crate) fn draw_live_strip(
                                     } else {
                                         (1.0_f32, theme::BORDER)
                                     };
-                                    let text = format!(
-                                        "{}  {} · {}",
-                                        entry.initials, entry.name, entry.age
-                                    );
+                                    // "Live" is said as a word, not only shown by the ring.
+                                    let text = if entry.live {
+                                        format!(
+                                            "{}  {} · Live · {}",
+                                            entry.initials, entry.name, entry.age
+                                        )
+                                    } else {
+                                        format!(
+                                            "{}  {} · {}",
+                                            entry.initials, entry.name, entry.age
+                                        )
+                                    };
                                     let chip = egui::Button::new(
                                         RichText::new(text).size(13.0).color(theme::TEXT),
                                     )
                                     .fill(theme::PANEL_2)
                                     .stroke(egui::Stroke::new(ring_width, ring))
                                     .corner_radius(egui::CornerRadius::same(14))
-                                    .min_size(egui::vec2(0.0, 36.0));
+                                    .min_size(egui::vec2(0.0, 44.0));
                                     if ui.add(chip).clicked() {
                                         chosen = Some(fly_to(entry));
                                     }

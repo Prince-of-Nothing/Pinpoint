@@ -136,7 +136,7 @@ impl PinpointAppUI {
                                             "{name} · {:.1} MB · direct download",
                                             size as f64 / 1_048_576.0
                                         ))
-                                        .size(10.0)
+                                        .size(12.0)
                                         .color(theme::MUTED),
                                     );
                                 }
@@ -185,7 +185,7 @@ impl PinpointAppUI {
                          launch; turn it off in Profile & settings. No account, location or friend \
                          data is sent.",
                     )
-                    .size(10.0)
+                    .size(12.0)
                     .color(theme::MUTED),
                 );
             });
@@ -239,7 +239,7 @@ impl PinpointAppUI {
                 }
                 if has_pending && ui.button("View last crash report").clicked() {
                     if let Some(stored) = pending_for_button.clone() {
-                        self.crash_dialog =
+                        self.crash.dialog =
                             Some(crate::ui::crash_dialog::CrashDialog::from_pending(stored));
                     }
                 }
@@ -258,7 +258,7 @@ impl PinpointAppUI {
                         "Pinpoint is not registered as a text-share target until an Android \
                          onNewIntent bridge can handle repeat shares.",
                     )
-                    .size(10.0)
+                    .size(12.0)
                     .color(theme::MUTED),
                 );
                 if ui.button("Clear log").clicked() {
@@ -267,21 +267,21 @@ impl PinpointAppUI {
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(format!("Backend: {backend}"))
-                        .size(10.0)
+                        .size(12.0)
                         .color(theme::MUTED),
                 );
                 ui.label(
                     RichText::new(format!(
                         "Pending crash reports: {pending_count} (seen reports are kept but not counted)"
                     ))
-                    .size(10.0)
+                    .size(12.0)
                     .color(theme::MUTED),
                 );
-                ui.label(RichText::new(device.as_str()).size(10.0).color(theme::MUTED));
+                ui.label(RichText::new(device.as_str()).size(12.0).color(theme::MUTED));
                 if let Some(path) = &log_path {
                     ui.label(
                         RichText::new(format!("Log: {}", path.display()))
-                            .size(10.0)
+                            .size(12.0)
                             .color(theme::MUTED),
                     );
                 }
@@ -290,7 +290,7 @@ impl PinpointAppUI {
             ui.add_space(10.0);
             ui.label(
                 RichText::new("Map data © OpenStreetMap contributors (ODbL)")
-                    .size(10.0)
+                    .size(12.0)
                     .color(theme::MUTED),
             );
             });

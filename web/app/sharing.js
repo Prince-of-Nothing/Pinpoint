@@ -53,6 +53,35 @@ export function expiryText(share, now = Date.now()) {
   return `${expiry.getTime() <= at ? "expired" : "expires"} ${expiry.toLocaleString()}`;
 }
 
+/**
+ * How many people can see my location right now: one per accepted friendship
+ * that has an active, unexpired share of mine. The server shows a share only
+ * while it is active, so paused, expired and friend-to-me shares do not count.
+ */
+export function visibleToCount(shares = [], friendships = [], now = Date.now()) {
+  const accepted = new Set(
+    (Array.isArray(friendships) ? friendships : [])
+      .filter((f) => f && f.status === "accepted")
+      .map((f) => f.id),
+  );
+  const people = new Set();
+  for (const share of Array.isArray(shares) ? shares : []) {
+    if (!share || share.direction === "from_friend") continue;
+    if (!accepted.has(share.friendship_id)) continue;
+    if (shareStatus(share, now) !== "active") continue;
+    people.add(share.friendship_id);
+  }
+  return people.size;
+}
+
+/** The quiet sharing line, or "" when no one can see my location. */
+export function visibleToText(count) {
+  if (!count) return "";
+  return count === 1
+    ? "1 person can see your location now."
+    : `${count} people can see your location now.`;
+}
+
 /** Age of a friend's last published location, e.g. "5m ago" or "2d ago". */
 export function freshnessText(iso, now = Date.now()) {
   const at = new Date(iso).getTime();
@@ -122,6 +151,14 @@ export function friendRowModel(friendship, me, locations = [], now = Date.now())
     initials: initials(name),
     hue: avatarHue(friendId),
   };
+}
+
+/**
+ * How many friend requests are waiting for me to answer. Only a pending
+ * request addressed to me counts: my outgoing requests and accepted friends do not.
+ */
+export function incomingRequestCount(friendships = [], me) {
+  return friendships.filter((f) => f.status === "pending" && f.receiver_id === me).length;
 }
 
 /** A location counts as live for 15 minutes after its last update. */
@@ -253,12 +290,32 @@ export function shareSentence(share, now = Date.now()) {
   return label ? `${label}: ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text;
 }
 
+/** A share's precision as a phrase: "Exact location", "Approximate location" or "City only". */
+function precisionPhrase(level) {
+  return { exact: "Exact location", approximate: "Approximate location", city_only: "City only" }[level] || "Location";
+}
+
 /** A friend's visible location as a sentence, e.g. "Exact location, updated 5m ago". */
 export function locationSentence(location, now = Date.now()) {
-  const level = { exact: "Exact location", approximate: "Approximate location", city_only: "City only" }[
-    location?.precision_level
-  ];
-  return `${level || "Location"}, updated ${freshnessText(location?.updated_at, now)}`;
+  return `${precisionPhrase(location?.precision_level)}, updated ${freshnessText(location?.updated_at, now)}`;
+}
+
+/** How long a friend's share still has to run: "45 min left", "3 h left" or "2 days left". */
+export function timeLeftText(expiresAt, now = Date.now()) {
+  if (!expiresAt) return "until they turn it off";
+  const current = now instanceof Date ? now.getTime() : Number(now);
+  const ms = new Date(expiresAt).getTime() - current;
+  if (!(ms > 0)) return "ending now";
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) return `${minutes} min left`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h left`;
+  return `${Math.round(hours / 24)} days left`;
+}
+
+/** A sharing friend's row text in Live now, e.g. "Approximate location · 45 min left". */
+export function liveNowSentence(location, now = Date.now()) {
+  return `${precisionPhrase(location?.precision_level)} · ${timeLeftText(location?.expires_at, now)}`;
 }
 
 export function initSharing({ api, setStatus, getUser, onChanged }) {

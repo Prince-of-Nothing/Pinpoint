@@ -51,14 +51,17 @@ impl EventSubject {
     pub fn subscribe(&self, event: AppEvent, observer: Box<dyn Observer>) {
         self.observers
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .entry(event)
             .or_default()
             .push(observer);
     }
 
     pub fn unsubscribe(&self, event: AppEvent) {
-        self.observers.lock().unwrap().remove(&event);
+        self.observers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&event);
     }
 
     pub fn notify(&self, event: AppEvent, data: Option<String>) {
@@ -68,7 +71,10 @@ impl EventSubject {
             data,
         };
 
-        let observers = self.observers.lock().unwrap();
+        let observers = self
+            .observers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(obs_list) = observers.get(&event) {
             for observer in obs_list {
                 observer.on_event(&payload);
@@ -79,7 +85,7 @@ impl EventSubject {
     pub fn observer_count(&self, event: AppEvent) -> usize {
         self.observers
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&event)
             .map(|v| v.len())
             .unwrap_or(0)
@@ -129,13 +135,19 @@ mod tests {
 
         #[allow(dead_code)]
         pub fn received(&self) -> Vec<AppEvent> {
-            self.received.lock().unwrap().clone()
+            self.received
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
         }
     }
 
     impl Observer for TestObserver {
         fn on_event(&self, event: &EventPayload) {
-            self.received.lock().unwrap().push(event.event.clone());
+            self.received
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(event.event.clone());
         }
 
         fn handles_event(&self, event: &AppEvent) -> bool {

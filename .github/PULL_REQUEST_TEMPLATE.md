@@ -16,8 +16,9 @@
 - [ ] Commits are on `Beta` (this PR is the release PR from `Beta` to `main`)
 - [ ] PR title starts with the type flag above
 - [ ] Every commit has a type flag and the gate passed before it was pushed
-- [ ] After CI is green: merge with a merge commit (not a squash), then tag the
-      release commit on `main`
+- [ ] `version` in `Cargo.toml` is bumped to the new release version (a new version publishes on merge)
+- [ ] After CI is green: merge with a merge commit (not a squash). The release workflow
+      tags `main` and publishes the release; do not tag by hand
 
 ## Checklist
 
@@ -29,6 +30,7 @@
 - [ ] `docker compose config --quiet` passes (if infra touched)
 - [ ] `CHANGELOG.md` `[Unreleased]` updated (Added/Changed/Fixed/Removed)
 - [ ] Docs/ADR updated in the same PR
+- [ ] UI change: keyboard focus, labels and contrast checked, or the gap is noted in `ACCESSIBILITY.md`
 - [ ] No secrets, tokens, keystores or real user data
 - [ ] No `Co-authored-by:` trailers on any commit (owner-only authorship, see `AGENTS.md`)
 

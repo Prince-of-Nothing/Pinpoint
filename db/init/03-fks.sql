@@ -29,7 +29,7 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_share_friendship') THEN
     ALTER TABLE pinpoint_shares
-      ADD CONSTRAINT fk_share_friendship FOREIGN KEY (friendship_id) REFERENCES pinpoint_friendships(id);
+      ADD CONSTRAINT fk_share_friendship FOREIGN KEY (friendship_id) REFERENCES pinpoint_friendships(id) ON DELETE CASCADE;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_share_owner') THEN
     ALTER TABLE pinpoint_shares

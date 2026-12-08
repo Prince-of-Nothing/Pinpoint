@@ -161,10 +161,33 @@ fn home_dir() -> Option<std::path::PathBuf> {
 /// desktop fallback that reports "no fix"). Mobile backends implement
 /// this behind `cfg(target_os)`; the desktop fallback always returns
 /// `None` so `PinpointApp::publish_my_location` degrades gracefully.
+/// A GPS fix with the altitude the platform reports, when it reports one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GpsFix {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub accuracy_m: f64,
+    /// Metres above the WGS84 ellipsoid, or `None` when the platform did not
+    /// report one. Tracks use it for the elevation profile.
+    pub altitude_m: Option<f64>,
+}
+
 pub trait GpsProvider: Send + Sync {
     /// Returns `(latitude, longitude, accuracy_m)` for the current fix,
     /// or `None` when no fix is available.
     fn current_position(&self) -> Option<(f64, f64, f64)>;
+
+    /// The current fix including altitude. Providers that only know the
+    /// position keep this default, which reports no altitude.
+    fn current_fix(&self) -> Option<GpsFix> {
+        self.current_position()
+            .map(|(latitude, longitude, accuracy_m)| GpsFix {
+                latitude,
+                longitude,
+                accuracy_m,
+                altitude_m: None,
+            })
+    }
 }
 
 /// Desktop fallback: there is no GPS hardware, so no fix is ever produced.
@@ -181,11 +204,18 @@ impl GpsProvider for NoFixGps {
 /// or JSON (`{"latitude":..,"longitude":..,"accuracy":..}`) format.
 /// Validates coordinates fail-closed (`-90..=90`, `-180..=180`, accuracy `> 0`).
 pub fn parse_gps_fix(raw: &str) -> Option<(f64, f64, f64)> {
+    parse_gps_fix_detailed(raw).map(|fix| (fix.latitude, fix.longitude, fix.accuracy_m))
+}
+
+/// Like [`parse_gps_fix`], and also reads an optional altitude: the fourth CSV
+/// field, or `altitude` / `alt` in JSON. An altitude outside -1 000 m to
+/// 20 000 m is dropped; the position itself is still kept.
+pub fn parse_gps_fix_detailed(raw: &str) -> Option<GpsFix> {
     let s = raw.trim();
     if s.is_empty() {
         return None;
     }
-    let (lat, lon, acc) = if s.starts_with('{') {
+    let (lat, lon, acc, alt) = if s.starts_with('{') {
         let v: serde_json::Value = serde_json::from_str(s).ok()?;
         let lat = v
             .get("latitude")
@@ -200,10 +230,14 @@ pub fn parse_gps_fix(raw: &str) -> Option<(f64, f64, f64)> {
             .or_else(|| v.get("acc"))
             .and_then(|x| x.as_f64())
             .unwrap_or(10.0);
-        (lat, lon, acc)
+        let alt = v
+            .get("altitude")
+            .or_else(|| v.get("alt"))
+            .and_then(|x| x.as_f64());
+        (lat, lon, acc, alt)
     } else {
         let parts: Vec<&str> = s.split(',').collect();
-        if parts.len() < 2 || parts.len() > 3 {
+        if parts.len() < 2 || parts.len() > 4 {
             return None;
         }
         let lat = parts[0].trim().parse::<f64>().ok()?;
@@ -212,12 +246,19 @@ pub fn parse_gps_fix(raw: &str) -> Option<(f64, f64, f64)> {
             .get(2)
             .and_then(|p| p.trim().parse::<f64>().ok())
             .unwrap_or(10.0);
-        (lat, lon, acc)
+        let alt = parts.get(3).and_then(|p| p.trim().parse::<f64>().ok());
+        (lat, lon, acc, alt)
     };
     if !crate::security::validation::validate_location(lat, lon, Some(acc)).is_valid() {
         return None;
     }
-    Some((lat, lon, acc))
+    let altitude_m = alt.filter(|a| (-1_000.0..=20_000.0).contains(a));
+    Some(GpsFix {
+        latitude: lat,
+        longitude: lon,
+        accuracy_m: acc,
+        altitude_m,
+    })
 }
 
 /// Cross-platform GPS provider that reads a fix from:
@@ -231,14 +272,19 @@ pub struct EnvOrFileGpsProvider;
 
 impl GpsProvider for EnvOrFileGpsProvider {
     fn current_position(&self) -> Option<(f64, f64, f64)> {
+        self.current_fix()
+            .map(|fix| (fix.latitude, fix.longitude, fix.accuracy_m))
+    }
+
+    fn current_fix(&self) -> Option<GpsFix> {
         if let Ok(raw) = std::env::var("PINPOINT_GPS_FIX") {
-            if let Some(fix) = parse_gps_fix(&raw) {
+            if let Some(fix) = parse_gps_fix_detailed(&raw) {
                 return Some(fix);
             }
         }
         if let Some(dir) = app_data_dir() {
             if let Ok(raw) = std::fs::read_to_string(dir.join("gps_fix.json")) {
-                if let Some(fix) = parse_gps_fix(&raw) {
+                if let Some(fix) = parse_gps_fix_detailed(&raw) {
                     return Some(fix);
                 }
             }
@@ -275,6 +321,15 @@ impl GpsProvider for AndroidLastKnownGps {
     fn current_position(&self) -> Option<(f64, f64, f64)> {
         android_intent::last_known()
     }
+}
+
+/// The battery level the platform last wrote to `<app data>/battery.json`, or
+/// `None` when no bridge writes it: on desktop, and on Android until its bridge
+/// is built. See `battery_policy`.
+pub fn battery_percent() -> Option<u8> {
+    let dir = app_data_dir()?;
+    let raw = std::fs::read_to_string(dir.join(crate::battery_policy::BATTERY_FILE)).ok()?;
+    crate::battery_policy::parse_battery_percent(&raw)
 }
 
 pub fn default_gps_provider() -> Box<dyn GpsProvider> {
@@ -320,6 +375,31 @@ pub fn ensure_background_location_permission() -> LocationPermission {
 #[cfg(not(target_os = "android"))]
 pub fn ensure_background_location_permission() -> LocationPermission {
     LocationPermission::Granted
+}
+
+/// Wrap `plain` with the Android Keystore key (SEC-47, #705). The result is what
+/// may be written to disk. It opens again only with that Keystore key, on this
+/// device.
+#[cfg(target_os = "android")]
+pub fn android_keystore_wrap(plain: &[u8]) -> Result<Vec<u8>, String> {
+    android_intent::keystore_call("keystoreWrap", plain)
+}
+
+/// Reverse [`android_keystore_wrap`]. Fails for a blob from another device or a
+/// Keystore key that was removed.
+#[cfg(target_os = "android")]
+pub fn android_keystore_unwrap(wrapped: &[u8]) -> Result<Vec<u8>, String> {
+    android_intent::keystore_call("keystoreUnwrap", wrapped)
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn android_keystore_wrap(_plain: &[u8]) -> Result<Vec<u8>, String> {
+    Err("Android Keystore exists only on Android".to_string())
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn android_keystore_unwrap(_wrapped: &[u8]) -> Result<Vec<u8>, String> {
+    Err("Android Keystore exists only on Android".to_string())
 }
 
 /// Whether the device exposes an enrolled biometric prompt.
@@ -569,6 +649,45 @@ pub fn android_background_location_running() -> bool {
     false
 }
 
+// Capability names for the UI. The UI asks for what it needs and does not name an
+// operating system; which platform answers is decided in this file. A new platform
+// (iOS, for one) adds its branch to the functions below or to the ones they call.
+
+/// Whether the device exposes an enrolled biometric prompt.
+pub fn biometric_supported() -> bool {
+    android_biometric_supported()
+}
+
+/// Start the system biometric prompt; poll it with [`poll_biometric`].
+pub fn start_biometric() -> BiometricStatus {
+    android_start_biometric()
+}
+
+/// The state of the biometric prompt started by [`start_biometric`].
+pub fn poll_biometric() -> BiometricStatus {
+    android_poll_biometric()
+}
+
+/// Text another app shared into Pinpoint, taken once.
+pub fn take_shared_text() -> Option<String> {
+    android_take_shared_text()
+}
+
+/// Start the foreground location service that reports on the given interval.
+pub fn start_background_location(interval_secs: u64) -> Result<(), String> {
+    android_start_background_location(interval_secs)
+}
+
+/// Stop the foreground location service.
+pub fn stop_background_location() -> Result<(), String> {
+    android_stop_background_location()
+}
+
+/// Whether the foreground location service is running.
+pub fn background_location_running() -> bool {
+    android_background_location_running()
+}
+
 /// Whether this platform can host the shared MapLibre page in an app WebView.
 /// Today that is Android only; desktop and iOS keep the egui/native map.
 pub fn map_webview_supported() -> bool {
@@ -741,6 +860,34 @@ mod tests {
         let _ = Platform::current();
     }
 
+    /// The UI uses the capability names; they must answer exactly as the platform
+    /// implementation does, whichever platform this is.
+    #[test]
+    fn capability_functions_answer_like_the_platform_implementation() {
+        use super::{
+            android_background_location_running, android_biometric_supported,
+            android_poll_biometric, android_start_background_location,
+            android_stop_background_location, android_take_shared_text,
+            background_location_running, biometric_supported, poll_biometric,
+            start_background_location, stop_background_location, take_shared_text,
+        };
+        assert_eq!(biometric_supported(), android_biometric_supported());
+        assert_eq!(poll_biometric(), android_poll_biometric());
+        assert_eq!(take_shared_text(), android_take_shared_text());
+        assert_eq!(
+            background_location_running(),
+            android_background_location_running()
+        );
+        assert_eq!(
+            start_background_location(60),
+            android_start_background_location(60)
+        );
+        assert_eq!(
+            stop_background_location(),
+            android_stop_background_location()
+        );
+    }
+
     #[test]
     fn android_release_defaults_to_render() {
         assert_eq!(
@@ -795,6 +942,29 @@ mod tests {
         assert!(parse_gps_fix("120.0, 28.0").is_none());
         assert!(parse_gps_fix("47.0, 220.0").is_none());
         assert!(parse_gps_fix("garbage").is_none());
+    }
+
+    #[test]
+    fn parse_gps_fix_reads_optional_altitude() {
+        use super::parse_gps_fix_detailed;
+        let csv = parse_gps_fix_detailed("47.0105, 28.8638, 12.5, 96.4").unwrap();
+        assert_eq!(csv.altitude_m, Some(96.4));
+        assert_eq!(csv.accuracy_m, 12.5);
+        let json = parse_gps_fix_detailed(
+            r#"{"latitude":47.0105,"longitude":28.8638,"accuracy":8.0,"altitude":-12.0}"#,
+        )
+        .unwrap();
+        assert_eq!(json.altitude_m, Some(-12.0));
+        // No altitude field is fine; a nonsense altitude keeps the position.
+        assert_eq!(
+            parse_gps_fix_detailed("47.0105,28.8638")
+                .unwrap()
+                .altitude_m,
+            None
+        );
+        let bogus = parse_gps_fix_detailed("47.0105,28.8638,5,99999").unwrap();
+        assert_eq!(bogus.altitude_m, None);
+        assert!(parse_gps_fix_detailed("47.0105,28.8638,5,1,2").is_none());
     }
 
     #[test]
@@ -976,8 +1146,39 @@ mod android_service {
 #[cfg(target_os = "android")]
 mod android_intent {
     use anyhow::anyhow;
-    use jni::objects::{JObject, JString};
+    use jni::objects::{JByteArray, JObject, JString};
     use jni::refs::Global;
+
+    /// Call `PinpointActivity.keystoreWrap` or `keystoreUnwrap` with `input`. Java
+    /// returns null when Keystore refuses, and that is an error here.
+    pub(super) fn keystore_call(method: &str, input: &[u8]) -> Result<Vec<u8>, String> {
+        with_activity(|env, activity| -> anyhow::Result<Vec<u8>> {
+            let activity_obj: &JObject = activity.as_ref();
+            let argument = env
+                .byte_array_from_slice(input)
+                .map_err(|error| anyhow!("keystore argument: {error}"))?;
+            let runtime = jni::signature::RuntimeMethodSignature::from_str("([B)[B")?;
+            let signature = jni::signature::MethodSignature::from(&runtime);
+            let reply = env
+                .call_method(
+                    activity_obj,
+                    jni::strings::JNIString::from(method),
+                    signature,
+                    &[JValue::Object(argument.as_ref())],
+                )
+                .map_err(|error| anyhow!("{method}: {error}"))?
+                .l()?;
+            if reply.is_null() {
+                anyhow::bail!("Keystore refused the request");
+            }
+            let reply = env
+                .as_cast::<JByteArray>(&reply)
+                .map_err(|error| anyhow!("keystore reply: {error}"))?;
+            env.convert_byte_array(&reply)
+                .map_err(|error| anyhow!("keystore reply bytes: {error}"))
+        })
+        .map_err(|error| format!("Android Keystore: {error}"))
+    }
     use jni::JValue;
     use std::sync::Mutex;
 
@@ -992,9 +1193,15 @@ mod android_intent {
             tracing::warn!("android: cannot register activity without a JVM");
             return;
         }
+        // SAFETY: ndk-context hands out the JavaVM that the Android runtime created for
+        // this process. The pointer is non-null (checked above) and lives as long as the
+        // process.
         let vm = unsafe { jni::JavaVM::from_raw(ctx.vm() as _) };
         let result = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
             let raw = ptr as jni::sys::jobject;
+            // SAFETY: `ptr` is the NativeActivity object the runtime passed in. The local
+            // reference is used only inside this closure, and it is promoted to a global
+            // reference before the closure returns.
             let local = unsafe { JObject::from_raw(&*env, raw) };
             let global = env.new_global_ref(&local)?;
             *ACTIVITY.lock().unwrap() = Some(global);
@@ -1388,6 +1595,8 @@ mod android_intent {
         if ctx.vm().is_null() {
             anyhow::bail!("Android JVM is not available");
         }
+        // SAFETY: the same JavaVM contract as `set_activity`: non-null (checked above)
+        // and valid for the process lifetime.
         let vm = unsafe { jni::JavaVM::from_raw(ctx.vm() as _) };
         vm.attach_current_thread(|env| -> anyhow::Result<T> {
             let guard = ACTIVITY
@@ -1397,6 +1606,9 @@ mod android_intent {
                 anyhow::bail!("Android Activity is not registered");
             };
             let raw = global.as_raw();
+            // SAFETY: `raw` is the live global reference held in ACTIVITY, which the
+            // lock guard above keeps alive for this call. The jni crate checks the cast
+            // against the Java class before the reference is used.
             let activity = unsafe { env.as_cast_raw::<Global<AActivity>>(&raw) }
                 .map_err(|error| anyhow!("activity: {error}"))?;
             let activity: &AActivity = &activity;

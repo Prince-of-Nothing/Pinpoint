@@ -215,6 +215,36 @@ pub const MIGRATIONS: &[(u32, &str, &[&str])] = &[
                END $$"#,
         ],
     ),
+    (
+        23,
+        "share_cascade_on_unfriend",
+        &[
+            // A share belongs to its friendship: removing the friendship removes the share in
+            // the same statement, whichever role runs it. Before this the share row could
+            // outlive its friendship, and a reload served it again. The DO block changes the
+            // constraint only when it is not already a cascade, so a role that does not own
+            // the table skips it once the owner has run it.
+            r#"DO $$ BEGIN
+                   IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_share_friendship' AND confdeltype <> 'c') THEN
+                       ALTER TABLE pinpoint_shares DROP CONSTRAINT fk_share_friendship;
+                   END IF;
+                   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_share_friendship') THEN
+                       ALTER TABLE pinpoint_shares ADD CONSTRAINT fk_share_friendship
+                           FOREIGN KEY (friendship_id) REFERENCES pinpoint_friendships(id) ON DELETE CASCADE;
+                   END IF;
+               END $$"#,
+        ],
+    ),
+    (
+        24,
+        "admin_reset_pending",
+        &[
+            // An administrator's temporary password is shown to the person until they
+            // change it. The flag is set by the admin reset and cleared by the person's
+            // own password change.
+            "ALTER TABLE pinpoint_users ADD COLUMN IF NOT EXISTS admin_reset_pending BOOLEAN NOT NULL DEFAULT false",
+        ],
+    ),
 ];
 
 /// Serialises migration runs across every service and replica. Without it,
@@ -351,14 +381,14 @@ async fn apply_one(pool: &sqlx::PgPool, version: u32, name: &str, statements: &[
                 }
             }
             Err(error) if is_insufficient_privilege(&error) => {
-                eprintln!(
+                tracing::warn!(
                     "migration {version} ({name}): this role may not run `{statement}`: {error}"
                 );
                 let _ = step.rollback().await;
                 blocked += 1;
             }
             Err(error) => {
-                eprintln!("migration {version} ({name}) failed at `{statement}`: {error}");
+                tracing::warn!("migration {version} ({name}) failed at `{statement}`: {error}");
                 drop(step);
                 let _ = tx.rollback().await;
                 return Outcome::Failed;
@@ -367,7 +397,7 @@ async fn apply_one(pool: &sqlx::PgPool, version: u32, name: &str, statements: &[
     }
 
     if blocked > 0 {
-        eprintln!(
+        tracing::warn!(
             "migration {version} ({name}) is incomplete: {blocked} statement(s) need privileges this role lacks, usually ownership of a table or sequence. The service whose role owns it finishes the migration on its next boot."
         );
         let _ = tx.commit().await;
@@ -381,7 +411,7 @@ async fn apply_one(pool: &sqlx::PgPool, version: u32, name: &str, statements: &[
     .execute(&mut *tx)
     .await;
     if let Err(error) = recorded {
-        eprintln!("migration {version} ({name}) could not be recorded: {error}");
+        tracing::warn!("migration {version} ({name}) could not be recorded: {error}");
         let _ = tx.rollback().await;
         return Outcome::Failed;
     }
@@ -423,6 +453,25 @@ pub async fn apply_migrations(pool: &sqlx::PgPool) -> Vec<u32> {
         }
     }
     newly
+}
+
+/// The versions the schema is missing: every migration that is not recorded,
+/// or every migration when the version table does not exist yet. Read-only, so
+/// a service can check the schema without any DDL rights.
+pub async fn pending_migrations(pool: &sqlx::PgPool) -> Vec<u32> {
+    let recorded: std::collections::HashSet<i32> =
+        match sqlx::query_as::<_, (i32,)>("SELECT version FROM pinpoint_schema_migrations")
+            .fetch_all(pool)
+            .await
+        {
+            Ok(rows) => rows.into_iter().map(|(version,)| version).collect(),
+            Err(_) => std::collections::HashSet::new(),
+        };
+    MIGRATIONS
+        .iter()
+        .map(|(version, _, _)| *version)
+        .filter(|version| !recorded.contains(&(*version as i32)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -522,6 +571,16 @@ mod tests {
             ),
         ] {
             assert!(doc.contains(&range), "{name} must say {range}");
+        }
+        let plain = format!("migrations 1-{latest}");
+        for (name, doc) in [
+            ("README.md", include_str!("../../README.md")),
+            (
+                "docs/ARCHITECTURE.md",
+                include_str!("../../docs/ARCHITECTURE.md"),
+            ),
+        ] {
+            assert!(doc.contains(&plain), "{name} must say {plain}");
         }
         let version = env!("CARGO_PKG_VERSION");
         assert!(

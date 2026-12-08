@@ -112,6 +112,7 @@ export const usersModule = {
                   <span class="muted">${escapeHtml(u.email)}</span>
                   <span class="badge ${u.auth_method === "anonymous" ? "pending" : "accepted"}">${escapeHtml(u.auth_method)}</span>
                   ${u.must_change_password ? '<span class="badge pending">must change password</span>' : ""}
+                  ${u.admin_reset_pending ? '<span class="badge pending">admin reset, not yet changed</span>' : ""}
                   ${u.mfa_enabled ? '<span class="badge accepted">MFA</span>' : ""}
                 </td>
                 <td>

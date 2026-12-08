@@ -50,12 +50,72 @@ pub fn verify_totp(secret_b64: &str, code: &str, at_unix: u64) -> Option<u64> {
     None
 }
 
+const BASE32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+/// RFC 4648 base32, uppercase, no padding. Authenticator apps read a manual key and the
+/// `secret` parameter of an otpauth URI in this form only.
+pub fn base32_encode(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    let mut buffer: u32 = 0;
+    let mut bits: u32 = 0;
+    for &byte in bytes {
+        buffer = (buffer << 8) | u32::from(byte);
+        bits += 8;
+        while bits >= 5 {
+            bits -= 5;
+            out.push(char::from(
+                BASE32_ALPHABET[((buffer >> bits) & 0x1f) as usize],
+            ));
+        }
+        buffer &= (1u32 << bits) - 1;
+    }
+    if bits > 0 {
+        out.push(char::from(
+            BASE32_ALPHABET[((buffer << (5 - bits)) & 0x1f) as usize],
+        ));
+    }
+    out
+}
+
+/// Decode RFC 4648 base32 (either case, no padding). `None` on any other character.
+pub fn base32_decode(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut buffer: u32 = 0;
+    let mut bits: u32 = 0;
+    for ch in text.chars() {
+        let upper = ch.to_ascii_uppercase();
+        let value = BASE32_ALPHABET
+            .iter()
+            .position(|&c| char::from(c) == upper)? as u32;
+        buffer = (buffer << 5) | value;
+        bits += 5;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buffer >> bits) & 0xff) as u8);
+        }
+        buffer &= (1u32 << bits) - 1;
+    }
+    Some(out)
+}
+
+/// The stored (base64) secret as the base32 manual key apps expect. `None` if the stored
+/// value is not base64, which the generator never produces.
+pub fn manual_key(secret_b64: &str) -> Option<String> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(secret_b64)
+        .ok()?;
+    Some(base32_encode(&bytes))
+}
+
+/// The otpauth URI that a QR code or a pasted link carries. Its `secret` is the base32
+/// manual key, because apps decode that field as base32.
 pub fn otpauth_uri(secret_b64: &str, account: &str, issuer: &str) -> String {
+    let key = manual_key(secret_b64).unwrap_or_default();
     format!(
         "otpauth://totp/{}:{}?secret={}&issuer={}&algorithm=SHA1&digits=6&period=30",
         urlenc(issuer),
         urlenc(account),
-        secret_b64,
+        key,
         urlenc(issuer)
     )
 }
@@ -93,7 +153,10 @@ fn urlenc(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{generate_secret, otpauth_uri, totp, verify_totp};
+    use super::{
+        base32_decode, base32_encode, generate_secret, manual_key, otpauth_uri, totp, verify_totp,
+    };
+    use base64::Engine;
 
     #[test]
     fn rfc4226_appendix_d_vectors() {
@@ -151,10 +214,38 @@ mod tests {
     }
 
     #[test]
-    fn otpauth_uri_shape() {
-        let uri = otpauth_uri("ABC", "alice@example.com", "Pinpoint");
-        assert!(uri.starts_with("otpauth://totp/Pinpoint:"));
-        assert!(uri.contains("secret=ABC"));
+    fn base32_matches_the_rfc4648_vectors() {
+        for (plain, encoded) in [
+            ("", ""),
+            ("f", "MY"),
+            ("fo", "MZXQ"),
+            ("foo", "MZXW6"),
+            ("foob", "MZXW6YQ"),
+            ("fooba", "MZXW6YTB"),
+            ("foobar", "MZXW6YTBOI"),
+        ] {
+            assert_eq!(base32_encode(plain.as_bytes()), encoded);
+            assert_eq!(base32_decode(encoded).unwrap(), plain.as_bytes());
+        }
+        assert!(base32_decode("MZ1").is_none(), "1 is not in the alphabet");
+    }
+
+    #[test]
+    fn otpauth_uri_carries_the_base32_key_apps_expect() {
+        let secret = generate_secret();
+        let key = manual_key(&secret).unwrap();
+        let uri = otpauth_uri(&secret, "alice@example.com", "Pinpoint");
+        assert!(uri.starts_with("otpauth://totp/Pinpoint:"), "{uri}");
+        assert!(uri.contains(&format!("secret={key}&")), "{uri}");
+        // 160 bits is 32 base32 characters, and they decode to the stored secret's bytes.
+        assert_eq!(key.len(), 32);
+        assert!(key
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || (b'2'..=b'7').contains(&b)));
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&secret)
+            .unwrap();
+        assert_eq!(base32_decode(&key).unwrap(), bytes);
     }
 
     #[test]

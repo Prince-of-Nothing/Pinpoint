@@ -7,8 +7,9 @@
   --panel: #f8faf6; /* Chalk */
   --panel-2: #eef1eb;
   --border: #d3dacf;
+  --control-border: #6f8276; /* field and button edges: 3:1 on the panel */
   --text: #16261d;
-  --muted: #5e7266; /* Lichen */
+  --muted: #55685c; /* Lichen: 5:1 on the page */
   --accent: #18382a; /* Codru */
   --accent-ink: #f8faf6;
   --live: #f4c21b; /* Sunflower */
@@ -32,6 +33,7 @@
   --panel: #15291f;
   --panel-2: #1b3327;
   --border: #2a4334;
+  --control-border: #6e8c7a; /* field and button edges: 3.6:1 on the panel */
   --text: #e6eee6;
   --muted: #9fb2a5;
   --accent: #a7d8b6;
@@ -361,6 +363,9 @@ button:hover { filter: brightness(1.05); }
 
 .muted { color: var(--muted); font-size: 0.85rem; }
 .hidden { display: none !important; }
+/* Two-factor enrolment: the QR code is drawn with a white quiet zone of its own. */
+.mfa-qr:empty { display: none; }
+.mfa-qr svg { display: block; width: 200px; height: 200px; margin: 0.5rem 0; }
 
 .auth-alt { margin: 0.25rem 0 0.75rem; }
 
@@ -423,6 +428,8 @@ button.danger {
   border-color: var(--danger);
   color: #fff;
 }
+/* Dark theme: the danger red is light, so its label takes the dark ink. */
+[data-theme="dark"] button.danger { color: #0e1f17; }
 
 .crash-banner {
   position: fixed;
@@ -581,7 +588,7 @@ body:has(#app-panel:not(.hidden)) #session-bar {
   border: 0;
   background: transparent;
 }
-.search-form input:focus { outline: none; }
+.search-form input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .icon-btn {
   width: 44px;
@@ -597,6 +604,38 @@ body:has(#app-panel:not(.hidden)) #session-bar {
   box-shadow: var(--shadow);
 }
 .icon-btn:hover { filter: brightness(1.04); }
+
+/* Icon-only map controls name themselves on pointer hover and keyboard focus.
+   Touch screens get no hover tip; those controls keep their accessible name. */
+@media (hover: hover) and (pointer: fine) {
+  [data-tip] { position: relative; }
+  [data-tip]::after {
+    content: attr(data-tip);
+    position: absolute;
+    top: calc(100% + 0.45rem);
+    left: 50%;
+    z-index: 1400;
+    padding: 0.3rem 0.6rem;
+    border-radius: 0.45rem;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+    box-shadow: var(--shadow);
+    opacity: 0;
+    transform: translate(-50%, -2px);
+    pointer-events: none;
+    transition: opacity 120ms ease, transform 120ms ease;
+  }
+  [data-tip]:hover::after,
+  [data-tip]:focus-visible::after {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    transition-delay: 300ms;
+  }
+}
 
 .search-results {
   position: absolute;
@@ -864,6 +903,11 @@ body:has(#app-panel:not(.hidden)) #session-bar {
 }
 .drawer .card:last-of-type { border-bottom: 0; }
 .drawer.closed { display: none; }
+
+/* The panel's order is set in the markup, so Tab follows what is on screen. */
+/* One install prompt at a time: while the first-run map card offers the
+   Moldova pack, the panel's banner waits. After "Not now" it shows here. */
+body:has(#map-empty-state:not(.hidden)) #offline-map-banner { display: none; }
 
 /* shortcut: the route sheet is bottom-anchored, so the old top-based drag
    would stretch it. The collapse button is the control for now; restore drag
@@ -1399,6 +1443,25 @@ body:has(#app-panel:not(.hidden)) #status { bottom: calc(4.8rem + var(--safe-bot
   font-weight: 500;
 }
 .saved-filter.active { border-color: var(--accent); color: var(--accent); }
+/* "Leave now" on a saved place: a quiet pill, not a second primary action. */
+.list .go-now {
+  min-height: 32px;
+  padding: 0.25rem 0.65rem;
+  font-size: 0.78rem;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+/* Category heading inside the saved list, shown under "All". */
+.list li.group-label {
+  display: block;
+  padding: 0.7rem 0 0.25rem;
+  border: 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: capitalize;
+}
 
 .sheet-drag {
   height: 10px;
@@ -1629,13 +1692,68 @@ body:has(#app-panel:not(.hidden)) #status { bottom: calc(4.8rem + var(--safe-bot
   text-underline-offset: 3px;
 }
 
+/* The recovery code is a blocking step: a centred dialog over a scrim. The
+   scrim is the card's own spread shadow, so the markup stays as it was. */
 #recovery-panel {
-  position: relative;
+  position: fixed;
+  top: 50%;
+  left: 50%;
   z-index: 1200;
-  max-width: 560px;
-  margin: 4vh auto;
+  width: min(560px, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  transform: translate(-50%, -50%);
   background: var(--panel);
+  box-shadow: 0 0 0 100vmax rgba(16, 26, 20, 0.5), var(--shadow);
+}
+.recovery-ack {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0.9rem 0 0;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+.recovery-ack input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--accent); }
+
+/* Persistent SOS on the map: a round control above the zoom buttons. It opens
+   the Emergency alert card in People; the two-step confirm lives there. */
+.map-sos {
+  position: absolute;
+  right: 1rem;
+  bottom: calc(11.5rem + var(--safe-bottom));
+  z-index: 870;
+  width: 56px;
+  height: 56px;
+  min-height: 56px;
+  padding: 0;
+  border: 2px solid var(--panel);
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
   box-shadow: var(--shadow);
+}
+[data-theme="dark"] .map-sos { color: #0e1f17; }
+body:has(.side-panel .sheet:not(.hidden)) .map-sos,
+body:has(#recovery-panel:not(.hidden)) .map-sos { display: none; }
+/* On phones the open panel covers the map, so the control steps aside. */
+@media (max-width: 980px) {
+  body:has(.drawer.open) .map-sos { display: none; }
+}
+/* On phones MapLibre's zoom group rises to 6.6rem, so the SOS control moves to the
+   bottom left, where nothing else sits above the attribution. */
+@media (max-width: 980px) {
+  .map-sos { right: auto; left: 1rem; bottom: calc(7.2rem + var(--safe-bottom)); }
+}
+
+/* Sign-in on wide screens: the form leads on the left, where the eye starts,
+   and the brand panel moves to the right. Phones keep the brand on top. */
+@media (min-width: 801px) {
+  .auth-card { grid-template-columns: 0.95fr 1.05fr; }
+  .auth-form { order: -1; }
 }
 
 @media (max-width: 800px) {
@@ -1976,7 +2094,7 @@ input[type="file"]::file-selector-button {
     bottom: calc(0.4rem + var(--safe-bottom));
     border-radius: 1.1rem;
   }
-  .tab { min-height: 48px; padding: 0.3rem 0.1rem; font-size: 0.68rem; }
+  .tab { min-height: 48px; padding: 0.3rem 0.1rem; font-size: 0.875rem; }
 }
 
 /* Map options: basemap and layer toggles on the map itself. */
@@ -2097,14 +2215,14 @@ body:has(.drawer:is(.open, .closing)) .map-controls {
 
   .drawer {
     top: 0;
-    right: 0;
+    right: auto;
     bottom: 0;
-    left: auto;
+    left: 0;
     width: 380px;
     max-height: none;
     padding: 0 1.1rem 1.5rem;
     border: 0;
-    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
     border-radius: 0;
     box-shadow: none;
     transform: none;
@@ -2121,26 +2239,28 @@ body:has(.drawer:is(.open, .closing)) .map-controls {
 
   /* The drawer is part of the layout while open: the map and its chrome
      shrink instead of hiding underneath it. */
+  /* The panel is a left column: the map, its search bar and the tab bar
+     start after it, and the controls and sheets stay on the right edge. */
   body:has(.drawer.open) .app-shell .map {
-    right: 380px;
+    left: 380px;
+    right: auto;
     width: calc(100% - 380px);
   }
-  body:has(.drawer.open) .map-topbar { right: calc(380px + 1rem); }
-  body:has(.drawer.open) .map-controls { right: calc(380px + 1rem); }
-  body:has(.drawer.open) .side-panel { right: calc(380px + 1rem); }
+  body:has(.drawer.open) .map-topbar { left: calc(380px + 1rem); }
   body:has(.drawer.open) .tab-bar {
-    right: 380px;
+    left: 380px;
+    right: 0;
     width: min(560px, calc(100% - 380px - 2rem));
   }
   /* Overlays centred on the map must centre on the visible map, not the
-     window, or their right side ends up under the column. */
-  body:has(.drawer.open) .map-empty-state { right: 380px; }
+     window, or their left side ends up under the panel. */
+  body:has(.drawer.open) .map-empty-state { left: 380px; }
   body:has(.drawer.open) .nav-banner {
-    left: calc((100% - 380px) / 2);
+    left: calc(380px + (100% - 380px) / 2);
     width: min(620px, calc(100% - 380px - 2rem));
   }
   body:has(.drawer.open) #status {
-    left: calc((100% - 380px) / 2);
+    left: calc(380px + (100% - 380px) / 2);
     max-width: calc(100% - 380px - 2rem);
   }
   /* The search bar sits at the top on desktop; keep the navigation banner
@@ -2167,6 +2287,7 @@ body:has(.drawer:is(.open, .closing)) .map-controls {
     left: 1rem;
     max-width: min(560px, calc(100% - 380px - 2rem));
   }
+  body:has(.drawer.open) .category-chips { left: calc(380px + 1rem); }
   .map-controls {
     top: 4.6rem;
     right: 1rem;
@@ -2180,6 +2301,7 @@ body:has(.drawer:is(.open, .closing)) .map-controls {
     max-width: min(640px, calc(100% - 1.5rem));
   }
   body:has(.drawer.open) .map-attribution {
+    left: calc(380px + 0.75rem);
     max-width: min(640px, calc(100% - 380px - 1.5rem));
   }
   .tab-bar {
@@ -2211,6 +2333,7 @@ body:has(.drawer:is(.open, .closing)) .map-controls {
     bottom: auto;
     left: 1rem;
   }
+  body:has(.drawer.open) .search-results { left: calc(380px + 1rem); }
 }
 /* Map actions menu (right-click / long-press) and the distance measure HUD. */
 .map-menu {
@@ -2292,7 +2415,7 @@ body:has(.drawer:is(.open, .closing)) .map-controls {
     transform: translateX(-50%);
   }
   body:has(.drawer.open) .measure-hud {
-    left: calc((100% - 380px) / 2);
+    left: calc(380px + (100% - 380px) / 2);
   }
 }
 /* Friend name above the precision circle. DOM labels work on the offline
@@ -2402,6 +2525,25 @@ header h1::before {
 
 /* The active tab is ink on a pale ground; Sunflower stays reserved. */
 .tab.active { color: var(--accent); background: var(--panel-2); }
+
+/* Unread count on the Chats tab: a count pill over the icon. */
+.tab { position: relative; }
+.tab-badge {
+  position: absolute;
+  top: 0.15rem;
+  left: calc(50% + 0.45rem);
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.15rem;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--panel);
+}
 .tab.active::after { background: var(--accent); }
 
 /* Sign-in brand panel: the one bold surface. Codru green with the grid and
@@ -2495,7 +2637,7 @@ body:has(#app-panel:not(.hidden)) > header { display: none; }
   .map-topbar #drawer-toggle { display: none; }
   .map-topbar .icon-btn { width: 40px; height: 40px; }
   .account-button .avatar { width: 1.9rem; height: 1.9rem; }
-  .search-form .icon-btn { width: 36px; height: 36px; box-shadow: none; }
+  .search-form .icon-btn { width: 44px; height: 44px; box-shadow: none; }
 }
 
 /* ---------------------------------------------------------------------------
@@ -2556,6 +2698,8 @@ body:has(#app-panel:not(.hidden)) > header { display: none; }
 }
 .live-person.is-live { color: var(--text); }
 .live-person.is-live .avatar { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--live); }
+.live-person.is-sos { color: var(--text); }
+.live-person.is-sos .avatar { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--danger); }
 .live-person.pulse .avatar { animation: live-pulse 1.4s ease-out 1; }
 @keyframes live-pulse {
   0% { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--live), 0 0 0 4px rgba(244, 194, 27, 0.55); }
@@ -2566,7 +2710,10 @@ body:has(#app-panel:not(.hidden)) > header { display: none; }
 }
 @media (min-width: 981px) {
   .live-strip { bottom: 6.6rem; }
-  body:has(.drawer.open) .live-strip { max-width: calc(100% - 380px - 5.75rem); }
+  body:has(.drawer.open) .live-strip {
+    left: calc(380px + 0.75rem);
+    max-width: calc(100% - 380px - 5.75rem);
+  }
 }
 /* Phones: give way to the drawer, sheets and the measure tool. */
 @media (max-width: 980px) {

@@ -23,8 +23,8 @@ impl PinpointAppUI {
                  supports stops, avoid options, alternatives and exports.",
             );
             if theme::primary_button(ui, "Open route planner").clicked() {
-                self.route_plan.show();
-                if self.route_plan.origin.is_none() {
+                self.route_planner.plan.show();
+                if self.route_planner.plan.origin.is_none() {
                     let (lat, lon, name) = {
                         let d = self.app.data();
                         let d = d.lock().unwrap();
@@ -37,7 +37,7 @@ impl PinpointAppUI {
                                 "Map centre".to_string(),
                             ))
                     };
-                    self.route_plan.origin =
+                    self.route_planner.plan.origin =
                         Some(crate::ui::route::RoutePoint::new(lat, lon, name));
                 }
             }
@@ -51,8 +51,11 @@ impl PinpointAppUI {
                 "food", "fuel", "pharmacy", "hospital", "hotel", "tourism", "water", "parking",
                 "park",
             ] {
-                if ui.selectable_label(self.poi_category == cat, cat).clicked() {
-                    self.poi_category = cat.to_string();
+                if ui
+                    .selectable_label(self.places.poi_category == cat, cat)
+                    .clicked()
+                {
+                    self.places.poi_category = cat.to_string();
                 }
             }
             if theme::primary_button(ui, "Find nearby").clicked() {
@@ -60,7 +63,7 @@ impl PinpointAppUI {
                     PendingAction::Poi {
                         lat: 41.8902,
                         lon: -87.6323,
-                        category: self.poi_category.clone(),
+                        category: self.places.poi_category.clone(),
                     },
                     ctx,
                 );
@@ -71,13 +74,15 @@ impl PinpointAppUI {
         // Reverse form
         theme::card(ui, |ui| {
             theme::card_title(ui, "Reverse geocode");
-            ui.add(
-                egui::TextEdit::singleline(&mut self.reverse_label)
-                    .hint_text("lat,lon e.g. 41.89,-87.63")
-                    .desired_width(220.0),
-            );
+            theme::labelled_field(ui, "Coordinates", |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.places.reverse_label)
+                        .hint_text("lat,lon e.g. 41.89,-87.63")
+                        .desired_width(220.0),
+                )
+            });
             if theme::primary_button(ui, "Lookup address").clicked() {
-                let s = self.reverse_label.clone();
+                let s = self.places.reverse_label.clone();
                 {
                     let parts: Vec<&str> = s.split(',').collect();
                     if parts.len() == 2 {
@@ -106,10 +111,10 @@ impl PinpointAppUI {
                     ui.horizontal(|ui| {
                         ui.label(format!("{} {}", poi.icon, poi.name));
                         if !poi.opening_hours.is_empty() {
-                            ui.label(RichText::new(&poi.opening_hours).size(10.0));
+                            ui.label(RichText::new(&poi.opening_hours).size(12.0));
                         }
                         if !poi.phone.is_empty() {
-                            ui.label(RichText::new(&poi.phone).size(10.0));
+                            ui.label(RichText::new(&poi.phone).size(12.0));
                         }
                         if ui.button("Save").clicked() {
                             let store = crate::bookmarks::BookmarkStore::default_location();
@@ -126,7 +131,7 @@ impl PinpointAppUI {
                         }
                     });
                     if !poi.website.is_empty() {
-                        ui.hyperlink_to(RichText::new(&poi.website).size(10.0), &poi.website);
+                        ui.hyperlink_to(RichText::new(&poi.website).size(12.0), &poi.website);
                     }
                     ui.add_space(2.0);
                 }

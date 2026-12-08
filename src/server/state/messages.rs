@@ -85,7 +85,7 @@ impl AppState {
     pub fn message_key(&self, user_id: i64) -> Option<String> {
         self.store
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .message_keys
             .get(&user_id)
             .cloned()
@@ -109,7 +109,7 @@ impl AppState {
         }
         self.store
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .message_keys
             .insert(user_id, bundle);
         true
@@ -346,10 +346,13 @@ impl AppState {
                     .bind(user_id)
                     .execute(pool)
                     .await;
-            let _ = sqlx::query("DELETE FROM pinpoint_message_keys WHERE user_id=$1")
+            if let Err(error) = sqlx::query("DELETE FROM pinpoint_message_keys WHERE user_id=$1")
                 .bind(user_id)
                 .execute(pool)
-                .await;
+                .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
         let mut store = self
             .store

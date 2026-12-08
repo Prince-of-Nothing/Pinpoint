@@ -166,6 +166,22 @@ versa), or the share is paused.
 
 ## 7. Build & Compile Issues (Developers)
 
+### Symptom: `can't find crate for pinpoint_desktop` on a Windows debug build
+
+**Cause:** the commit limit of the machine is too small for the default number of parallel
+compile jobs. Windows then fails to map a library (`os error 1455`, "the paging file is too
+small"), and Cargo reports the crate as missing. The same tree builds on Linux.
+
+**Fix:** build with fewer jobs. The full gate passes that way on the development machine:
+
+```powershell
+$env:CARGO_BUILD_JOBS = "4"
+cargo build --locked
+```
+
+If it still fails, enlarge the page file or close other memory-heavy programs (for example
+a running Docker engine), then build again.
+
 ### Symptom: `linker 'link.exe' not found` (Windows)
 
 **Cause:** Visual Studio Build Tools are not installed.

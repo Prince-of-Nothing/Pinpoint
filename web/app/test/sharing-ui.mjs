@@ -13,18 +13,23 @@ const {
   freshnessText,
   friendName,
   friendRowModel,
+  incomingRequestCount,
   compactAge,
   initials,
   initSharing,
   isLive,
   liveStripModel,
+  liveNowSentence,
   locationSentence,
   shareSentence,
   precisionLabel,
+  timeLeftText,
   shareRequestBody,
   shareRowModel,
   shareStatus,
   shareWidens,
+  visibleToCount,
+  visibleToText,
 } = await import(sharingUrl);
 const sharingSource = await readFile(path.join(root, "web/app/sharing.js"), "utf8");
 const appSource = await readFile(path.join(root, "web/app/app.js"), "utf8");
@@ -125,6 +130,37 @@ await check("freshnessText labels the age of a friend's location", () => {
   assert.equal(freshnessText("not a date", now), "unknown");
   // A clock-skewed future timestamp is not reported as negative age.
   assert.equal(freshnessText(ago(-60_000), now), "just now");
+});
+
+await check("timeLeftText says how long a friend's share still runs", () => {
+  const ahead = (ms) => new Date(now.getTime() + ms).toISOString();
+  assert.equal(timeLeftText(null, now), "until they turn it off");
+  assert.equal(timeLeftText(ahead(30 * 60_000), now), "30 min left");
+  assert.equal(timeLeftText(ahead(59.7 * 60_000), now), "1 h left", "just under an hour rounds up to an hour");
+  assert.equal(timeLeftText(ahead(3 * 3_600_000), now), "3 h left");
+  assert.equal(timeLeftText(ahead(47 * 3_600_000), now), "47 h left");
+  assert.equal(timeLeftText(ahead(72 * 3_600_000), now), "3 days left");
+  assert.equal(timeLeftText(ahead(-60_000), now), "ending now", "a share past its end is not shown as time left");
+  assert.equal(timeLeftText(ahead(30 * 60_000), now.getTime()), "30 min left", "now may be a number or a Date");
+});
+
+await check("liveNowSentence joins a share's precision and the time left", () => {
+  const ahead = (ms) => new Date(now.getTime() + ms).toISOString();
+  assert.equal(
+    liveNowSentence({ precision_level: "approximate", expires_at: ahead(45 * 60_000) }, now),
+    "Approximate location · 45 min left",
+  );
+  assert.equal(
+    liveNowSentence({ precision_level: "exact", expires_at: null }, now),
+    "Exact location · until they turn it off",
+  );
+  assert.equal(
+    liveNowSentence({ precision_level: "city_only", expires_at: ahead(3 * 3_600_000) }, now),
+    "City only · 3 h left",
+    "the city level reads as City only, not City only location",
+  );
+  assert.match(appSource, /personText\(name, liveNowSentence\(loc\)\)/, "Live now rows use the shared sentence helper");
+  assert.doesNotMatch(appSource, /function timeLeftText|function liveNowSentence/, "app.js no longer defines the formatting helpers");
 });
 
 await check("keep preserves the stored expiry and mutual direction", () => {
@@ -506,7 +542,59 @@ await check("the Sharing with you strip lists live friends first and pulses only
   assert.match(appSource, /button\.addEventListener\("click", \(\) => showFriendOnMap\(entry\.location\)\);/);
   assert.match(appSource, /liveSeen\.clear\(\);\s*show\(\$\("live-strip"\), false\);/, "sign-out forgets the strip");
   assert.match(css, /\.live-person\.is-live \.avatar \{ box-shadow: [^}]*var\(--live\)/, "live ring uses the Sunflower token");
+  assert.match(appSource, /const sos = Boolean\(entry\.location && entry\.location\.emergency\);/, "a friend's SOS is read from their location");
+  assert.match(appSource, /SOS from \$\{entry\.name\}\. Show on the map/, "the SOS friend has its own accessible label");
+  assert.match(css, /\.live-person\.is-sos \.avatar \{ box-shadow: [^}]*var\(--danger\)/, "a friend's SOS uses the danger ring");
   assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.live-person\.pulse \.avatar \{ animation: none; \}/);
+
+  // Friend-request notifications: only a pending request addressed to me counts.
+  const requests = [
+    { id: 1, status: "pending", requester_id: 5, receiver_id: 9 },
+    { id: 2, status: "pending", requester_id: 9, receiver_id: 6 },
+    { id: 3, status: "accepted", requester_id: 7, receiver_id: 9 },
+    { id: 4, status: "pending", requester_id: 8, receiver_id: 9 },
+  ];
+  assert.equal(incomingRequestCount(requests, 9), 2, "two requests wait for me; outgoing and accepted do not count");
+  assert.equal(incomingRequestCount([], 9), 0, "an empty list has no requests");
+  assert.match(appSource, /setPeopleLabel\(incomingRequestCount\(items, state\.user\?\.id\)\);/, "the People tab shows the incoming count");
+  assert.match(pageSource, /<span id="friends-label">People<\/span>/, "the People tab label can carry the count");
+});
+
+await check("the quiet line counts people who can see my location now", () => {
+  const now = Date.parse("2026-12-03T12:00:00Z");
+  const friendships = [
+    { id: 1, status: "accepted", requester_id: 9, receiver_id: 2 },
+    { id: 2, status: "accepted", requester_id: 9, receiver_id: 3 },
+    { id: 3, status: "accepted", requester_id: 9, receiver_id: 4 },
+    { id: 4, status: "pending", requester_id: 9, receiver_id: 5 },
+  ];
+  const live = { friendship_id: 1, direction: "to_friend", is_active: true, expires_at: null };
+  const shares = [
+    live,
+    { friendship_id: 2, direction: "to_friend", is_active: false, expires_at: null },
+    { friendship_id: 3, direction: "mutual", is_active: true, expires_at: "2026-12-03T11:00:00Z" },
+    { friendship_id: 1, direction: "mutual", is_active: true, expires_at: null },
+    { friendship_id: 4, direction: "to_friend", is_active: true, expires_at: null },
+    { friendship_id: 2, direction: "from_friend", is_active: true, expires_at: null },
+  ];
+  assert.equal(visibleToCount(shares, friendships, now), 1, "one active, unexpired, accepted friend; paused, expired, pending and friend-to-me shares do not count");
+  assert.equal(visibleToCount([], friendships, now), 0, "no shares, no one can see");
+  assert.equal(
+    visibleToCount([{ ...live, friendship_id: 3, expires_at: "2026-12-03T13:00:00Z" }], friendships, now),
+    1,
+    "a share that has not expired yet counts",
+  );
+  assert.equal(visibleToText(0), "", "no line when nobody can see my location");
+  assert.equal(visibleToText(1), "1 person can see your location now.");
+  assert.equal(visibleToText(3), "3 people can see your location now.");
+  assert.ok(
+    pageSource.includes('<p id="shares-now" class="muted small hidden"></p>'),
+    "the line starts hidden under Who can see me",
+  );
+  assert.ok(
+    appSource.includes('visibleLine.classList.toggle("hidden", !visible);'),
+    "renderShares shows and hides the line",
+  );
 });
 
 console.log(`sharing UI checks passed: ${passed}`);

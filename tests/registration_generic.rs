@@ -58,6 +58,7 @@ async fn a_taken_email_gets_the_generic_sign_up_answer() {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         }];
         store.next_user_id = 2;
     }

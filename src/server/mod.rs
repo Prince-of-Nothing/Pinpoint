@@ -24,21 +24,29 @@ mod admin_handlers;
 mod auth_handlers;
 mod diagnostic_handlers;
 mod email_handlers;
+mod events;
+mod guards;
 mod handlers;
 mod locations_handlers;
+mod logs;
 mod mail;
 mod messages_handlers;
-mod migrations;
+pub mod migrations;
 mod oauth_handlers;
 mod offline_handlers;
+mod security_events;
+mod shutdown;
 mod state;
 mod status;
 mod usernames;
 mod users_handlers;
 mod web_handlers;
 
+pub use guards::{guard, RequestLimits};
 pub use handlers::health;
 pub use handlers::sync_status;
+pub use logs::init_logs;
+pub use shutdown::shutdown_signal;
 pub use state::{AppState, ServiceKind, Store, StoredSession};
 pub use status::routes as status_routes;
 
@@ -126,18 +134,8 @@ pub async fn session_auth(
     // address is never stored.
     if let Some(limit) = state::auth_limit(req.uri().path()) {
         let ip = rate_limit_client(&req, state.trust_proxy);
-        // With Postgres the counter is shared, so two auth replicas cannot
-        // each grant the full allowance. Without it, keep the local window.
-        let wait = match &state.pg {
-            Some(pool) => {
-                state
-                    .auth_rate
-                    .allow_shared(pool, req.uri().path(), &ip, limit)
-                    .await
-            }
-            None => state.auth_rate.allow(req.uri().path(), &ip, limit),
-        };
-        if let Some(wait) = wait {
+        if let Some(wait) = state.throttle_auth(req.uri().path(), &ip, limit).await {
+            security_events::record(security_events::Signal::RateLimited, None, req.uri().path());
             return rate_limited(wait, "Too many attempts. Try again later.");
         }
     }
@@ -148,23 +146,7 @@ pub async fn session_auth(
             // A deactivated or deleted account must not keep using an old
             // session. Admin deactivation also revokes sessions; this check
             // covers stale caches and other replicas.
-            // A account created moments ago by another service is not in this
-            // replica's periodic snapshot yet, so ask Postgres when the cache misses.
-            let cached = {
-                let store = state
-                    .store
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                store.find_user_by_id(session.user_id).map(|u| u.is_active)
-            };
-            let active = match cached {
-                Some(active) => active,
-                None => state
-                    .sql_user_is_active(session.user_id)
-                    .await
-                    .unwrap_or(false),
-            };
-            if !active {
+            if !state.account_is_active(session.user_id).await {
                 return next.run(req).await;
             }
             // A sign-in, registration, recovery or provider callback starts a new
@@ -183,6 +165,11 @@ pub async fn session_auth(
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("");
                 if csrf != session.csrf_token {
+                    security_events::record(
+                        security_events::Signal::CsrfRejected,
+                        Some(session.user_id),
+                        req.uri().path(),
+                    );
                     return (
                         StatusCode::FORBIDDEN,
                         Json(json!({"error": {"code": "CSRF_FAILED", "message": "Invalid CSRF token."}})),
@@ -191,7 +178,12 @@ pub async fn session_auth(
                 }
             }
             if unsafe_method && !starts_session && req.uri().path().starts_with("/api/") {
-                if let Some(wait) = state.auth_rate.allow_write(session.user_id) {
+                if let Some(wait) = state.throttle_write(session.user_id).await {
+                    security_events::record(
+                        security_events::Signal::RateLimited,
+                        Some(session.user_id),
+                        req.uri().path(),
+                    );
                     return rate_limited(wait, "Too many writes. Try again later.");
                 }
             }
@@ -213,6 +205,11 @@ pub async fn session_auth(
                 && req.uri().path().starts_with("/api/")
                 && !password_change_path(req.uri().path())
             {
+                security_events::record(
+                    security_events::Signal::Denied,
+                    Some(session.user_id),
+                    req.uri().path(),
+                );
                 return (
                     StatusCode::FORBIDDEN,
                     Json(json!({"error": {"code": "PASSWORD_CHANGE_REQUIRED", "message": "Change the temporary password before continuing."}})),
@@ -250,11 +247,37 @@ pub async fn map_rate_limit(
 ) -> axum::response::Response {
     if let Some((bucket, limit)) = state::map_limit(req.uri().path()) {
         let ip = rate_limit_client(&req, state.trust_proxy);
-        if let Some(wait) = state.auth_rate.allow(bucket, &ip, limit) {
+        if let Some(wait) = state.throttle_shared(bucket, &ip, limit).await {
+            security_events::record(security_events::Signal::RateLimited, None, req.uri().path());
             return rate_limited(wait, "Too many map requests. Try again later.");
         }
     }
     next.run(req).await
+}
+
+/// Log the requests that handlers refuse with 403 or 429. It sits inside the session
+/// layer, so the signed-in user is known when there is one. The refusals that
+/// `session_auth` and `map_rate_limit` make before any handler runs are logged there.
+async fn log_denials(
+    req: axum::http::Request<axum::body::Body>,
+    next: Next,
+) -> axum::response::Response {
+    let actor = req
+        .extensions()
+        .get::<CurrentUser>()
+        .map(|user| user.user_id);
+    let route = req.uri().path().to_owned();
+    let response = next.run(req).await;
+    match response.status() {
+        StatusCode::FORBIDDEN => {
+            security_events::record(security_events::Signal::Denied, actor, &route);
+        }
+        StatusCode::TOO_MANY_REQUESTS => {
+            security_events::record(security_events::Signal::RateLimited, actor, &route);
+        }
+        _ => {}
+    }
+    response
 }
 
 /// Privacy: logs never include query strings (search terms, coordinates).
@@ -298,7 +321,7 @@ pub async fn converge(
 
 /// 429 with the `Retry-After` seconds RFC 6585 asks for, so a well-behaved
 /// client waits for the window instead of retrying immediately.
-fn rate_limited(retry_after_secs: u64, message: &str) -> axum::response::Response {
+pub(crate) fn rate_limited(retry_after_secs: u64, message: &str) -> axum::response::Response {
     let mut res = (
         StatusCode::TOO_MANY_REQUESTS,
         Json(json!({"error": {"code": "RATE_LIMITED", "message": message}})),
@@ -374,7 +397,7 @@ pub fn router(state: AppState) -> Router {
     let app_state = state.clone();
     let map_state = state.clone();
     let session_state = state.clone();
-    auth_router()
+    let app = auth_router()
         .merge(users_router())
         .merge(locations_router())
         .merge(messages_router())
@@ -385,97 +408,31 @@ pub fn router(state: AppState) -> Router {
         .merge(offline_router())
         .route("/", get(web_handlers::index))
         .route("/privacy", get(web_handlers::privacy))
-        .route("/app.js", get(web_handlers::app_js))
-        .route("/message-crypto.js", get(web_handlers::message_crypto_js))
-        .route("/map.js", get(web_handlers::map_js))
-        .route("/nav.js", get(web_handlers::nav_js))
-        .route("/drawer-dismiss.js", get(web_handlers::drawer_dismiss_js))
-        .route("/search-shortcut.js", get(web_handlers::search_shortcut_js))
-        .route("/measure.js", get(web_handlers::measure_js))
-        .route("/server-address.js", get(web_handlers::server_address_js))
-        .route("/services.js", get(web_handlers::services_js))
-        .route("/guidance.js", get(web_handlers::guidance_js))
-        .route("/map-layers.js", get(web_handlers::map_layers_js))
-        .route("/sharing.js", get(web_handlers::sharing_js))
-        .route("/appearance.js", get(web_handlers::appearance_js))
-        .route("/admin.js", get(web_handlers::admin_js))
-        .route("/admin/overview.js", get(web_handlers::admin_overview_js))
-        .route("/admin/users.js", get(web_handlers::admin_users_js))
-        .route(
-            "/admin/diagnostics.js",
-            get(web_handlers::admin_diagnostics_js),
-        )
-        .route("/admin/audit.js", get(web_handlers::admin_audit_js))
         .route("/app.css", get(web_handlers::app_css))
         .route("/favicon.svg", get(web_handlers::favicon))
         .route("/favicon.ico", get(web_handlers::favicon))
         .route("/manifest.webmanifest", get(web_handlers::manifest))
-        .route("/vendor/maplibre-gl.js", get(web_handlers::maplibre_js))
-        .route(
-            "/vendor/maplibre-gl-worker.mjs",
-            get(web_handlers::maplibre_worker),
-        )
-        .route("/vendor/maplibre-gl.css", get(web_handlers::maplibre_css))
-        .route(
-            "/vendor/maplibre-gl.LICENSE.txt",
-            get(web_handlers::maplibre_license),
-        )
-        .route("/vendor/pmtiles.js", get(web_handlers::pmtiles_js))
-        .route(
-            "/vendor/pmtiles.LICENSE.txt",
-            get(web_handlers::pmtiles_license),
-        )
-        .route("/map-assets/map.js", get(web_handlers::map_foundation_js))
-        .route("/map-assets/style.json", get(web_handlers::map_style_json))
-        .route("/map-assets/README.md", get(web_handlers::map_readme))
-        .route(
-            "/map-assets/fixtures/README.md",
-            get(web_handlers::map_fixture_readme),
-        )
         .route(
             "/map-assets/fixtures/monaco.pmtiles",
             get(web_handlers::map_fixture),
         )
         // Offline search, pack manager and service worker.
-        .route("/offline-search.js", get(web_handlers::offline_search_js))
-        .route("/offline.js", get(web_handlers::offline_js))
-        .route("/offline-catalog.js", get(web_handlers::offline_catalog_js))
         .route("/sw.js", get(web_handlers::service_worker))
-        .route("/map-assets/search.js", get(web_handlers::search_js))
-        .route("/vendor/sqlite3.mjs", get(web_handlers::sqlite_module))
-        .route("/vendor/sqlite3.wasm", get(web_handlers::sqlite_wasm))
         // Pack-manager demo and its fixture, served under /app/ so the
         // service-worker precache and relative imports resolve.
         .route("/app/offline-demo.html", get(web_handlers::offline_demo))
-        .route("/app/offline-demo.js", get(web_handlers::offline_demo_js))
-        .route("/app/offline.css", get(web_handlers::offline_css))
-        .route("/app/offline.js", get(web_handlers::offline_js))
-        .route(
-            "/app/offline-catalog.js",
-            get(web_handlers::offline_catalog_js),
-        )
-        .route(
-            "/app/fixtures/offline-pack/manifest.json",
-            get(web_handlers::offline_manifest),
-        )
-        .route(
-            "/app/fixtures/offline-pack/manifest-broken.json",
-            get(web_handlers::offline_manifest_broken),
-        )
-        .route(
-            "/app/fixtures/offline-pack/LICENSE.txt",
-            get(web_handlers::offline_license),
-        )
         // Aliases used by the demo and the service-worker precache.
-        .route("/map/map.js", get(web_handlers::map_foundation_js))
-        .route("/map/style.json", get(web_handlers::map_style_json))
         .route(
             "/map/fixtures/monaco.pmtiles",
             get(web_handlers::map_fixture),
         )
+        .route("/vendor/sqlite3.wasm", get(web_handlers::sqlite_wasm))
+        .merge(web_handlers::module_routes())
+        .merge(web_handlers::cached_routes())
         .route("/health", get(handlers::health))
         .route("/api/v1/sync-status", get(handlers::sync_status))
         .with_state(state)
+        .layer(axum::middleware::from_fn(log_denials))
         .layer(axum::middleware::from_fn_with_state(app_state, converge))
         .layer(axum::middleware::from_fn_with_state(
             map_state,
@@ -484,9 +441,11 @@ pub fn router(state: AppState) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             session_state,
             session_auth,
-        ))
-        // Outermost, so 401/403 shorts from the layers above still get them.
-        .layer(axum::middleware::from_fn(security_headers))
+        ));
+    // Guards sit outside the handler layers, so a panic or an oversized body below them
+    // still gets a JSON answer. Security headers are outermost, so 401/403 shorts from
+    // the layers above still get them.
+    guard(app, RequestLimits::default()).layer(axum::middleware::from_fn(security_headers))
 }
 
 /// Auth service routes (`/api/v1/auth/*`). Independently scalable.
@@ -560,6 +519,7 @@ pub fn messages_router() -> Router<AppState> {
             "/api/v1/messages/:friend_id",
             get(messages_handlers::thread),
         )
+        .route("/api/v1/messages/stream", get(events::messages_stream))
 }
 
 /// Offline pack download routes (`/offline/packs/*`): the committed manifest
@@ -694,6 +654,7 @@ pub fn locations_router() -> Router<AppState> {
             "/api/v1/locations/emergency/:id",
             patch(locations_handlers::resolve_emergency),
         )
+        .route("/api/v1/locations/stream", get(events::locations_stream))
 }
 
 /// Map service routes (`/map/*`): tile proxy + attribution + health.
@@ -764,6 +725,11 @@ pub mod map_handlers {
         url_pattern: &'static str,
         attribution: &'static str,
     }
+
+    /// Attribution sent with every tile in a header. Header values must be ASCII in the
+    /// current `http` crate, so the copyright sign is written "(c)". The JSON attribution
+    /// keeps the sign.
+    const TILE_ATTRIBUTION_HEADER: &str = "(c) OpenStreetMap contributors";
 
     fn tile_cache() -> &'static Mutex<TileCacheMap> {
         TILE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
@@ -842,16 +808,22 @@ pub mod map_handlers {
         {
             if cached.inserted.elapsed() < TILE_TTL {
                 let mut headers = HeaderMap::new();
-                headers.insert(header::CONTENT_TYPE, "image/png".parse().unwrap());
+                headers.insert(
+                    header::CONTENT_TYPE,
+                    axum::http::HeaderValue::from_static("image/png"),
+                );
                 headers.insert(
                     header::CACHE_CONTROL,
-                    "public, max-age=3600".parse().unwrap(),
+                    axum::http::HeaderValue::from_static("public, max-age=3600"),
                 );
                 headers.insert(
                     "X-Data-Attribution",
-                    "© OpenStreetMap contributors".parse().unwrap(),
+                    axum::http::HeaderValue::from_static(TILE_ATTRIBUTION_HEADER),
                 );
-                headers.insert("X-Tile-Source", cached.source.parse().unwrap());
+                headers.insert(
+                    "X-Tile-Source",
+                    axum::http::HeaderValue::from_static(cached.source),
+                );
                 return (StatusCode::OK, headers, cached.bytes.clone()).into_response();
             }
         }
@@ -911,16 +883,22 @@ pub mod map_handlers {
                                     );
                                 }
                                 let mut headers = HeaderMap::new();
-                                headers.insert(header::CONTENT_TYPE, "image/png".parse().unwrap());
+                                headers.insert(
+                                    header::CONTENT_TYPE,
+                                    axum::http::HeaderValue::from_static("image/png"),
+                                );
                                 headers.insert(
                                     header::CACHE_CONTROL,
-                                    "public, max-age=3600".parse().unwrap(),
+                                    axum::http::HeaderValue::from_static("public, max-age=3600"),
                                 );
                                 headers.insert(
                                     "X-Data-Attribution",
-                                    "© OpenStreetMap contributors".parse().unwrap(),
+                                    axum::http::HeaderValue::from_static(TILE_ATTRIBUTION_HEADER),
                                 );
-                                headers.insert("X-Tile-Source", "self-hosted".parse().unwrap());
+                                headers.insert(
+                                    "X-Tile-Source",
+                                    axum::http::HeaderValue::from_static("self-hosted"),
+                                );
                                 return (StatusCode::OK, headers, bytes).into_response();
                             }
                         }
@@ -969,18 +947,21 @@ pub mod map_handlers {
                                 );
                             }
                             let mut headers = HeaderMap::new();
-                            headers.insert(header::CONTENT_TYPE, "image/png".parse().unwrap());
+                            headers.insert(
+                                header::CONTENT_TYPE,
+                                axum::http::HeaderValue::from_static("image/png"),
+                            );
                             headers.insert(
                                 header::CACHE_CONTROL,
-                                "public, max-age=3600".parse().unwrap(),
+                                axum::http::HeaderValue::from_static("public, max-age=3600"),
                             );
                             headers.insert(
                                 "X-Data-Attribution",
-                                "© OpenStreetMap contributors".parse().unwrap(),
+                                axum::http::HeaderValue::from_static(TILE_ATTRIBUTION_HEADER),
                             );
                             headers.insert(
                                 "X-Tile-Source",
-                                header::HeaderValue::from_str(source.name).unwrap(),
+                                header::HeaderValue::from_static(source.name),
                             );
                             return (StatusCode::OK, headers, bytes).into_response();
                         }
@@ -1448,6 +1429,16 @@ pub mod map_handlers {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn the_tile_attribution_header_is_a_valid_header_value() {
+            assert!(
+                TILE_ATTRIBUTION_HEADER
+                    .parse::<axum::http::HeaderValue>()
+                    .is_ok(),
+                "{TILE_ATTRIBUTION_HEADER} is not a valid header value"
+            );
+        }
 
         #[test]
         fn mode_parsing_is_strict() {

@@ -13,6 +13,35 @@ fn new_account_nonce() -> String {
     format!("{:032x}", rand::random::<u128>())
 }
 
+/// What saving a password change found. Only `Saved` changed anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasswordSaved {
+    /// The new hash is in PostgreSQL and in this replica's memory.
+    Saved,
+    /// The account no longer holds the hash the request verified.
+    Stale,
+    /// The account does not exist.
+    Missing,
+    /// The database write failed; nothing changed.
+    Unavailable,
+}
+
+/// Replace a stored password hash only if the stored hash and must-change flag still
+/// match what the caller verified. Returns false and changes nothing otherwise.
+fn swap_password_hash(
+    stored_hash: &mut Option<String>,
+    must_change: &mut bool,
+    verified: (Option<&str>, bool),
+    new_hash: String,
+) -> bool {
+    if stored_hash.as_deref() != verified.0 || *must_change != verified.1 {
+        return false;
+    }
+    *stored_hash = Some(new_hash);
+    *must_change = false;
+    true
+}
+
 impl AppState {
     pub(super) async fn load_users(&self, store: &mut Store) -> bool {
         let Some(pool) = &self.pg else {
@@ -41,13 +70,15 @@ impl AppState {
             Option<String>,
             Option<String>,
             Option<String>,
-        )> = sqlx::query_as(sql)
-            .fetch_all(pool)
-            .await
-            .unwrap_or_default();
-        if rows.is_empty() {
-            return false;
-        }
+        )> = match sqlx::query_as(sql).fetch_all(pool).await {
+            Ok(rows) => rows,
+            Err(error) => {
+                // A failed read keeps the last good store. An empty table is a valid state
+                // (every account erased), and the other domains must still reload from it.
+                tracing::warn!("could not load users; keeping the last good store: {error}");
+                return false;
+            }
+        };
         // Chosen usernames live in their own column and load in a separate query,
         // so a database without migration 19 (or without the column grant) still
         // loads every account. Those accounts keep their generated names.
@@ -63,6 +94,15 @@ impl AppState {
         // database that has not applied it yet still loads every account.
         let nonces: std::collections::HashMap<i64, String> =
             sqlx::query_as::<_, (i64, String)>("SELECT id, account_nonce FROM pinpoint_users")
+                .fetch_all(pool)
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .collect();
+        // The admin-reset flag arrived in migration 24. Load it separately so a
+        // database that has not applied it yet still loads every account.
+        let admin_resets: std::collections::HashMap<i64, bool> =
+            sqlx::query_as::<_, (i64, bool)>("SELECT id, admin_reset_pending FROM pinpoint_users")
                 .fetch_all(pool)
                 .await
                 .unwrap_or_default()
@@ -104,6 +144,7 @@ impl AppState {
                 role,
                 is_active,
                 must_change_password,
+                admin_reset_pending: admin_resets.get(&id).copied().unwrap_or(false),
                 password_hash,
                 totp_secret,
                 mfa_enabled,
@@ -143,9 +184,11 @@ impl AppState {
             return;
         }
         for u in &store.users {
-            let _ = sqlx::query("INSERT INTO pinpoint_users (id, email, full_name, role, is_active, must_change_password, password_hash, totp_secret, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key, recovery_code_hash, identity_subject, account_nonce) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, full_name = EXCLUDED.full_name, role = EXCLUDED.role, is_active = EXCLUDED.is_active, must_change_password = EXCLUDED.must_change_password, password_hash = EXCLUDED.password_hash, totp_secret = EXCLUDED.totp_secret, mfa_enabled = EXCLUDED.mfa_enabled, mfa_last_step = EXCLUDED.mfa_last_step, failed_login_attempts = EXCLUDED.failed_login_attempts, locked_until = EXCLUDED.locked_until, auth_method = EXCLUDED.auth_method, public_key = EXCLUDED.public_key, identity_subject = EXCLUDED.identity_subject")
+            if let Err(error) = sqlx::query("INSERT INTO pinpoint_users (id, email, full_name, role, is_active, must_change_password, password_hash, totp_secret, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key, recovery_code_hash, identity_subject, account_nonce) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, full_name = EXCLUDED.full_name, role = EXCLUDED.role, is_active = EXCLUDED.is_active, must_change_password = EXCLUDED.must_change_password, password_hash = EXCLUDED.password_hash, totp_secret = EXCLUDED.totp_secret, mfa_enabled = EXCLUDED.mfa_enabled, mfa_last_step = EXCLUDED.mfa_last_step, failed_login_attempts = EXCLUDED.failed_login_attempts, locked_until = EXCLUDED.locked_until, auth_method = EXCLUDED.auth_method, public_key = EXCLUDED.public_key, identity_subject = EXCLUDED.identity_subject")
                 .bind(u.id).bind(&u.email).bind(&u.full_name).bind(&u.role).bind(u.is_active).bind(u.must_change_password).bind(&u.password_hash).bind(&u.totp_secret).bind(u.mfa_enabled).bind(u.mfa_last_step as i64).bind(u.failed_login_attempts as i32).bind(&u.locked_until).bind(&u.auth_method).bind(&u.public_key).bind(&u.recovery_code_hash).bind(&u.identity_subject).bind(&u.account_nonce)
-                .execute(&mut **tx).await;
+                .execute(&mut **tx).await {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
         // NOTE: no delete-missing for users. Two services write this table
         // (Auth upserts here, Users inserts via direct SQL); a stale Auth
@@ -156,7 +199,7 @@ impl AppState {
         // The sequence only exists after migration 11/12. Guard the lookup so
         // a database that skipped those migrations still persists every other
         // table in this transaction instead of aborting on a missing relation.
-        let _ = sqlx::query(
+        if let Err(error) = sqlx::query(
             r#"DO $$ BEGIN
                    IF to_regclass('pinpoint_user_id_seq') IS NOT NULL THEN
                        EXECUTE 'SELECT setval(''pinpoint_user_id_seq'', GREATEST((SELECT COALESCE(MAX(id), 0) + 1 FROM pinpoint_users), (SELECT last_value FROM pinpoint_user_id_seq) + 1), false)';
@@ -164,7 +207,9 @@ impl AppState {
                END $$"#,
         )
         .execute(&mut **tx)
-        .await;
+        .await {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
     }
 
     /// Direct user insert for the users service (Auth owns `pinpoint_users`
@@ -377,7 +422,44 @@ impl AppState {
         }
     }
 
-    /// Direct user update; no-op when DB unreachable/in-memory mode.
+    /// Gives a new account its random handle and stores it. The unique index on
+    /// the username column settles races between replicas, and a candidate that
+    /// is already taken in memory is skipped. Returns "" when no handle could be
+    /// stored; the account then keeps the name derived from its id, as before.
+    pub async fn new_account_handle(&self, id: i64) -> String {
+        let taken: std::collections::HashSet<String> = {
+            let store = self
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            store
+                .users
+                .iter()
+                .map(|u| crate::server::usernames::effective(u).to_ascii_lowercase())
+                .collect()
+        };
+        for _ in 0..8 {
+            let candidate = crate::server::usernames::new_handle();
+            if taken.contains(&candidate) {
+                continue;
+            }
+            match self.sql_set_username(id, &candidate).await {
+                Ok(()) => return candidate,
+                Err(crate::server::usernames::SaveError::Taken) => continue,
+                Err(crate::server::usernames::SaveError::Unavailable) => break,
+            }
+        }
+        tracing::warn!(
+            account = id,
+            "no random handle could be stored; the account keeps its generated name"
+        );
+        String::new()
+    }
+
+    /// Save an admin's profile, role, activity and rotation changes in one statement,
+    /// so they land together or not at all. `None` leaves a field as it is. Returns
+    /// `false` when the row could not be written. In-memory mode has no row to write,
+    /// so it reports success.
     pub async fn sql_update_user(
         &self,
         id: i64,
@@ -385,41 +467,50 @@ impl AppState {
         role: Option<&str>,
         is_active: Option<bool>,
         must_change_password: Option<bool>,
-    ) {
-        let Some(pool) = &self.pg else { return };
-        if let Some(n) = full_name {
-            let _ = sqlx::query("UPDATE pinpoint_users SET full_name=$1 WHERE id=$2")
-                .bind(n)
-                .bind(id)
-                .execute(pool)
-                .await;
-        }
-        if let Some(r) = role {
-            let _ = sqlx::query("UPDATE pinpoint_users SET role=$1 WHERE id=$2")
-                .bind(r)
-                .bind(id)
-                .execute(pool)
-                .await;
-        }
-        if let Some(a) = is_active {
-            let _ = sqlx::query("UPDATE pinpoint_users SET is_active=$1 WHERE id=$2")
-                .bind(a)
-                .bind(id)
-                .execute(pool)
-                .await;
-        }
-        if let Some(flag) = must_change_password {
-            let _ = sqlx::query("UPDATE pinpoint_users SET must_change_password=$1 WHERE id=$2")
-                .bind(flag)
-                .bind(id)
-                .execute(pool)
-                .await;
+    ) -> bool {
+        let Some(pool) = &self.pg else { return true };
+        sqlx::query(
+            "UPDATE pinpoint_users SET \
+                full_name = COALESCE($2, full_name), \
+                role = COALESCE($3, role), \
+                is_active = COALESCE($4, is_active), \
+                must_change_password = COALESCE($5, must_change_password) \
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(full_name)
+        .bind(role)
+        .bind(is_active)
+        .bind(must_change_password)
+        .execute(pool)
+        .await
+        .map(|_| true)
+        .unwrap_or_else(|error| {
+            tracing::error!(%error, "could not save an account update in PostgreSQL");
+            false
+        })
+    }
+
+    /// Whether an account may keep using a session: its cached row when this
+    /// replica has one, otherwise Postgres (an account created moments ago by
+    /// another service is not in this replica's periodic snapshot yet). An
+    /// unknown or unreadable account fails closed.
+    pub async fn account_is_active(&self, id: i64) -> bool {
+        let cached = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .find_user_by_id(id)
+            .map(|u| u.is_active);
+        match cached {
+            Some(active) => active,
+            None => self.sql_user_is_active(id).await.unwrap_or(false),
         }
     }
 
     /// Whether the account is active, read from Postgres. `None` without a
     /// database, when there is no such row, or when the read fails.
-    pub async fn sql_user_is_active(&self, id: i64) -> Option<bool> {
+    async fn sql_user_is_active(&self, id: i64) -> Option<bool> {
         let pool = self.pg.as_ref()?;
         sqlx::query_scalar::<_, bool>("SELECT is_active FROM pinpoint_users WHERE id=$1")
             .bind(id)
@@ -502,7 +593,7 @@ impl AppState {
             return true;
         };
         sqlx::query(
-            "UPDATE pinpoint_users SET password_hash=$2, must_change_password=true, failed_login_attempts=0, locked_until=NULL, totp_secret=CASE WHEN $3 THEN NULL ELSE totp_secret END, mfa_enabled=CASE WHEN $3 THEN false ELSE mfa_enabled END, mfa_last_step=CASE WHEN $3 THEN 0 ELSE mfa_last_step END WHERE id=$1",
+            "UPDATE pinpoint_users SET password_hash=$2, must_change_password=true, admin_reset_pending=true, failed_login_attempts=0, locked_until=NULL, totp_secret=CASE WHEN $3 THEN NULL ELSE totp_secret END, mfa_enabled=CASE WHEN $3 THEN false ELSE mfa_enabled END, mfa_last_step=CASE WHEN $3 THEN 0 ELSE mfa_last_step END WHERE id=$1",
         )
         .bind(id)
         .bind(password_hash)
@@ -512,15 +603,91 @@ impl AppState {
         .is_ok()
     }
 
+    /// Save a self-service or forced password change: PostgreSQL first (a compare-and-set
+    /// on the hash the request verified), then this replica's memory. See `PasswordSaved`.
+    pub async fn change_password_hash(
+        &self,
+        id: i64,
+        verified: (Option<&str>, bool),
+        new_hash: String,
+    ) -> PasswordSaved {
+        let (verified_hash, verified_must_change) = verified;
+        let present = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .users
+            .iter()
+            .any(|u| u.id == id);
+        if !present {
+            return PasswordSaved::Missing;
+        }
+        match self
+            .sql_set_password_hash(id, verified_hash, &new_hash)
+            .await
+        {
+            Ok(true) => {}
+            Ok(false) => return PasswordSaved::Stale,
+            Err(error) => {
+                tracing::error!(%error, "sign-in change could not be saved");
+                return PasswordSaved::Unavailable;
+            }
+        }
+        let mut store = self
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(user) = store.users.iter_mut().find(|u| u.id == id) else {
+            return PasswordSaved::Missing;
+        };
+        if swap_password_hash(
+            &mut user.password_hash,
+            &mut user.must_change_password,
+            (verified_hash, verified_must_change),
+            new_hash,
+        ) {
+            // The person chose their own password, so the admin-reset notice ends.
+            user.admin_reset_pending = false;
+            PasswordSaved::Saved
+        } else {
+            PasswordSaved::Stale
+        }
+    }
+
+    /// Self-service or forced password change. The row is written only while it still
+    /// holds the hash the request verified (`verified`, `None` when there was none), so
+    /// two changes racing each other cannot both land. `Ok(false)` means the row has
+    /// moved on; `Err` means the write failed and nothing changed. In-memory mode has no
+    /// row to write, so it reports success.
+    pub async fn sql_set_password_hash(
+        &self,
+        id: i64,
+        verified: Option<&str>,
+        new_hash: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let Some(pool) = &self.pg else {
+            return Ok(true);
+        };
+        let result = sqlx::query(
+            "UPDATE pinpoint_users SET password_hash=$3, must_change_password=false, admin_reset_pending=false              WHERE id=$1 AND password_hash IS NOT DISTINCT FROM $2",
+        )
+        .bind(id)
+        .bind(verified)
+        .bind(new_hash)
+        .execute(pool)
+        .await?;
+        Ok(result.rows_affected() == 1)
+    }
+
     /// Direct user delete; no-op in in-memory mode (store handles it).
     ///
-    /// Delete the account row and every row that references it. Statements run
-    /// independently on purpose: a restricted runtime role, an append-only
-    /// audit policy, or one optional table must never abort the cleanup and
-    /// leave the account usable. Failures are logged by domain only (never
-    /// credentials or coordinates). If the user row cannot be physically
-    /// removed because of a foreign key, its personal fields are scrubbed and
-    /// the account is disabled instead.
+    /// Delete the account row and every row that references it, in one transaction.
+    /// The account row is locked first, so a child row that another service is
+    /// inserting cannot appear after the cleanup has looked. Each statement runs in
+    /// a savepoint: a restricted role or an append-only table must never abort the
+    /// rest of the cleanup. Failures are logged by domain only (never credentials or
+    /// coordinates). If the user row still cannot be removed, its personal fields are
+    /// scrubbed and the account is disabled instead.
     pub async fn sql_delete_user(&self, id: i64) {
         // Tombstone first: a persist that snapshotted the store just before
         // this call must not upsert the account back afterwards.
@@ -529,6 +696,24 @@ impl AppState {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(id);
         let Some(pool) = &self.pg else { return };
+        let mut tx = match pool.begin().await {
+            Ok(tx) => tx,
+            Err(error) => {
+                tracing::warn!("delete user {id}: could not start the cleanup: {error}");
+                return;
+            }
+        };
+        // Lock the account row before any child row goes. A child insert from another
+        // service (a location publish, a share) takes a key-share lock on this row
+        // through its foreign key, so it waits here and then fails once the row is gone.
+        if let Err(error) = sqlx::query("SELECT id FROM pinpoint_users WHERE id=$1 FOR UPDATE")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+        {
+            tracing::warn!("delete user {id}: could not lock the account row: {error}");
+            return;
+        }
         let statements = [
             // Shares owned by the user, or attached to a friendship involving
             // the user, must go before the friendship/user rows.
@@ -543,6 +728,7 @@ impl AppState {
             ("message-keys", "DELETE FROM pinpoint_message_keys WHERE user_id=$1"),
             ("diagnostic-reports", "DELETE FROM pinpoint_diagnostic_reports WHERE user_id=$1"),
             ("sessions", "DELETE FROM pinpoint_sessions WHERE user_id=$1"),
+            ("email-changes", "DELETE FROM pinpoint_email_changes WHERE user_id=$1"),
             ("admin-audit", "DELETE FROM pinpoint_admin_audit WHERE actor_id=$1"),
             // The JSONB rollback snapshot can predate normalized deletes; drop
             // it so a restart cannot restore the erased account.
@@ -550,13 +736,13 @@ impl AppState {
             ("user", "DELETE FROM pinpoint_users WHERE id=$1"),
         ];
         for (domain, statement) in statements {
-            match sqlx::query(statement).bind(id).execute(pool).await {
-                Ok(result) if result.rows_affected() > 0 => {
-                    eprintln!("delete user {id}: {domain} rows={}", result.rows_affected());
+            match in_savepoint(&mut tx, sqlx::query(statement).bind(id)).await {
+                Ok(rows) if rows > 0 => {
+                    tracing::info!("delete user {id}: {domain} rows={rows}");
                 }
                 Ok(_) => {}
                 Err(error) => {
-                    eprintln!("delete user {id}: {domain} cleanup failed: {error}");
+                    tracing::warn!("delete user {id}: {domain} cleanup failed: {error}");
                     // Least-privilege roles may hold UPDATE but not DELETE.
                     let fallback = match domain {
                         "sessions" => Some(
@@ -569,32 +755,246 @@ impl AppState {
                             "UPDATE pinpoint_admin_audit SET actor_id=0, actor_username='deleted', detail=NULL WHERE actor_id=$1",
                         ),
                         "user" => Some(
-                            "UPDATE pinpoint_users SET email=concat('deleted-', id, '@erased.invalid'), full_name='Deleted user', role='resident', is_active=false, must_change_password=false, password_hash=NULL, totp_secret=NULL, mfa_enabled=false, mfa_last_step=0, failed_login_attempts=0, locked_until=NULL, auth_method='deleted', public_key=NULL, recovery_code_hash=NULL, identity_subject=NULL WHERE id=$1",
+                            "UPDATE pinpoint_users SET email=concat('deleted-', id, '@erased.invalid'), full_name='Deleted user', username='', role='resident', is_active=false, must_change_password=false, password_hash=NULL, totp_secret=NULL, mfa_enabled=false, mfa_last_step=0, failed_login_attempts=0, locked_until=NULL, auth_method='deleted', public_key=NULL, recovery_code_hash=NULL, identity_subject=NULL WHERE id=$1",
                         ),
                         _ => None,
                     };
                     if let Some(fallback) = fallback {
-                        match sqlx::query(fallback).bind(id).execute(pool).await {
-                            Ok(result) => eprintln!(
-                                "delete user {id}: {domain} fallback rows={}",
-                                result.rows_affected()
-                            ),
+                        match in_savepoint(&mut tx, sqlx::query(fallback).bind(id)).await {
+                            Ok(rows) => {
+                                tracing::info!("delete user {id}: {domain} fallback rows={rows}")
+                            }
                             Err(error) => {
-                                eprintln!("delete user {id}: {domain} fallback failed: {error}")
+                                tracing::warn!(
+                                    "delete user {id}: {domain} fallback failed: {error}"
+                                )
                             }
                         }
                     }
                 }
             }
         }
+        // Shared rate-limit counters for the account. The keys are digests, so the rows
+        // are found by key rather than by a join.
+        let [write_key, message_key, mfa_key] = self.account_rate_keys(id);
+        let limits = sqlx::query(
+            "DELETE FROM pinpoint_rate_limits WHERE bucket_key = $1 OR bucket_key = $2 OR bucket_key = $3",
+        )
+        .bind(write_key)
+        .bind(message_key)
+        .bind(mfa_key);
+        match in_savepoint(&mut tx, limits).await {
+            Ok(rows) if rows > 0 => tracing::info!("delete user {id}: rate-limits rows={rows}"),
+            Ok(_) => {}
+            Err(error) => tracing::warn!("delete user {id}: rate-limits cleanup failed: {error}"),
+        }
         match sqlx::query_as::<_, (i64,)>("SELECT id FROM pinpoint_users WHERE id=$1")
             .bind(id)
-            .fetch_optional(pool)
+            .fetch_optional(&mut *tx)
             .await
         {
-            Ok(Some(_)) => eprintln!("delete user {id}: user row retained after scrub"),
+            Ok(Some(_)) => tracing::warn!("delete user {id}: user row retained after scrub"),
             Ok(None) => {}
-            Err(error) => eprintln!("delete user {id}: verification failed: {error}"),
+            Err(error) => tracing::warn!("delete user {id}: verification failed: {error}"),
         }
+        if let Err(error) = tx.commit().await {
+            tracing::warn!("delete user {id}: the cleanup did not commit: {error}");
+        }
+    }
+
+    /// Erase an account everywhere: the in-memory rows ([`Store::erase_users`]),
+    /// every session, and the Postgres rows ([`AppState::sql_delete_user`]).
+    /// Admin removal and self-service deletion both end here, so an erased
+    /// account leaves the same things behind however it was deleted.
+    ///
+    /// Returns the account's public handle for the admin audit trail (never its
+    /// email or legal name), or `None` when no such account exists.
+    pub async fn erase_account(&self, id: i64) -> Option<String> {
+        let handle = {
+            let mut store = self
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let handle = crate::server::usernames::effective(store.find_user_by_id(id)?);
+            store.erase_users(&std::collections::HashSet::from([id]));
+            handle
+        };
+        self.delete_user_sessions(id).await;
+        self.sql_delete_user(id).await;
+        Some(handle)
+    }
+}
+
+/// Run one statement in a savepoint. A failure undoes that statement only, so the rest
+/// of the account cleanup still runs and the outer transaction stays usable.
+async fn in_savepoint(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    query: sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
+) -> Result<u64, sqlx::Error> {
+    use sqlx::Acquire as _;
+    let mut step = tx.begin().await?;
+    match query.execute(&mut *step).await {
+        Ok(result) => {
+            step.commit().await?;
+            Ok(result.rows_affected())
+        }
+        Err(error) => {
+            let _ = step.rollback().await;
+            Err(error)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user(id: i64, username: &str) -> User {
+        User {
+            id,
+            username: username.into(),
+            account_nonce: String::new(),
+            email: format!("user{id}@example.invalid"),
+            full_name: format!("User {id}"),
+            role: "resident".into(),
+            is_active: true,
+            must_change_password: false,
+            password_hash: None,
+            totp_secret: None,
+            mfa_enabled: false,
+            mfa_last_step: 0,
+            failed_login_attempts: 0,
+            locked_until: None,
+            auth_method: "email".into(),
+            public_key: None,
+            recovery_code_hash: None,
+            identity_subject: None,
+            admin_reset_pending: false,
+        }
+    }
+
+    #[test]
+    fn erasing_an_account_revokes_its_sessions_and_tombstones_the_id() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let state = AppState::new();
+            state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .users = vec![user(1, ""), user(2, "river-fox")];
+            let (gone, _) = state.create_session(2, "email", false).await;
+            let (kept, _) = state.create_session(1, "email", false).await;
+
+            let handle = state.erase_account(2).await;
+
+            assert_eq!(
+                handle.as_deref(),
+                Some("river-fox"),
+                "the audit trail gets the handle, never the email or name"
+            );
+            assert!(state.get_session(&gone).await.is_none());
+            assert!(
+                state.get_session(&kept).await.is_some(),
+                "other accounts keep their sessions"
+            );
+            assert!(state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .find_user_by_id(2)
+                .is_none());
+            assert!(
+                state
+                    .deleted_users
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .contains(&2),
+                "a stale snapshot must not write the account back"
+            );
+        });
+    }
+
+    #[test]
+    fn erasing_an_account_that_does_not_exist_changes_nothing() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let state = AppState::new();
+            state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .users = vec![user(1, "")];
+            let (sid, _) = state.create_session(1, "email", false).await;
+
+            assert_eq!(state.erase_account(99).await, None);
+
+            assert!(state.get_session(&sid).await.is_some());
+            assert!(state
+                .deleted_users
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_empty());
+        });
+    }
+
+    #[test]
+    fn an_unknown_account_is_not_active() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let state = AppState::new();
+            {
+                let mut store = state
+                    .store
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                store.users = vec![user(1, "")];
+                let mut off = user(2, "");
+                off.is_active = false;
+                store.users.push(off);
+            }
+            assert!(state.account_is_active(1).await);
+            assert!(!state.account_is_active(2).await, "deactivated");
+            assert!(
+                !state.account_is_active(3).await,
+                "an account no replica knows fails closed"
+            );
+        });
+    }
+
+    #[test]
+    fn password_swap_only_happens_when_the_verified_state_still_holds() {
+        let mut hash = Some("old".to_string());
+        let mut must_change = false;
+        assert!(swap_password_hash(
+            &mut hash,
+            &mut must_change,
+            (Some("old"), false),
+            "new".to_string()
+        ));
+        assert_eq!(hash.as_deref(), Some("new"));
+        assert!(!must_change);
+
+        // Another request replaced the hash while this one was hashing: refuse.
+        let mut hash = Some("other".to_string());
+        assert!(!swap_password_hash(
+            &mut hash,
+            &mut must_change,
+            (Some("old"), false),
+            "new".to_string()
+        ));
+        assert_eq!(hash.as_deref(), Some("other"));
+
+        // A must-change flag set after verification also blocks the swap.
+        let mut hash = Some("old".to_string());
+        let mut must_change = true;
+        assert!(!swap_password_hash(
+            &mut hash,
+            &mut must_change,
+            (Some("old"), false),
+            "new".to_string()
+        ));
+        assert!(must_change);
+        assert_eq!(hash.as_deref(), Some("old"));
     }
 }

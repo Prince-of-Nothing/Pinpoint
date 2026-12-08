@@ -104,16 +104,16 @@ PRs and `CHANGELOG.md`.
 Captured with `PINPOINT_SCREENSHOT_DRAWER=1 PINPOINT_SCREENSHOT_SIZE=<WxH>`
 from the debug desktop binary; they show the three responsive placements.
 
-- [Wide side panel](../assets/native-drawer-wide-panel.png) — 1200 px: the
+- [Wide side panel](https://github.com/Prince-of-Nothing/Pinpoint/releases/download/v3.0.0/native-drawer-wide-panel.png) — 1200 px: the
   drawer reserves the right column and the map/details area shrinks.
-- [Narrow overlay](../assets/native-drawer-overlay.png) — 900 px: the drawer
+- [Narrow overlay](https://github.com/Prince-of-Nothing/Pinpoint/releases/download/v3.0.0/native-drawer-overlay.png) — 900 px: the drawer
   overlays the right edge without squeezing the map.
-- [Mobile bottom sheet](../assets/native-drawer-mobile-sheet.png) — 700 px:
+- [Mobile bottom sheet](https://github.com/Prince-of-Nothing/Pinpoint/releases/download/v3.0.0/native-drawer-mobile-sheet.png) — 700 px:
   the drawer stays a bottom sheet below the 820 pt breakpoint.
 
 ## Native About evidence
 
-- [Map shortcuts card](../assets/native-about-shortcuts.png) — desktop About
+- [Map shortcuts card](https://github.com/Prince-of-Nothing/Pinpoint/releases/download/v3.0.0/native-about-shortcuts.png) — desktop About
   lists `+ / =`, `-`, `0`, `F`, `L` and `R`; captured with
   `PINPOINT_SCREENSHOT_SCREEN=about` (About is reached from Profile).
 
@@ -122,9 +122,9 @@ from the debug desktop binary; they show the three responsive placements.
 Captured from the served web client with a live Chromium viewport (Playwright,
 headless). The drawer state was read from `getComputedStyle` at capture time.
 
-- [Side panel at 1280×720](../assets/web-drawer-side-panel.png) — the drawer is
+- [Side panel at 1280×720](https://github.com/Prince-of-Nothing/Pinpoint/releases/download/v3.0.0/web-drawer-side-panel.png) — the drawer is
   `position: absolute`, `left: 900px`, `width: 380px`, spanning the right column.
-- [Bottom sheet at 700×720](../assets/web-drawer-bottom-sheet.png) — the drawer
+- [Bottom sheet at 700×720](https://github.com/Prince-of-Nothing/Pinpoint/releases/download/v3.0.0/web-drawer-bottom-sheet.png) — the drawer
   is full width (`left/right: 0`), bottom-anchored above the tab bar, with the
   grab handle visible.
 

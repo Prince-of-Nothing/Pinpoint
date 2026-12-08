@@ -352,7 +352,7 @@ pub fn render_map_with(
             };
             ui.label(
                 RichText::new(format!("{lat:.5}, {lon:.5}"))
-                    .size(10.0)
+                    .size(12.0)
                     .color(theme::MUTED),
             );
             if ui.button("Directions from here").clicked() {
@@ -759,11 +759,11 @@ pub fn render_map_with(
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new("Map data © OpenStreetMap contributors (ODbL)")
-                    .size(10.0)
+                    .size(12.0)
                     .color(theme::MUTED),
             );
             ui.hyperlink_to(
-                RichText::new(OSM_COPYRIGHT_URL).size(10.0),
+                RichText::new(OSM_COPYRIGHT_URL).size(12.0),
                 OSM_COPYRIGHT_URL,
             );
         });
@@ -873,7 +873,7 @@ fn draw_location_list(
                 ui.add_space(20.0);
                 ui.label(
                     RichText::new(&loc.precision_level)
-                        .size(10.0)
+                        .size(12.0)
                         .color(precision_color),
                 );
             });
@@ -899,10 +899,10 @@ fn draw_location_list(
                         crate::models::compass_label(b),
                         loc.updated_at
                     ))
-                    .size(10.0)
+                    .size(12.0)
                     .color(theme::MUTED),
                 );
-                ui.colored_label(fresh_color, RichText::new(format!("● {fresh}")).size(10.0));
+                ui.colored_label(fresh_color, RichText::new(format!("● {fresh}")).size(12.0));
                 if ui.button("★ Save").clicked() {
                     let store = crate::bookmarks::BookmarkStore::default_location();
                     store.add(&loc.user_name, loc.latitude, loc.longitude);

@@ -57,6 +57,7 @@ async fn wrong_totp_codes_lock_the_account_even_with_the_right_password() {
             public_key: None,
             recovery_code_hash: None,
             identity_subject: None,
+            admin_reset_pending: false,
         }];
         store.next_user_id = 2;
     }

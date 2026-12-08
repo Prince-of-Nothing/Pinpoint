@@ -14,27 +14,41 @@ impl PinpointAppUI {
     fn draw_emergency_body(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.heading("Emergency");
         ui.add_space(4.0);
-        theme::caption(ui, "Alerts are visible to every accepted friend.");
+        theme::caption(
+            ui,
+            "Only friends with an active share from you can see an alert.",
+        );
         ui.add_space(10.0);
         theme::card(ui, |ui| {
             theme::card_title(ui, "Send alert");
             ui.colored_label(
                 theme::DANGER,
-                RichText::new("Notifies all accepted friends and activates every share.")
-                    .size(13.0),
+                RichText::new(
+                    "Sends an alert and your location to the friends you share with. \
+                     Paused shares stay paused.",
+                )
+                .size(13.0),
+            );
+            theme::caption(
+                ui,
+                "Pinpoint is not an emergency service. In an emergency, call your local emergency number.",
             );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.emergency_lat)
-                        .hint_text("Latitude")
-                        .desired_width(110.0),
-                );
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.emergency_lon)
-                        .hint_text("Longitude")
-                        .desired_width(110.0),
-                );
+                theme::labelled_field(ui, "Latitude", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.emergency.lat)
+                            .hint_text("e.g. 41.89")
+                            .desired_width(110.0),
+                    )
+                });
+                theme::labelled_field(ui, "Longitude", |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.emergency.lon)
+                            .hint_text("e.g. -87.63")
+                            .desired_width(110.0),
+                    )
+                });
             });
             ui.add_space(4.0);
             let alert = egui::Button::new(
@@ -44,9 +58,9 @@ impl PinpointAppUI {
             )
             .fill(theme::DANGER)
             .stroke(egui::Stroke::NONE);
-            // The first tap only asks for confirmation. An alert notifies every
-            // accepted friend and turns on every share, so it must not fire on
-            // a single accidental tap.
+            // The first tap only asks for confirmation. An alert goes to the
+            // friends you share with and publishes your location, so it must not
+            // fire on a single accidental tap.
             let confirm_id = egui::Id::new("emergency_confirming");
             let confirming = ui.data(|d| d.get_temp::<bool>(confirm_id).unwrap_or(false));
             if !confirming {
@@ -56,7 +70,7 @@ impl PinpointAppUI {
             } else {
                 ui.label(
                     RichText::new(
-                        "Send it now? This notifies every accepted friend and turns on every share.",
+                        "Send it now? This sends your location to the friends you share with. Paused shares stay paused.",
                     )
                     .size(13.0)
                     .color(theme::DANGER),
@@ -66,8 +80,8 @@ impl PinpointAppUI {
                     if ui.add(alert).clicked() {
                         ui.data_mut(|d| d.insert_temp(confirm_id, false));
                         if let (Ok(lat), Ok(lon)) = (
-                            self.emergency_lat.trim().parse::<f64>(),
-                            self.emergency_lon.trim().parse::<f64>(),
+                            self.emergency.lat.trim().parse::<f64>(),
+                            self.emergency.lon.trim().parse::<f64>(),
                         ) {
                             self.spawn_action(PendingAction::TriggerEmergency { lat, lon }, ctx);
                         } else {

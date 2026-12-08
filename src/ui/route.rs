@@ -225,6 +225,12 @@ impl RoutePlan {
     }
 
     pub fn share_text(&self) -> String {
+        self.share_text_at(chrono::Local::now().fixed_offset())
+    }
+
+    /// The share text, with the arrival time worked out from `now`. Taking the
+    /// clock as a value keeps the time testable.
+    pub fn share_text_at(&self, now: chrono::DateTime<chrono::FixedOffset>) -> String {
         let Some(route) = self.selected_route() else {
             return "Pinpoint route".to_string();
         };
@@ -250,6 +256,10 @@ impl RoutePlan {
                 &route.summary
             }
         );
+        let eta = eta_line(now, route.duration_s);
+        if !eta.is_empty() {
+            let _ = writeln!(out, "{eta}");
+        }
         for step in &route.steps {
             let distance = step
                 .distance_m
@@ -288,6 +298,20 @@ pub fn format_duration(seconds: f64) -> String {
     } else {
         format!("{} h {} min", minutes / 60, minutes % 60)
     }
+}
+
+/// `ETA 14:12 (in 12 min)`: the local arrival time if the trip starts at `now`.
+/// Empty when the duration is not a usable number, so no ETA is shared.
+pub fn eta_line(now: chrono::DateTime<chrono::FixedOffset>, duration_s: f64) -> String {
+    if !duration_s.is_finite() || duration_s < 0.0 {
+        return String::new();
+    }
+    let arrival = now + chrono::Duration::seconds(duration_s.round() as i64);
+    format!(
+        "ETA {} (in {})",
+        arrival.format("%H:%M"),
+        format_duration(duration_s)
+    )
 }
 
 /// Google Maps directions URL for the current plan.
@@ -410,29 +434,30 @@ impl super::PinpointAppUI {
     /// is the current Android/desktop fallback; a real LocationManager bridge
     /// can replace it without touching this loop.
     pub(crate) fn tick_navigation(&mut self) {
-        if !self.route_plan.following {
-            self.route_plan.nav_distance_m = None;
+        if !self.route_planner.plan.following {
+            self.route_planner.plan.nav_distance_m = None;
             return;
         }
         let now = std::time::Instant::now();
         if self
-            .route_nav_last_fix
+            .route_planner
+            .nav_last_fix
             .map(|last| now.duration_since(last).as_secs_f64() < 1.0)
             .unwrap_or(false)
         {
             return;
         }
-        self.route_nav_last_fix = Some(now);
+        self.route_planner.nav_last_fix = Some(now);
         let Some((lat, lon, accuracy)) = self.app.locate() else {
-            if !self.route_nav_gps_warned {
-                self.route_nav_gps_warned = true;
+            if !self.route_planner.nav_gps_warned {
+                self.route_planner.nav_gps_warned = true;
                 self.app.set_error(Some(
                     "Navigation is waiting for a GPS fix (no fix available).".to_string(),
                 ));
             }
             return;
         };
-        self.route_nav_gps_warned = false;
+        self.route_planner.nav_gps_warned = false;
         let data = self.app.data();
         let mut d = data.lock().unwrap();
         let (user_id, user_name) = d
@@ -454,22 +479,27 @@ impl super::PinpointAppUI {
         d.map_zoom = d.map_zoom.max(15);
         drop(d);
 
-        let next = self
-            .route_plan
-            .selected_route()
-            .map(|route| next_navigation_step(self.route_plan.next_step, route, lat, lon));
+        let next =
+            self.route_planner.plan.selected_route().map(|route| {
+                next_navigation_step(self.route_planner.plan.next_step, route, lat, lon)
+            });
         if let Some(next) = next {
-            self.route_plan.next_step = next;
+            self.route_planner.plan.next_step = next;
         }
-        self.route_plan.nav_distance_m = self
-            .route_plan
-            .selected_route()
-            .and_then(|route| next_navigation_distance(route, self.route_plan.next_step, lat, lon));
+        self.route_planner.plan.nav_distance_m =
+            self.route_planner.plan.selected_route().and_then(|route| {
+                next_navigation_distance(route, self.route_planner.plan.next_step, lat, lon)
+            });
 
-        if self.route_plan.next_stop < self.route_plan.stops.len() {
-            if let Some(stop) = self.route_plan.stops.get(self.route_plan.next_stop) {
+        if self.route_planner.plan.next_stop < self.route_planner.plan.stops.len() {
+            if let Some(stop) = self
+                .route_planner
+                .plan
+                .stops
+                .get(self.route_planner.plan.next_stop)
+            {
                 if haversine_m(lat, lon, stop.lat, stop.lon) < 60.0 {
-                    self.route_plan.next_stop += 1;
+                    self.route_planner.plan.next_stop += 1;
                 }
             }
         }
@@ -490,17 +520,17 @@ impl super::PinpointAppUI {
                 distance_m: None,
             };
             self.app.data().lock().unwrap().selected_place = Some(place.clone());
-            self.mobile_selected_place = Some(place);
-            self.place_focus = true;
+            self.shell.selected_place = Some(place);
+            self.shell.place_focus = true;
             self.center_map_at(latitude, longitude);
             tracing::info!("bookmark tapped");
             return;
         }
         let click = { self.app.data().lock().unwrap().map_click.take() };
         if let Some((lat, lon)) = click {
-            if self.route_plan.open {
-                self.route_plan.destination = Some(RoutePoint::new(lat, lon, "Map tap"));
-                self.route_plan.error = None;
+            if self.route_planner.plan.open {
+                self.route_planner.plan.destination = Some(RoutePoint::new(lat, lon, "Map tap"));
+                self.route_planner.plan.error = None;
             } else {
                 self.spawn_action(super::PendingAction::Reverse { lat, lon }, ctx);
             }
@@ -518,24 +548,25 @@ impl super::PinpointAppUI {
                 d.route_error.clone(),
             )
         };
-        if seq == self.route_result_seq {
+        if seq == self.route_planner.result_seq {
             return;
         }
-        self.route_result_seq = seq;
-        self.route_plan.routes = routes;
-        self.route_plan.selected = 0;
-        self.route_plan.following = false;
-        self.route_plan.next_step = self
-            .route_plan
+        self.route_planner.result_seq = seq;
+        self.route_planner.plan.routes = routes;
+        self.route_planner.plan.selected = 0;
+        self.route_planner.plan.following = false;
+        self.route_planner.plan.next_step = self
+            .route_planner
+            .plan
             .selected_route()
             .map(initial_navigation_step)
             .unwrap_or(0);
-        self.route_plan.nav_distance_m = None;
-        self.route_plan.error = error;
+        self.route_planner.plan.nav_distance_m = None;
+        self.route_planner.plan.error = error;
         let app_data = self.app.data();
         let mut data = app_data.lock().unwrap();
-        self.route_plan.apply_selected(&mut data);
-        self.route_plan.show();
+        self.route_planner.plan.apply_selected(&mut data);
+        self.route_planner.plan.show();
     }
 
     /// Draw the route planner as a floating sheet. `top` is the map's top
@@ -547,18 +578,18 @@ impl super::PinpointAppUI {
         compact: bool,
         top: f32,
     ) {
-        if !self.route_plan.open {
+        if !self.route_planner.plan.open {
             return;
         }
-        let blocked = self.crash_dialog.is_some()
-            || self.update_dialog_open
-            || self.share_sheet.is_some()
-            || self.mobile_publish_open
-            || self.mobile_selected_place.is_some()
+        let blocked = self.crash.dialog.is_some()
+            || self.updates.dialog_open
+            || self.sharing.sheet.is_some()
+            || self.shell.publish_open
+            || self.shell.selected_place.is_some()
             || self.recovery_code_visible();
         if super::escape_dismisses(ctx.input(|i| i.key_pressed(egui::Key::Escape)), blocked) {
-            self.route_plan.open = false;
-            self.route_plan.focus = false;
+            self.route_planner.plan.open = false;
+            self.route_planner.plan.focus = false;
             return;
         }
         let (map_center, my_location) = {
@@ -572,8 +603,8 @@ impl super::PinpointAppUI {
             )
         };
         let selected_place = self.selected_place();
-        let navigation_status = self.route_plan.navigation_status();
-        let mut plan = self.route_plan.clone();
+        let navigation_status = self.route_planner.plan.navigation_status();
+        let mut plan = self.route_planner.plan.clone();
         let outcome = Self::draw_route_sheet_view(
             ctx,
             &mut plan,
@@ -641,10 +672,10 @@ impl super::PinpointAppUI {
         if let Some(url) = outcome.external {
             let _ = webbrowser::open(&url);
         }
-        self.route_plan = plan;
+        self.route_planner.plan = plan;
         let app_data = self.app.data();
         let mut data = app_data.lock().unwrap();
-        self.route_plan.apply_selected(&mut data);
+        self.route_planner.plan.apply_selected(&mut data);
     }
 
     pub(crate) fn draw_route_sheet_view(
@@ -935,7 +966,7 @@ impl super::PinpointAppUI {
                             ui.separator();
                             ui.label(
                                 RichText::new("© OpenStreetMap contributors")
-                                    .size(10.0)
+                                    .size(12.0)
                                     .color(muted),
                             );
                         });
@@ -965,11 +996,11 @@ impl super::PinpointAppUI {
     /// Spawn a backend route request for the current plan.
     pub(crate) fn request_route(&mut self, plan: &RoutePlan, ctx: &egui::Context) {
         if !plan.has_endpoints() {
-            self.route_plan.error = Some("Set both A and B before routing.".into());
+            self.route_planner.plan.error = Some("Set both A and B before routing.".into());
             return;
         }
         let (Some(origin), Some(destination)) = (&plan.origin, &plan.destination) else {
-            self.route_plan.error = Some("Set both A and B before routing.".into());
+            self.route_planner.plan.error = Some("Set both A and B before routing.".into());
             return;
         };
         self.spawn_action(
@@ -1002,6 +1033,28 @@ mod tests {
             summary: "Main".into(),
             legs: vec![],
         }
+    }
+
+    #[test]
+    fn eta_names_the_local_arrival_time_and_the_wait() {
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-02T14:00:00+02:00").unwrap();
+        assert_eq!(eta_line(now, 735.0), "ETA 14:12 (in 12 min)");
+        assert_eq!(eta_line(now, 5_400.0), "ETA 15:30 (in 1 h 30 min)");
+        assert_eq!(eta_line(now, 0.0), "ETA 14:00 (in 0 min)");
+        assert_eq!(eta_line(now, f64::NAN), "", "no duration, no ETA");
+        assert_eq!(eta_line(now, -5.0), "", "a negative duration is not shared");
+    }
+
+    #[test]
+    fn share_text_carries_the_eta_for_the_selected_route() {
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-02T14:00:00+02:00").unwrap();
+        let plan = RoutePlan {
+            routes: vec![route(9_000.0)],
+            ..RoutePlan::default()
+        };
+        let text = plan.share_text_at(now);
+        assert!(text.contains("ETA 14:10 (in 10 min)"), "{text}");
+        assert!(text.contains("Pinpoint route"), "{text}");
     }
 
     #[test]

@@ -53,6 +53,10 @@ Examples: backend framework, real-time transport (WebSockets vs. MQTT), authenti
 | 0025 | [Encryption at Rest for Private Notes](./0025-note-encryption-at-rest.md) | Accepted |
 | 0026 | [Opt-in Satellite Imagery, Terrain and 3D Buildings on the Web Map](./0026-opt-in-satellite-and-terrain-layers.md) | Accepted |
 | 0027 | [TOTP Uses HMAC-SHA1 for Authenticator App Compatibility](./0027-totp-hmac-sha1.md) | Accepted |
+| 0028 | [Handlers Reach Storage Through AppState Operations](./0028-handlers-reach-storage-through-app-state.md) | Accepted |
+| 0029 | [Finish Moving Persistence Behind AppState Incrementally](./0029-incremental-persistence-after-app-state.md) | Proposed |
+| 0030 | [Live Updates Over Server-Sent Events](./0030-live-updates-over-server-sent-events.md) | Accepted |
+| 0031 | [Android Uses GameActivity So TalkBack Can Read the UI](./0031-android-gameactivity-for-talkback.md) | Proposed |
 
 See the table above; the current architecture summary is in
 [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md). Design and SDLC context is in the

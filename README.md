@@ -2,13 +2,20 @@
 
 **A privacy-first location-sharing platform for trusted friends.**
 
+[Docs](docs/README.md) · [Wiki](https://github.com/Prince-of-Nothing/Pinpoint/wiki) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Accessibility](ACCESSIBILITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
+
 Friendship does not grant access to anyone's location: each person explicitly
 chooses who can see them, at what precision, and for how long. Every share can
 be revoked, and recipients can see whether a location is fresh or stale.
 
-**Current release: [3.1.1](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/RELEASE_NOTES.md)** - thesis demo, not
-production-hardened. See the functional-state matrix and per-item
+**Current release: [4.0.0](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/RELEASE_NOTES.md)** - in active development and
+not yet production-hardened. See the functional-state matrix and per-item
 `[FEATURE]` / `[FIX]` flags in the release notes.
+
+**Privacy, plainly:** messages are end to end encrypted. Location sharing is
+not: the server stores each user's latest location so it can enforce shares
+and precision, and the operator can read it. Your shares are still limited by
+direction, precision and expiry. See [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ---
 
@@ -50,12 +57,13 @@ production-hardened. See the functional-state matrix and per-item
   APKs come from the release workflow, and a physical AArch64 device run is
   still pending.
 - **Consent model** — directional, precision-scoped (`exact` / `approximate` /
-  `city_only`), purpose-bound, expiring, revocable; enforced server-side.
+  `city_only`), with an optional label and expiry, pausable and revocable; enforced
+  server-side.
 - **Privacy** — no trackers, no analytics, no raw IP storage, no IP/WebRTC
   geolocation; local-only web assets (no Google Fonts/CDNs); ODbL attribution
   everywhere. The only automatic non-Pinpoint request is a once-a-day,
   opt-out GitHub release check (ADR-0015).
-- **Postgres persistence** - migrations 1-18, verified against live Postgres 16:
+- **Postgres persistence** - migrations 1-24, verified against live Postgres 16:
   a registered user and published location survived a server restart, and the
   split diagnostics/admin ports shared sessions, reports and audit rows.
 - **OSM self-hosting** — `PINPOINT_TILE_URL`, `PINPOINT_NOMINATIM_URL`,
@@ -66,6 +74,9 @@ production-hardened. See the functional-state matrix and per-item
 an iOS build, and physical AArch64
 device validation. See the [roadmap](https://github.com/Prince-of-Nothing/Pinpoint/wiki/Roadmap) and
 [`RELEASE_NOTES.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/RELEASE_NOTES.md).
+
+**Accessibility:** the native Android client cannot yet be used with TalkBack. The known
+gaps and the planned order of fixes are in [`ACCESSIBILITY.md`](ACCESSIBILITY.md).
 
 ---
 
@@ -137,8 +148,9 @@ the key secrets and caveats.
 ```bash
 docker compose up --build -d
 # gateway → http://127.0.0.1:8000/ (the web app)  · diagnostics /api/v1/diagnostics/ · admin API /api/v1/admin/ (local only)
-# first boot: wait until the services have created their tables, then apply
-# the least-privilege grants and the cross-domain foreign keys as superuser:
+# first boot: the `migrate` service creates the schema as the pinpoint_migrator role and
+# exits; the services start after it. Then apply the least-privilege grants and the
+# cross-domain foreign keys as superuser (an existing database: see docs/DEPLOYMENT.md):
 docker exec -i pinpoint-db psql -U pinpoint -d pinpoint < db/02-grants.sql
 docker exec -i pinpoint-db psql -U pinpoint -d pinpoint < db/init/03-fks.sql
 # Alice/Bob as real headless clients:
@@ -214,6 +226,10 @@ MIT © 2026 Pinpoint. Map data © OpenStreetMap contributors, ODbL.
 
 ## Contributing
 
-Small PRs, conventional commits, docs in the same PR. Security changes need a
-regression test and a fail-closed test. Commits are authored by the repository
-owner only — no co-author trailers (see `CONTRIBUTING.md`).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and the pull request checklist,
+and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for expected behaviour. Keep pull requests
+small, and put docs in the same PR. Security changes need a regression test and a
+fail-closed test. Commit subjects carry a type flag such as `[FIX] area: ...` (see
+[COMMIT_RULES.md](COMMIT_RULES.md)). Commits are authored by the repository owner only,
+with no co-author trailers. Report vulnerabilities privately as described in
+[SECURITY.md](SECURITY.md).

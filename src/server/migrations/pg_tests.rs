@@ -9,7 +9,7 @@ use std::str::FromStr;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
 
-use super::{apply_migrations, MIGRATIONS};
+use super::{apply_migrations, pending_migrations, MIGRATIONS};
 
 /// A throwaway database with two service-like roles, `a` and `b`.
 struct Fixture {
@@ -28,11 +28,20 @@ impl Fixture {
             .connect_with(admin_options.clone())
             .await
             .expect("admin connection");
+        // Tests in this binary run in parallel. Two fixtures started in the same clock tick
+        // would share a role name, so the tag carries a process-wide counter as well.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let tag = format!("{}_{}", std::process::id(), nanos % 1_000_000_000);
+        let sequence = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tag = format!(
+            "{}_{}_{}",
+            std::process::id(),
+            nanos % 1_000_000_000,
+            sequence
+        );
         let fixture = Self {
             admin,
             admin_options,
@@ -324,5 +333,86 @@ async fn two_replicas_share_one_auth_rate_limit() {
 
     a.close().await;
     b.close().await;
+    fx.drop_all().await;
+}
+
+/// SQLSTATE for "permission denied" and "must be owner of table".
+fn denied(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(|db| db.code())
+        .is_some_and(|code| code == "42501")
+}
+
+/// The migrator (role a) owns the schema. A service role (role b) that only has
+/// data rights cannot create or alter anything. This is the rule the separate
+/// migrator role exists to enforce.
+#[tokio::test]
+async fn a_service_role_cannot_change_the_schema() {
+    let Some(fx) = Fixture::create().await else {
+        eprintln!("skipped: PINPOINT_TEST_PG_ADMIN_URL is not set");
+        return;
+    };
+    let migrator = fx.as_role(0).await;
+    assert_eq!(apply_migrations(&migrator).await, all_versions());
+
+    // The service role keeps only data rights: no CREATE on the schema.
+    let db = fx.admin_in_database().await;
+    sqlx::query(&format!(
+        "REVOKE CREATE ON SCHEMA public FROM {}",
+        fx.roles[1]
+    ))
+    .execute(&db)
+    .await
+    .unwrap();
+    let service = fx.as_role(1).await;
+
+    // Data rights still work: reads and writes on a table the migrator made.
+    sqlx::query("SELECT count(*) FROM pinpoint_users")
+        .execute(&service)
+        .await
+        .expect("the service role can read its data");
+
+    let create = sqlx::query("CREATE TABLE pp_service_made (id INT)")
+        .execute(&service)
+        .await
+        .expect_err("a service role may not create tables");
+    assert!(denied(&create), "{create}");
+
+    let alter = sqlx::query("ALTER TABLE pinpoint_users ADD COLUMN pp_extra INT")
+        .execute(&service)
+        .await
+        .expect_err("a service role may not alter a table it does not own");
+    assert!(denied(&alter), "{alter}");
+
+    let drop = sqlx::query("DROP TABLE pinpoint_users")
+        .execute(&service)
+        .await
+        .expect_err("a service role may not drop a table it does not own");
+    assert!(denied(&drop), "{drop}");
+
+    // Nothing is missing, so the service has nothing to do at boot.
+    assert!(pending_migrations(&service).await.is_empty());
+
+    migrator.close().await;
+    service.close().await;
+    db.close().await;
+    fx.drop_all().await;
+}
+
+/// A fresh database is missing every migration. The check reads the version table
+/// without DDL, so a service can run it. After the migrator applies the schema
+/// nothing is pending.
+#[tokio::test]
+async fn pending_migrations_are_empty_only_after_the_migrator_applies_everything() {
+    let Some(fx) = Fixture::create().await else {
+        eprintln!("skipped: PINPOINT_TEST_PG_ADMIN_URL is not set");
+        return;
+    };
+    let migrator = fx.as_role(0).await;
+    assert_eq!(pending_migrations(&migrator).await, all_versions());
+    assert_eq!(apply_migrations(&migrator).await, all_versions());
+    assert!(pending_migrations(&migrator).await.is_empty());
+    migrator.close().await;
     fx.drop_all().await;
 }

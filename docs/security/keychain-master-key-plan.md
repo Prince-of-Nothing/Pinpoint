@@ -1,7 +1,36 @@
 # Plan: keep the fallback keychain master key out of the app-data folder
 
-Status: **follow-up plan, not implemented.** This is finding F-10 in
-[threat-model-publish-readiness.md](threat-model-publish-readiness.md).
+Status: **Windows, Linux and Android are built. Android still needs a device run.
+macOS refuses the file fallback.** This is finding F-10 in
+[threat-model-publish-readiness.md](threat-model-publish-readiness.md) and is
+tracked as SEC-47 (issue #705).
+
+Decisions from the owner, 2026-12-04 and 2026-12-05:
+
+- **Windows: stricter.** No file fallback. Without Windows Credential Manager
+  the app writes no secret to the app-data folder and keeps its key in memory.
+  The fallback is refused in `open_fallback` (`src/security/keychain.rs`), and
+  its test checks that no folder or key file is created. An earlier DPAPI blob
+  design was built and then replaced by this one.
+- **Linux: passphrase at launch.** Used when no Secret Service is available.
+  The master key is derived from the passphrase with Argon2id (crate defaults)
+  and a random salt in `keychain.salt`. A check entry proves the passphrase on
+  later opens. The launch screen is `src/ui/keychain_gate.rs`. It was tested
+  with unit tests on Windows only. It has not been run on a Linux desktop.
+  Losing the passphrase means losing the keychain. Nothing recovers it.
+- **Android: wait for the secure Keystore.** Built: the master key is wrapped by
+  an AES-GCM key in Android Keystore. Only `master.key.wrapped` is written to the
+  app sandbox. The Java side is `KeystoreWrapper.java`, and the Rust bridge is
+  `platform::android_keystore_wrap` and `_unwrap`. It type-checks for
+  `aarch64-linux-android`, and the wrapping logic has tests on Windows with a
+  stand-in wrapper. It still needs a run on a device, and its Keystore behaviour
+  is unverified until then.
+- **macOS:** the file fallback is refused, as plan step 1 says. Without the
+  macOS Keychain no secret is stored on disk.
+
+A legacy `master.key` in `%USERPROFILE%\.pinpoint` from an earlier build is no
+longer read. The app does not delete them. The
+owner can remove them by hand once they are sure they are not needed.
 
 ## What happens today
 

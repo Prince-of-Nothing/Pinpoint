@@ -8,7 +8,11 @@ import { readFile } from "node:fs/promises";
 const source = await readFile("web/app/app.js", "utf8");
 
 assert.match(source, /const SOCIAL_POLL_MS = 30_000;/, "poll every 30 s like the native client");
-assert.match(source, /setInterval\(pollSocial, SOCIAL_POLL_MS\);/, "the poll must be scheduled");
+assert.match(
+  source,
+  /if \(!liveOpen\.locations\) pollSocial\(\);/,
+  "the 30 s timer must poll only while the locations stream is down (ADR 0030)",
+);
 assert.match(
   source,
   /addEventListener\("visibilitychange", \(\) => \{\s*if \(!document\.hidden\) pollAll\(\);/,
@@ -52,7 +56,7 @@ function harness({ hidden = false, focusIn = null, fail = false, friendsLayer = 
   };
   const pollSocial = new Function(
     "state", "api", "$", "document", "renderFriends", "renderShares", "renderLocations", "mapApi",
-    `let socialPollBusy = false;\n${body}\nreturn pollSocial;`,
+    `let socialPollBusy = false;\nlet socialPollQueued = false;\n${body}\nreturn pollSocial;`,
   )(
     state,
     api,
@@ -143,6 +147,17 @@ function harness({ hidden = false, focusIn = null, fail = false, friendsLayer = 
   await run;
   assert.deepEqual(h.rendered.markers, []);
   assert.equal(h.rendered.locations.length, 1);
+}
+
+// A signal that arrives during a refresh is queued and answered once it ends.
+{
+  const h = harness();
+  const first = h.pollSocial();
+  await h.pollSocial();
+  h.release();
+  await first;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(h.calls.length, 6, "the queued signal must run one more refresh");
 }
 
 console.log("PASS  friends/sharing poll refreshes visible data and keeps focus and offline state");

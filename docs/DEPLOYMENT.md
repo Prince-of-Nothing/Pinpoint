@@ -1,8 +1,8 @@
 # Deployment guide — Pinpoint
 
-**Current release:** 3.1.1 · **Stack:** one Rust crate (`pinpoint-desktop`) with an Axum server, a desktop client, an Android app and a web client served by the same server.
+**Current release:** 4.0.0 · **Stack:** one Rust crate (`pinpoint-desktop`) with an Axum server, a desktop client, an Android app and a web client served by the same server.
 
-Release assets: the signed universal Android APK, `pinpoint-desktop-linux-x64-3.1.1.zip`, `pinpoint-desktop-macos-3.1.1.zip`, `pinpoint-desktop-windows-x64-3.1.1.zip`, `pinpoint-server-linux-x64-3.1.1.zip`, `pinpoint-server-macos-3.1.1.zip`, and `pinpoint-server-windows-x64-3.1.1.zip`. The macOS desktop ZIP contains an unsigned `Pinpoint.app` bundle with Info.plist/icns; the Linux desktop ZIP contains the binary, `pinpoint.desktop` and icon. All server zips include the web client; run one and open `http://127.0.0.1:8080/`. The tag workflow builds the Windows ZIPs on `windows-latest`, Linux on `ubuntu-latest` and macOS on `macos-latest`; each job runs the built server and checks `/health`, `/` and `/privacy`, Linux launches the desktop under Xvfb, and macOS opens the app bundle before packaging.
+Release assets: the signed universal Android APK, `pinpoint-desktop-linux-x64-4.0.0.zip`, `pinpoint-desktop-macos-4.0.0.zip`, `pinpoint-desktop-windows-x64-4.0.0.zip`, `pinpoint-server-linux-x64-4.0.0.zip`, `pinpoint-server-macos-4.0.0.zip`, and `pinpoint-server-windows-x64-4.0.0.zip`. The macOS desktop ZIP contains an unsigned `Pinpoint.app` bundle with Info.plist/icns; the Linux desktop ZIP contains the binary, `pinpoint.desktop` and icon. All server zips include the web client; run one and open `http://127.0.0.1:8080/`. The tag workflow builds the Windows ZIPs on `windows-latest`, Linux on `ubuntu-latest` and macOS on `macos-latest`; each job runs the built server and checks `/health`, `/` and `/privacy`, Linux launches the desktop under Xvfb, and macOS opens the app bundle before packaging.
 
 This page covers the supported paths: local in-memory, local PostgreSQL, the Docker Compose stack, a production checklist, the desktop/Android builds and the verification gate. The archived Go/Python/Kotlin prototypes are not buildable from this tree; see ADR-0007.
 
@@ -29,9 +29,9 @@ cargo run --bin pinpoint-server
 ```
 
 - With Compose, Postgres has no host port by default. To run the server natively against the Compose database, start it with `docker compose -f docker-compose.yml -f docker-compose.dev-db.yml up -d db`, which publishes it on `127.0.0.1:5432` only.
-- Migrations v1-22 are applied at startup, by each service as its own role. A role that does not own a table skips the statements whose index or column already exists and leaves the rest to the table's owner; a migration stays unrecorded, with a log line, until that owner's service has finished it.
+- Migrations v1-24 are applied at startup, by each service as its own role. A role that does not own a table skips the statements whose index or column already exists and leaves the rest to the table's owner; a migration stays unrecorded, with a log line, until that owner's service has finished it.
 - Sessions become PostgreSQL-authoritative: every authenticated `/api/` request reads the session row, so a revocation on another replica takes effect on the next request.
-- Session lifetime: `PINPOINT_SESSION_IDLE_MINUTES` (default 120 = 2 h) and `PINPOINT_SESSION_MAX_DAYS` (default 30).
+- Session lifetime: `PINPOINT_SESSION_IDLE_MINUTES` and `PINPOINT_SESSION_MAX_DAYS` (default 30). The compose stack sets the idle limit to 30 minutes unless `.env` says otherwise; the server on its own defaults to 120 minutes.
 - The private trail is pruned hourly after 7 days.
 
 ## 3. Full stack with Docker Compose
@@ -50,12 +50,14 @@ curl -fsS http://127.0.0.1:8000/health
 - Each app service runs two replicas by default; the gateway retries another healthy replica.
 - Only `gateway` (loopback) and, with the `public` profile, `caddy` publish a port. `diag` and `admin` are reached through the gateway at `/api/v1/diagnostics/` and `/api/v1/admin/`, and `db` has no host port unless `docker-compose.dev-db.yml` is added.
 - The gateway answers `/api/v1/admin/` only from the host and the Docker network (`allow`/`deny` in `docker/nginx-gateway.conf`). To administer from elsewhere, use an SSH tunnel to the host.
-- First boot: wait until the services have created their tables, then apply the least-privilege grants and the cross-domain foreign keys as the superuser:
+- First boot: the `migrate` service applies the schema as the `pinpoint_migrator` role and exits (it needs `MIGRATOR_DB_PWD` in `.env`). The services start only after it finishes, and they refuse to start on an old schema. The migrator owns every table, so the services can read and write data but cannot change the schema. Then apply the least-privilege grants and the cross-domain foreign keys as the superuser:
 
 ```bash
 docker exec -i pinpoint-db psql -U pinpoint -d pinpoint < db/02-grants.sql
 docker exec -i pinpoint-db psql -U pinpoint -d pinpoint < db/init/03-fks.sql
 ```
+
+- An existing database made before the migrator role: create the role with the `MIGRATOR_DB_PWD` password, then run `db/migrate-to-migrator.sql` once as the superuser. It moves ownership of the schema to the migrator and is safe to run twice.
 
 - Optional demo clients (real headless clients, not server-side seeds):
 
@@ -73,7 +75,7 @@ Dumps made before encryption was added are plaintext `.sql` files in the `db-bac
 
 ```powershell
 $env:PINPOINT_BACKUP_PASSPHRASE = "a long passphrase kept outside the repository"
-powershell -ExecutionPolicy Bypass -File scripts/backup-db.ps1 -OutDir D:\pinpoint-backups
+powershell -ExecutionPolicy Bypass -File scripts/backup-db.ps1 -OutDir <backup-dir>
 ```
 
 It streams `pg_dump --format=custom` from the db container, encrypts with AES-256-CBC + PBKDF2 (200,000 iterations) through openssl, decrypts the result and compares SHA-256 hashes, and only then deletes the plaintext temporary file. Without `PINPOINT_BACKUP_PASSPHRASE` it refuses to run; it never writes an unencrypted backup. `-SelfTest` checks the crypto path without Docker.
@@ -83,7 +85,7 @@ Restore into the running stack:
 ```powershell
 $env:PINPOINT_BACKUP_PASSPHRASE = "the same passphrase"
 powershell -ExecutionPolicy Bypass -File scripts/restore-db.ps1 `
-  -File D:\pinpoint-backups\pinpoint-20260101T120000.dump.enc -ConfirmRestore
+  -File <backup-dir>\pinpoint-20260101T120000.dump.enc -ConfirmRestore
 ```
 
 The restore script checks the `PGDMP` archive header and runs `pg_restore --clean --if-exists --no-owner`, which **replaces the current objects**. Stop the application services first, rehearse on a disposable database, and keep the passphrase stored separately from the backups. The restore script also accepts a `.dump.enc` file copied out of the `db-backup` volume.
@@ -92,7 +94,7 @@ The restore script checks the `PGDMP` archive header and runs `pg_restore --clea
 
 - Use the `public` profile above (Caddy terminates TLS and the gateway trusts only its forwarding headers) and enable HSTS at the proxy. HTTPS sessions use `__Host-pinpoint_session` with `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/` and no `Domain`.
 - Set `DATABASE_URL` to a managed Postgres instance; enable backups and monitoring. The server applies migrations.
-- Set `PINPOINT_SESSION_IDLE_MINUTES=30` for a public host; the 2 h default suits daily use. Keep `PINPOINT_SESSION_MAX_DAYS=30`.
+- Keep `PINPOINT_SESSION_IDLE_MINUTES=30` for a public host. The compose services already default to it; check `.env` does not raise it. Keep `PINPOINT_SESSION_MAX_DAYS=30`.
 - Set `PINPOINT_TILE_URL` to a self-hosted ODbL tile source. Never use `tile.openstreetmap.org`; the bundled fallback is demo-only.
 - Promote the first administrator deliberately; no demo accounts are seeded:
 
@@ -143,7 +145,7 @@ adb shell am start -n com.pinpoint.desktop/.PinpointActivity
 - The release job checks out the tag, re-runs the same APK check on the downloaded artifact and uses `RELEASE_NOTES.md` as the draft body. It also extracts both Windows ZIPs and checks their exe names and README version, and re-verifies the APK signature with `apksigner` (a tag release rejects the throwaway build key).
 - Separate verification jobs run every downloaded package: `windows-latest` runs `pinpoint-desktop.exe --help` and the server (`/health`, `/privacy`, `/`); `ubuntu-latest` runs the downloaded Linux binary under Xvfb and requires a screenshot; `macos-latest` checks the app's `Info.plist` version and opens the downloaded `Pinpoint.app`, requiring the process to stay alive. All must pass before the draft is created.
 - A manual `Release` run performs the same checkout/aapt/downloaded-APK check and skips only the draft creation, so the gate can be exercised without a tag.
-- The published demo release uses that signed universal `pinpoint-android-3.1.1.apk`; the Gradle debug arm64 APK remains the local device build.
+- The published demo release uses that signed universal `pinpoint-android-4.0.0.apk`; the Gradle debug arm64 APK remains the local device build.
 
 ## 7. iOS
 

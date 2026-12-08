@@ -114,12 +114,12 @@ Commands (PowerShell, release):
 ```powershell
 # Build once.
 .\target\release\native-router.exe build `
-  --osm C:\Users\<user>\Desktop\git\Pinpoint\dist\offline\moldova\moldova.osm.pbf `
-  --out C:\Users\<user>\AppData\Local\Temp\opencode\moldova.graph.bin
+  --osm <repo>\dist\offline\moldova\moldova.osm.pbf `
+  --out %TEMP%\opencode\moldova.graph.bin
 
 # Serve from the cache.
 .\target\release\native-router.exe route `
-  --graph C:\Users\<user>\AppData\Local\Temp\opencode\moldova.graph.bin `
+  --graph %TEMP%\opencode\moldova.graph.bin `
   --from 47.01,28.86 --to 47.76,27.93 --profile car
 ```
 

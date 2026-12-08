@@ -164,7 +164,8 @@ impl AesGcmEncryption {
 pub struct KeyManager {
     current_key: Mutex<Option<EncryptionKey>>,
     key_store: Mutex<std::collections::HashMap<String, EncryptionKey>>,
-    keychain: Option<Box<dyn crate::security::Keychain>>,
+    /// Set once: at construction, or later by [`KeyManager::attach_keychain`].
+    keychain: std::sync::OnceLock<Box<dyn crate::security::Keychain>>,
 }
 
 impl KeyManager {
@@ -172,7 +173,7 @@ impl KeyManager {
         Self {
             current_key: Mutex::new(None),
             key_store: Mutex::new(std::collections::HashMap::new()),
-            keychain: None,
+            keychain: std::sync::OnceLock::new(),
         }
     }
 
@@ -181,20 +182,60 @@ impl KeyManager {
         Self {
             current_key: Mutex::new(None),
             key_store: Mutex::new(std::collections::HashMap::new()),
-            keychain: Some(keychain),
+            keychain: std::sync::OnceLock::from(keychain),
         }
+    }
+
+    /// Attach a keychain that was opened after startup, such as after the
+    /// passphrase prompt on Linux. A key already stored in it is adopted, so
+    /// entries from earlier sessions still open. Otherwise the key in use now
+    /// is stored. Nothing changes when the stored key cannot be read, and a
+    /// second attach is refused.
+    pub fn attach_keychain(
+        &self,
+        keychain: Box<dyn crate::security::Keychain>,
+    ) -> Result<(), String> {
+        const KEY_NAME: &str = crate::security::keychain::MASTER_KEY_NAME;
+        if self.keychain.get().is_some() {
+            return Err("a keychain is already attached".to_string());
+        }
+        if keychain.contains(KEY_NAME).map_err(|e| e.to_string())? {
+            let bytes = keychain
+                .get(KEY_NAME)
+                .map_err(|e| format!("the stored key cannot be read: {e}"))?;
+            let key = EncryptionKey::from_bytes(&bytes)
+                .map_err(|_| "the stored key has the wrong length".to_string())?;
+            self.key_store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(key_id_from_bytes(key.as_bytes()), key.clone());
+            *self
+                .current_key
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(key);
+        } else if let Some(key) = self.current_key() {
+            keychain
+                .set(KEY_NAME, key.as_bytes(), true)
+                .map_err(|e| e.to_string())?;
+        }
+        self.keychain
+            .set(keychain)
+            .map_err(|_| "a keychain is already attached".to_string())
     }
 
     /// Load the persisted key from the keychain, or generate and persist a
     /// new one when none exists (or the keychain is unavailable). Returns
     /// the active key, if any.
     pub fn load_or_generate(&self) -> Option<EncryptionKey> {
-        let kc = self.keychain.as_ref()?;
+        let kc = self.keychain.get()?;
         const KEY_NAME: &str = crate::security::keychain::MASTER_KEY_NAME;
         if let Ok(bytes) = kc.get(KEY_NAME) {
             if bytes.len() == 32 {
                 if let Ok(key) = EncryptionKey::from_bytes(&bytes) {
-                    *self.current_key.lock().unwrap() = Some(key.clone());
+                    *self
+                        .current_key
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(key.clone());
                     return Some(key);
                 }
             }
@@ -209,14 +250,20 @@ impl KeyManager {
         let key = EncryptionKey::new();
         let key_id = key_id_from_bytes(&key.as_bytes()[..]);
         {
-            let mut store = self.key_store.lock().unwrap();
+            let mut store = self
+                .key_store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             store.insert(key_id.clone(), key.clone());
         }
         {
-            let mut current = self.current_key.lock().unwrap();
+            let mut current = self
+                .current_key
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             *current = Some(key.clone());
         }
-        if let Some(kc) = &self.keychain {
+        if let Some(kc) = self.keychain.get() {
             let _ = kc.set(
                 crate::security::keychain::MASTER_KEY_NAME,
                 key.as_bytes(),
@@ -228,13 +275,19 @@ impl KeyManager {
 
     /// Sets the current key by ID.
     pub fn set_current_key(&self, key_id: &str) -> Result<(), EncryptionError> {
-        let store = self.key_store.lock().unwrap();
+        let store = self
+            .key_store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let key = store
             .get(key_id)
             .cloned()
             .ok_or(EncryptionError::KeyNotFound)?;
         {
-            let mut current = self.current_key.lock().unwrap();
+            let mut current = self
+                .current_key
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             *current = Some(key);
         }
         Ok(())
@@ -242,32 +295,35 @@ impl KeyManager {
 
     /// Returns the current encryption key.
     pub fn current_key(&self) -> Option<EncryptionKey> {
-        self.current_key.lock().unwrap().clone()
+        self.current_key
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Stores a key with the given ID.
     pub fn store_key(&self, key_id: &str, key: EncryptionKey) {
         self.key_store
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(key_id.to_string(), key);
     }
 
     /// Persist a named secret in the backing OS/file keychain (no-op if no keychain).
     pub fn persist_secret(&self, name: &str, value: &[u8]) {
-        if let Some(kc) = &self.keychain {
+        if let Some(kc) = self.keychain.get() {
             let _ = kc.set(name, value, true);
         }
     }
 
     /// Load a named secret from the backing OS/file keychain, if present.
     pub fn load_secret(&self, name: &str) -> Option<Vec<u8>> {
-        self.keychain.as_ref()?.get(name).ok()
+        self.keychain.get()?.get(name).ok()
     }
 
     /// Delete a named secret from the backing OS/file keychain.
     pub fn delete_secret(&self, name: &str) {
-        if let Some(kc) = &self.keychain {
+        if let Some(kc) = self.keychain.get() {
             let _ = kc.delete(name);
         }
     }
@@ -406,5 +462,36 @@ mod tests {
         let key = km.generate_key();
         assert!(km.current_key().is_some());
         assert_eq!(km.current_key().unwrap().as_bytes(), key.as_bytes());
+    }
+
+    #[test]
+    fn attached_keychain_adopts_the_stored_key_across_sessions() {
+        let dir = std::env::temp_dir().join(format!("pinpoint-attach-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let open = || {
+            Box::new(crate::security::keychain::FileKeychain::new(dir.clone(), [5u8; 32]).unwrap())
+        };
+
+        // First session: no keychain yet, so the key is only in memory. Attaching
+        // stores it.
+        let first = KeyManager::new();
+        let key = first.generate_key();
+        first.attach_keychain(open()).expect("first attach");
+        assert!(
+            first.attach_keychain(open()).is_err(),
+            "a second attach is refused"
+        );
+
+        // Next session: the stored key replaces the fresh one.
+        let second = KeyManager::new();
+        second.generate_key();
+        second.attach_keychain(open()).expect("second attach");
+        assert_eq!(second.current_key().unwrap().as_bytes(), key.as_bytes());
+        // Secrets written in one session are read in the next.
+        second.persist_secret("message_identity", b"kept");
+        let third = KeyManager::new();
+        third.attach_keychain(open()).expect("third attach");
+        assert_eq!(third.load_secret("message_identity").unwrap(), b"kept");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

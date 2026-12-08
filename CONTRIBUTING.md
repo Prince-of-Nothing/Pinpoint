@@ -19,7 +19,23 @@ footers, and the Beta-only workflow.
    CHANGELOG entry) in the same PR.
 5. **No secrets, no real user data** anywhere — including tests. Use the seeded demo identities.
 
+## Before you start
+
+- Read the [Code of Conduct](CODE_OF_CONDUCT.md).
+- Report security problems privately, never as a public issue: see [SECURITY.md](SECURITY.md).
+- For any change to the interface, check keyboard use, labels and contrast against
+  [ACCESSIBILITY.md](ACCESSIBILITY.md).
+
 ## Development workflow
+
+Once per clone, enable the repository's commit hooks. They reject AI trailers and a
+Claude git identity (see [COMMIT_RULES.md](COMMIT_RULES.md)):
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Then run the gate:
 
 ```bash
 # Rust client + server (the only active codebase)
@@ -34,6 +50,15 @@ cargo check --locked --target wasm32-unknown-unknown \
 cargo audit
 cargo apk build --lib --target aarch64-linux-android   # Android changes
 ```
+
+The web client has Node checks that need no browser. Run each file in `web/app/test`
+that does not need Puppeteer (`route-ui.mjs` and `search-ui.mjs` do; they are not run by
+CI yet). The `web-tests` job fails if a new file is neither run there nor declared
+browser-only. [`docs/TESTING.md`](docs/TESTING.md) lists every layer.
+
+Scratch output (logs, exports, temporary directories, scratch clones) goes under `data/`,
+which is gitignored and never committed. Do not write scratch to `%TEMP%` or to a folder
+outside the checkout.
 
 Builds are big: a full `target/` is several GB. Keep build output in the
 checkout's `target/` (use `--target-dir target/<name>` for a second one, never a
@@ -116,13 +141,16 @@ rules, severity/priority definitions and label set are in
 Open an issue with: reproduction steps, expected vs actual, environment (Docker vs local),
 and — importantly — **do not publicly disclose security vulnerabilities**; see `SECURITY.md`.
 
+For accessibility problems, use the **Accessibility problem** issue template. The known
+gaps are listed in `ACCESSIBILITY.md`.
+
 ## Proposal process (RFC-lite)
 
 For anything larger than a bugfix, open an issue titled `RFC: <summary>` describing problem,
 proposed approach, alternatives, and security implications. Get a 👍 from the maintainer
 before writing code. This keeps the thesis scope honest.
 
-## License note
+## License
 
-Until a LICENSE file is added, contributions are made under "inbound=outbound, all rights
-reserved to the project author" (academic work). Ask before repurposing code elsewhere.
+Pinpoint is released under the MIT License; see [LICENSE](LICENSE). Unless you state
+otherwise, a contribution is accepted under the same license.

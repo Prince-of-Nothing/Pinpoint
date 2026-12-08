@@ -68,34 +68,34 @@ pub(crate) fn copy_to_clipboard(ctx: &egui::Context, text: &str) -> Result<(), S
 impl PinpointAppUI {
     pub fn open_manual_report(&mut self) {
         let report = crash::manual_report("User-reported problem", "");
-        self.crash_dialog = Some(CrashDialog::manual(report));
+        self.crash.dialog = Some(CrashDialog::manual(report));
     }
 
     pub fn open_manual_report_with_note(&mut self, summary: &str, note: &str) {
         let report = crash::manual_report(summary, note);
-        self.crash_dialog = Some(CrashDialog::manual(report));
+        self.crash.dialog = Some(CrashDialog::manual(report));
     }
 
     pub fn draw_crash_dialog(&mut self, ctx: &egui::Context) {
-        if self.crash_dialog.is_none() {
+        if self.crash.dialog.is_none() {
             return;
         }
         // Escape closes the report like "Close" (mark seen, keep the file).
         if super::escape_dismisses(
             ctx.input(|i| i.key_pressed(egui::Key::Escape)),
-            self.update_dialog_open,
+            self.updates.dialog_open,
         ) {
-            if let Some(dialog) = self.crash_dialog.as_ref() {
+            if let Some(dialog) = self.crash.dialog.as_ref() {
                 if let Some(path) = dialog.path.as_ref() {
                     crash::mark_seen(path);
                 }
             }
-            self.crash_dialog = None;
+            self.crash.dialog = None;
             return;
         }
         let mut outcome: Option<CrashDialogOutcome> = None;
         {
-            let Some(dialog) = self.crash_dialog.as_mut() else {
+            let Some(dialog) = self.crash.dialog.as_mut() else {
                 return;
             };
             let compact = Self::is_compact(ctx);
@@ -191,20 +191,20 @@ impl PinpointAppUI {
 
         match outcome {
             Some(CrashDialogOutcome::Discard) => {
-                if let Some(dialog) = self.crash_dialog.as_ref() {
+                if let Some(dialog) = self.crash.dialog.as_ref() {
                     if let Some(path) = dialog.path.as_ref() {
                         crash::discard_report(path);
                     }
                 }
-                self.crash_dialog = None;
+                self.crash.dialog = None;
             }
             Some(CrashDialogOutcome::Close) => {
-                if let Some(dialog) = self.crash_dialog.as_ref() {
+                if let Some(dialog) = self.crash.dialog.as_ref() {
                     if let Some(path) = dialog.path.as_ref() {
                         crash::mark_seen(path);
                     }
                 }
-                self.crash_dialog = None;
+                self.crash.dialog = None;
             }
             None => {}
         }

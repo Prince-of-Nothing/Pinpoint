@@ -1,0 +1,44 @@
+name: Browser checks (weekly)
+
+# Runs the ignored tests that need Node, Puppeteer and a headless Chromium: the route and
+# offline-map end-to-end checks. They are too slow for every pull request, so they run once a
+# week and on demand. The live_api test needs a seeded API server and is not run here.
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo registry and build output
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-e2e-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Puppeteer (downloads a Chromium build)
+        run: npm install --prefix "$RUNNER_TEMP/browser" puppeteer
+      - name: Map route end-to-end check
+        env:
+          NODE_PATH: ${{ runner.temp }}/browser/node_modules
+        run: cargo test --locked --test map_route_e2e -- --ignored
+      - name: Offline map end-to-end check
+        env:
+          NODE_PATH: ${{ runner.temp }}/browser/node_modules
+        run: cargo test --locked --test map_offline_e2e -- --ignored

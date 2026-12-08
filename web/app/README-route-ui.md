@@ -72,6 +72,7 @@ const ui = createRouteUI({
 {
   from: { lat: 47.0105, lon: 28.8638 },
   to: { lat: 47.7615, lon: 28.1940 },
+  via: [{ lat: 47.3, lon: 28.4 }], // up to 6 stops, in travel order; [] when none
   profile: "auto" // "auto" | "pedestrian" | "bicycle"
 }
 ```
@@ -218,7 +219,11 @@ the route is set; do not fit on every Start.
 
 - GPS following and off-route detection (the existing `nav.js` geolocation
   stream, or a new adapter).
-- Voice guidance via platform TTS or `SpeechSynthesis` (design M6 stretch).
+- Voice guidance: the web route page speaks each turn through `SpeechSynthesis`
+  (400 m, 100 m, then now; off route; arrival). It is off by default and
+  remembered per browser; the Voice button is hidden for hosts that do not pass
+  `voiceGuidance`. Native Android and iOS speech are not built, and the browser
+  speech path needs checking on a device with voices.
 - Persisting route history, sharing, GPX/KML export (existing `nav.js`).
 - The map itself and offline pack management.
 
@@ -230,8 +235,8 @@ Static checks plus a headless Chromium smoke test (Puppeteer is expected to be
 available through `NODE_PATH` in this environment):
 
 ```powershell
-$env:NODE_PATH="C:\Users\<user>\AppData\Local\Temp\opencode\node_modules"
-$env:PINPOINT_SCREENSHOT="C:\Users\<user>\AppData\Local\Temp\opencode\web-route-ui.png"
+$env:NODE_PATH="$env:TEMP\opencode\node_modules"
+$env:PINPOINT_SCREENSHOT="$env:TEMP\opencode\web-route-ui.png"
 node web/app/test/route-ui.mjs
 ```
 
@@ -277,5 +282,6 @@ component is embedded in the web app or the WebView page.
 - Maneuver distances are shown as provided by the engine. If the engine reports
   "distance to the maneuver" rather than "leg length", map it in the adapter so
   the banner text stays truthful.
-- No route alternatives, via points or avoid options yet; the spec's route
-  response currently has one route.
+- No route alternatives or avoid options yet; the spec's route response
+  currently has one route. Stops between A and B (up to six) are typed as
+  coordinates and sent as `via`; the on-device router routes through them.

@@ -1,5 +1,6 @@
-// Pure check for the 5-second message poll: it must not run for accounts that
-// have no friendship at all, because they cannot have a conversation.
+// Checks the message refresh: incoming messages arrive on the server's live stream
+// (ADR 0030), the five-second timer is only the fallback while that stream is down,
+// and an account with no friendship never polls, because it cannot have a conversation.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -21,4 +22,25 @@ assert.match(
   "sign-out must reset the friendship count",
 );
 
-console.log("PASS  message poll skips accounts without friendships");
+assert.doesNotMatch(
+  source,
+  /setInterval\(pollMessages, 5000\)/,
+  "messages must not be polled on a plain timer",
+);
+assert.match(
+  source,
+  /if \(!liveOpen\.messages\) pollMessages\(\);/,
+  "the five-second timer must poll only while the messages stream is down",
+);
+assert.match(
+  source,
+  /new EventSource\(`\/api\/v1\/\$\{channel\}\/stream`\)/,
+  "messages must come from the server's event stream",
+);
+assert.match(
+  source,
+  /messagePollQueued = true;/,
+  "a signal that arrives during a refresh must be queued, not dropped",
+);
+
+console.log("PASS  messages arrive by stream; the timer is only the fallback, and accounts without friendships skip it");

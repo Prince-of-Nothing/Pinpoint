@@ -21,9 +21,16 @@ GRANT ALL ON pinpoint_users, pinpoint_friendships, pinpoint_state TO pinpoint_us
 GRANT ALL ON pinpoint_counters TO pinpoint_users;
 -- admin service (pinpoint-admin) reuses the users role and adds observability.
 GRANT SELECT, UPDATE, DELETE ON pinpoint_sessions TO pinpoint_users;
+-- Account deletion (users role). A DELETE whose WHERE clause reads a column also
+-- needs SELECT on that table, so every table the deletion removes rows from gets
+-- both. Without them the friendship and user rows cannot be removed either.
 -- Account deletion must remove the user's message key and both directions.
-GRANT DELETE ON pinpoint_messages, pinpoint_message_keys TO pinpoint_users;
-GRANT SELECT, INSERT, UPDATE ON pinpoint_diagnostic_reports TO pinpoint_users;
+GRANT SELECT, DELETE ON pinpoint_messages, pinpoint_message_keys TO pinpoint_users;
+-- The shares attached to a friendship, the current location, check-ins, emergencies
+-- and a pending e-mail change.
+GRANT SELECT, DELETE ON pinpoint_shares, pinpoint_locations, pinpoint_checkins,
+      pinpoint_emergencies, pinpoint_email_changes TO pinpoint_users;
+GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_diagnostic_reports TO pinpoint_users;
 GRANT SELECT, INSERT ON pinpoint_admin_audit TO pinpoint_users;
 GRANT USAGE, SELECT ON SEQUENCE pinpoint_report_id_seq, pinpoint_audit_id_seq TO pinpoint_users;
 --
@@ -51,7 +58,13 @@ GRANT SELECT, UPDATE ON pinpoint_sessions TO pinpoint_locations;
 -- Private place notes: written by locations, removed with the account by users.
 GRANT ALL ON pinpoint_place_notes TO pinpoint_locations;
 GRANT USAGE, SELECT ON SEQUENCE pinpoint_place_notes_id_seq TO pinpoint_locations;
-GRANT DELETE ON pinpoint_place_notes TO pinpoint_users;
+GRANT SELECT, DELETE ON pinpoint_place_notes TO pinpoint_users;
+-- Location history (the private trail): written, read and pruned by locations;
+-- account deletion removes it through the users role. The file revokes from PUBLIC
+-- at the end, so without these grants no service role can reach the table.
+GRANT SELECT, INSERT, DELETE ON pinpoint_location_history TO pinpoint_locations;
+GRANT USAGE, SELECT ON SEQUENCE pinpoint_location_history_id_seq TO pinpoint_locations;
+GRANT SELECT, DELETE ON pinpoint_location_history TO pinpoint_users;
 --
 -- messages service (pinpoint-messages): bundles + opaque envelopes; read-only
 -- users/friendships for the accepted-friends check and display names; shared

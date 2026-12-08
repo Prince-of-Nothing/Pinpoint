@@ -25,6 +25,10 @@ pub struct User {
     pub role: String,
     pub is_active: bool,
     pub must_change_password: bool,
+    /// Set when an administrator issued this account's temporary password. The
+    /// person sees a notice until their own password change clears it.
+    #[serde(default)]
+    pub admin_reset_pending: bool,
     #[serde(skip_serializing, default)]
     pub password_hash: Option<String>,
     #[serde(skip_serializing, default)]
@@ -294,7 +298,7 @@ pub struct CheckIn {
     pub created_at: String,
 }
 
-/// A panic/emergency alert: activates all shares and publishes the location.
+/// A panic/emergency alert. It publishes the location as the latest point; paused shares stay paused.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EmergencyAlert {
     pub id: i64,
@@ -520,8 +524,11 @@ pub struct AppData {
     pub bookmarks_count: usize,
     /// Saved places drawn as blue pins on the map: (name, latitude, longitude).
     pub map_bookmark_pins: Vec<(String, f64, f64)>,
-    /// Pending MFA enrolment secret (set by enroll, cleared on verify).
+    /// Pending MFA enrolment key in base32, the form an authenticator app takes typed in
+    /// (set by enroll, cleared on verify).
     pub totp_pending_secret: Option<String>,
+    /// The otpauth URI for the pending enrolment, drawn as a QR code (same lifetime).
+    pub totp_pending_uri: Option<String>,
     /// Whether the signed-in user's account has MFA enabled (from login/status).
     pub mfa_enabled: bool,
     /// Interactive map zoom level (2..=18; 0 means uninitialized → defaults to 13).

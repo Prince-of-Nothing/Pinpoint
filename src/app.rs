@@ -105,6 +105,17 @@ impl PendingMutation {
 /// Keychain entry for the opaque session cookie + CSRF snapshot.
 const SESSION_SECRET: &str = "session_snapshot";
 
+/// What a Locate request ended with. The UI shows it and nothing more.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LocateOutcome {
+    /// Location permission is not granted, so the device was not asked.
+    PermissionDenied,
+    /// A fix was found and is now the person's own marker.
+    Located { latitude: f64, longitude: f64 },
+    /// The device had no fix to give.
+    NoFix,
+}
+
 pub struct PinpointApp {
     data: Arc<Mutex<AppData>>,
     backend: DynBackend,
@@ -127,12 +138,19 @@ pub struct PinpointApp {
     rate_limiter: Arc<Mutex<RateLimiter>>,
     audit_logger: Arc<AuditLogger>,
     key_manager: Arc<KeyManager>,
+    /// Set when the keychain needs a passphrase first (Linux without a Secret
+    /// Service). The UI asks for it, then attaches the keychain.
+    keychain_passphrase_dir: Option<std::path::PathBuf>,
     /// Per-account message identity (X25519 + Ed25519). The keychain entry is
     /// namespaced by the account key so two accounts never share keys.
     message_identity: Arc<Mutex<Option<(String, MessageIdentity)>>>,
     message_key_published: Arc<AtomicBool>,
     /// Set when the UI swaps to a new backend; the polling thread exits.
     auto_refresh_stop: Arc<AtomicBool>,
+    /// Which live streams are open, and how many message signals arrived (ADR 0030).
+    live: Arc<crate::live::LiveStatus>,
+    /// Lets background tasks ask the UI to draw again after their data changed.
+    repaint_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
@@ -192,11 +210,20 @@ impl PinpointApp {
         // Persist the active encryption key in the OS keychain when one is
         // available (Windows Credential Manager / macOS Keychain / Linux
         // Secret Service), falling back to an in-memory key otherwise.
-        let key_manager =
-            match crate::security::keychain::open_default(crate::platform::app_data_dir()) {
-                Ok(kc) => KeyManager::with_keychain(kc),
-                Err(_) => KeyManager::new(),
-            };
+        let data_dir = crate::platform::app_data_dir();
+        let mut keychain_passphrase_dir = None;
+        let key_manager = match crate::security::keychain::open_default(data_dir.clone()) {
+            Ok(kc) => KeyManager::with_keychain(kc),
+            Err(error)
+                if error
+                    .downcast_ref::<crate::security::keychain::PassphraseRequired>()
+                    .is_some() =>
+            {
+                keychain_passphrase_dir = data_dir;
+                KeyManager::new()
+            }
+            Err(_) => KeyManager::new(),
+        };
         if key_manager.load_or_generate().is_none() {
             let _ = key_manager.generate_key();
         }
@@ -218,9 +245,12 @@ impl PinpointApp {
             rate_limiter: Arc::new(Mutex::new(RateLimiter::with_defaults())),
             audit_logger: Arc::new(AuditLogger::with_console()),
             key_manager: Arc::new(key_manager),
+            keychain_passphrase_dir,
             message_identity: Arc::new(Mutex::new(None)),
             message_key_published: Arc::new(AtomicBool::new(false)),
             auto_refresh_stop: Arc::new(AtomicBool::new(false)),
+            live: Arc::new(crate::live::LiveStatus::default()),
+            repaint_hook: Mutex::new(None),
         }
     }
 
@@ -245,9 +275,11 @@ impl PinpointApp {
         self.backend.backend_url().to_string()
     }
 
-    /// Spawn the realtime polling loop (default ≤30s, settings-configurable,
-    /// 0 disables via refresh_interval_secs — here clamped to ≥5s when on).
-    /// One thread, never blocks the UI thread; only runs while signed in.
+    /// Start live updates (ADR 0030) and the timed refresh. One thread, never blocks the UI
+    /// thread; the streams and the timer only run while signed in and online.
+    ///
+    /// Messages and locations arrive as signals on their own streams. The timer covers
+    /// everything else, and covers the two areas too while their stream is down.
     pub fn start_auto_refresh(app: Arc<Self>) {
         std::thread::spawn(move || {
             let rt = match tokio::runtime::Runtime::new() {
@@ -255,6 +287,23 @@ impl PinpointApp {
                 Err(_) => return,
             };
             rt.block_on(async move {
+                for channel in [
+                    crate::live::Channel::Messages,
+                    crate::live::Channel::Locations,
+                ] {
+                    let (active_app, signal_app) = (Arc::clone(&app), Arc::clone(&app));
+                    tokio::spawn(crate::live::follow(
+                        app.backend(),
+                        channel,
+                        Arc::clone(&app.live),
+                        Arc::clone(&app.auto_refresh_stop),
+                        move || active_app.is_signed_in() && !active_app.is_offline_mode(),
+                        move |signal| {
+                            let app = Arc::clone(&signal_app);
+                            async move { app.on_live_signal(channel, signal).await }
+                        },
+                    ));
+                }
                 loop {
                     if app.auto_refresh_stop.load(Ordering::Relaxed) {
                         break;
@@ -275,7 +324,14 @@ impl PinpointApp {
                         break;
                     }
                     if app.is_signed_in() && !app.is_offline_mode() {
-                        let _ = app.refresh_all().await;
+                        if app.live.is_connected(crate::live::Channel::Messages)
+                            && app.live.is_connected(crate::live::Channel::Locations)
+                        {
+                            // Both areas arrive as signals; only the rest is left to the timer.
+                            let _ = app.refresh_today().await;
+                        } else {
+                            let _ = app.refresh_all().await;
+                        }
                     }
                 }
             });
@@ -286,6 +342,57 @@ impl PinpointApp {
     /// before replacing the app on a backend switch.
     pub fn stop_auto_refresh(&self) {
         self.auto_refresh_stop.store(true, Ordering::Relaxed);
+    }
+
+    /// Live stream state and the message-signal counter, read by the messages screen.
+    pub fn live(&self) -> &crate::live::LiveStatus {
+        &self.live
+    }
+
+    /// Register the UI's repaint request, so a signal that changes the data draws at once.
+    pub fn set_repaint_hook(&self, hook: impl Fn() + Send + Sync + 'static) {
+        *self
+            .repaint_hook
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(hook));
+    }
+
+    fn request_repaint(&self) {
+        let hook = self
+            .repaint_hook
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+
+    /// Fetch again what a live signal says changed (ADR 0030). A resync fetches everything.
+    async fn on_live_signal(
+        self: &Arc<Self>,
+        channel: crate::live::Channel,
+        signal: crate::live::Signal,
+    ) {
+        use crate::live::{Channel, Signal};
+        match (channel, signal) {
+            (_, Signal::Resync) => {
+                let _ = self.refresh_all().await;
+            }
+            (Channel::Messages, Signal::Changed) => {
+                let _ = self.refresh_messages().await;
+            }
+            (Channel::Locations, Signal::Changed) => {
+                let _ = self.refresh_friendships().await;
+                let _ = self.refresh_shares().await;
+                let _ = self.refresh_friend_locations().await;
+            }
+        }
+        // The messages screen reloads an open thread when it sees the counter move.
+        if channel == Channel::Messages || signal == Signal::Resync {
+            self.live.bump_messages();
+        }
+        self.request_repaint();
     }
 
     /// Drop the persisted session and per-user E2E key. Used when switching
@@ -502,6 +609,11 @@ impl PinpointApp {
 
     pub fn key_manager(&self) -> Arc<KeyManager> {
         Arc::clone(&self.key_manager)
+    }
+
+    /// The data folder whose keychain waits for a passphrase, if one does.
+    pub fn keychain_passphrase_dir(&self) -> Option<&std::path::Path> {
+        self.keychain_passphrase_dir.as_deref()
     }
 
     /// Load (or generate) the current account's message identity. The keychain
@@ -1613,6 +1725,55 @@ impl PinpointApp {
         crate::platform::default_gps_provider().current_position()
     }
 
+    /// The Locate action. The device's last fix is used when there is one; otherwise the
+    /// device is asked once, after `on_fetching` has run so the UI can say so. A fix
+    /// becomes the person's own marker and centres the map.
+    pub async fn locate_me(&self, on_fetching: impl FnOnce()) -> LocateOutcome {
+        if crate::platform::ensure_location_permission()
+            != crate::platform::LocationPermission::Granted
+        {
+            return LocateOutcome::PermissionDenied;
+        }
+        let fix = match self.locate() {
+            Some(fix) => Some(fix),
+            None => {
+                on_fetching();
+                tokio::task::spawn_blocking(|| {
+                    crate::platform::request_single_fix(std::time::Duration::from_secs(20))
+                })
+                .await
+                .ok()
+                .flatten()
+            }
+        };
+        let Some((lat, lon, accuracy)) = fix else {
+            return LocateOutcome::NoFix;
+        };
+        let data = self.data();
+        let mut d = data.lock().unwrap();
+        let (user_id, user_name) = d
+            .user
+            .as_ref()
+            .map(|u| (u.id, u.full_name.clone()))
+            .unwrap_or((0, "Me".to_string()));
+        d.my_location = Some(FriendLocation {
+            user_id,
+            user_name,
+            latitude: lat,
+            longitude: lon,
+            precision_level: "exact".to_string(),
+            updated_at: chrono::Utc::now().to_rfc3339(),
+            accuracy: Some(accuracy),
+        });
+        d.map_center_lat = lat;
+        d.map_center_lon = lon;
+        d.map_zoom = d.map_zoom.max(14);
+        LocateOutcome::Located {
+            latitude: lat,
+            longitude: lon,
+        }
+    }
+
     /// Publish the device's current GPS fix (if any). Returns an error
     /// when no GPS provider is available (desktop / unsupported target)
     /// or the fix cannot be obtained, so callers can fall back to a
@@ -1928,7 +2089,7 @@ impl PinpointApp {
                 self.audit_logger
                     .log_event("emergency", "trigger", None, "success");
                 self.set_notice(Some(
-                    "Emergency alert sent — all shares activated.".to_string(),
+                    "Emergency alert sent. Paused shares stay paused.".to_string(),
                 ));
                 self.refresh_emergencies().await?;
                 self.refresh_shares().await
@@ -1975,8 +2136,10 @@ impl PinpointApp {
     pub async fn mfa_enroll(&self) -> anyhow::Result<()> {
         let result = self.backend.mfa_enroll().await;
         match result {
-            Ok((secret, _uri)) => {
-                self.data.lock().unwrap().totp_pending_secret = Some(secret);
+            Ok((key, uri)) => {
+                let mut data = self.data.lock().unwrap();
+                data.totp_pending_secret = Some(key);
+                data.totp_pending_uri = Some(uri);
                 Ok(())
             }
             Err(e) => {
@@ -1993,6 +2156,7 @@ impl PinpointApp {
                 let mut data = self.data.lock().unwrap();
                 data.mfa_enabled = true;
                 data.totp_pending_secret = None;
+                data.totp_pending_uri = None;
                 Ok(())
             }
             Err(e) => {
@@ -2013,6 +2177,7 @@ impl PinpointApp {
                 let mut data = self.data.lock().unwrap();
                 data.mfa_enabled = false;
                 data.totp_pending_secret = None;
+                data.totp_pending_uri = None;
                 Ok(())
             }
             Err(e) => {

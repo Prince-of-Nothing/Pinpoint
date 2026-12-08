@@ -12,7 +12,7 @@ use axum::{
 use serde_json::{json, Value};
 
 use super::state::AppState;
-use super::{error_envelope, CurrentUser, IntoResponse};
+use super::{error_envelope, error_with_status, CurrentUser, IntoResponse};
 
 fn forbidden() -> axum::response::Response {
     (
@@ -62,6 +62,7 @@ fn admin_user_json(u: &crate::models::User) -> Value {
         "role": u.role,
         "is_active": u.is_active,
         "must_change_password": u.must_change_password,
+        "admin_reset_pending": u.admin_reset_pending,
         "auth_method": u.auth_method,
         "mfa_enabled": u.mfa_enabled,
     })
@@ -302,23 +303,16 @@ pub async fn reset_password(
         password,
         crate::security::password::DEFAULT_ITERS,
     );
+    // Save first, then change memory: a reset that failed to save must not leave the
+    // new password working in memory only.
     let handle = {
-        let mut store = state
+        let store = state
             .store
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(user) = store.users.iter_mut().find(|u| u.id == id) else {
+        let Some(user) = store.users.iter().find(|u| u.id == id) else {
             return error_envelope("USER_NOT_FOUND", "User not found.");
         };
-        user.password_hash = Some(hash.clone());
-        user.must_change_password = true;
-        user.failed_login_attempts = 0;
-        user.locked_until = None;
-        if reset_mfa {
-            user.totp_secret = None;
-            user.mfa_enabled = false;
-            user.mfa_last_step = 0;
-        }
         super::usernames::effective(user)
     };
     if !state.sql_reset_user_auth(id, &hash, reset_mfa).await {
@@ -327,7 +321,32 @@ pub async fn reset_password(
             "Password could not be reset. Try again.",
         );
     }
-    state.delete_user_sessions(id).await;
+    {
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(user) = store.users.iter_mut().find(|u| u.id == id) {
+            user.password_hash = Some(hash.clone());
+            user.must_change_password = true;
+            user.admin_reset_pending = true;
+            user.failed_login_attempts = 0;
+            user.locked_until = None;
+            if reset_mfa {
+                user.totp_secret = None;
+                user.mfa_enabled = false;
+                user.mfa_last_step = 0;
+            }
+        }
+    }
+    // The old sessions must not outlive the reset: if they cannot be revoked, say so.
+    if !state.delete_user_sessions(id).await {
+        return error_with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "SESSIONS_NOT_REVOKED",
+            "The password was reset, but the account's sessions could not be signed out. Reset again to retry.",
+        );
+    }
     let detail = if reset_mfa {
         format!("@{handle} temporary password issued, MFA cleared")
     } else {
@@ -365,28 +384,10 @@ pub async fn delete_user(
             "Cannot delete your own account from the admin console.",
         );
     }
-    let handle = {
-        let mut store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(user) = store.users.iter().find(|u| u.id == id) else {
-            return error_envelope("USER_NOT_FOUND", "User not found.");
-        };
-        // Handles only in the audit trail — no email or legal name.
-        let handle = super::usernames::effective(user);
-        store.users.retain(|u| u.id != id);
-        store
-            .friendships
-            .retain(|f| f.requester_id != id && f.receiver_id != id);
-        store.shares.retain(|s| s.owner_id != id);
-        store.locations.retain(|l| l.user_id != id);
-        store.check_ins.retain(|c| c.user_id != id);
-        store.emergencies.retain(|e| e.user_id != id);
-        handle
+    // Handles only in the audit trail: no email or legal name.
+    let Some(handle) = state.erase_account(id).await else {
+        return error_envelope("USER_NOT_FOUND", "User not found.");
     };
-    state.delete_user_sessions(id).await;
-    state.sql_delete_user(id).await;
     state.persist().await;
     record_admin_action(
         &state,

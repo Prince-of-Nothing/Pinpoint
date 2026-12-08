@@ -8,31 +8,13 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use serde::Deserialize;
 use serde_json::json;
-use std::sync::{Mutex, OnceLock};
 
+use super::events::EventKind;
 use super::handlers::{not_found, require_current_user};
-use super::state::AppState;
+use super::state::{AppState, MESSAGE_SEND_LIMIT};
 use super::{error_envelope, CurrentUser, IntoResponse};
 use crate::models::Message;
 use crate::security::message_crypto::{MessagePublicBundle, SealedMessage};
-use crate::security::rate_limit::{RateLimitResult, RateLimiter};
-
-const MAX_MESSAGES_PER_MINUTE: u32 = 60;
-
-fn message_limiter() -> &'static Mutex<RateLimiter> {
-    static LIMITER: OnceLock<Mutex<RateLimiter>> = OnceLock::new();
-    LIMITER.get_or_init(|| {
-        let mut limiter = RateLimiter::with_defaults();
-        limiter.register_config(
-            "message_send",
-            crate::security::rate_limit::RateLimitConfig {
-                max_requests: MAX_MESSAGES_PER_MINUTE,
-                window_seconds: 60,
-            },
-        );
-        Mutex::new(limiter)
-    })
-}
 
 fn rate_limited() -> axum::response::Response {
     (
@@ -167,16 +149,17 @@ pub async fn send(
     if !valid_envelope(&body.message) {
         return error_envelope("INVALID_ENVELOPE", "The sealed message is malformed.");
     }
+    // Counted in the shared store, so every replica enforces the same sends per minute.
+    if state
+        .throttle_shared(
+            "message_send",
+            &format!("user:{}", cu.user_id),
+            MESSAGE_SEND_LIMIT,
+        )
+        .await
+        .is_some()
     {
-        let limiter = message_limiter()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if matches!(
-            limiter.check(&format!("message_send:{}", cu.user_id)),
-            RateLimitResult::RateLimited { .. }
-        ) {
-            return rate_limited();
-        }
+        return rate_limited();
     }
     let message = Message {
         id: 0,
@@ -194,7 +177,13 @@ pub async fn send(
         read_at: None,
     };
     match state.send_message(message).await {
-        Some(saved) => (StatusCode::CREATED, Json(json!({ "message": saved }))).into_response(),
+        Some(saved) => {
+            // Both ends hear at once, so the sender's other devices update too.
+            state
+                .events
+                .publish([cu.user_id, body.recipient_id], EventKind::Messages);
+            (StatusCode::CREATED, Json(json!({ "message": saved }))).into_response()
+        }
         None => conflict(
             "MESSAGE_REPLAY",
             "This envelope was already delivered or could not be stored.",
@@ -265,6 +254,10 @@ pub async fn mark_read(
         return forbidden("NOT_FRIENDS", "Messages require an accepted friendship.");
     }
     let updated = state.mark_messages_read(cu.user_id, body.friend_id).await;
+    if updated > 0 {
+        // The reader's other devices drop their unread badge.
+        state.events.publish([cu.user_id], EventKind::Messages);
+    }
     (StatusCode::OK, Json(json!({ "updated": updated }))).into_response()
 }
 
@@ -344,6 +337,16 @@ mod tests {
     }
 
     async fn register(app: &axum::Router, email: &str, name: &str) -> (String, String, i64) {
+        let (cookie, csrf, id, _) = register_with_handle(app, email, name).await;
+        (cookie, csrf, id)
+    }
+
+    /// Like `register`, and also returns the handle the server gave the account.
+    async fn register_with_handle(
+        app: &axum::Router,
+        email: &str,
+        name: &str,
+    ) -> (String, String, i64, String) {
         let response = request_json(
             app,
             "POST",
@@ -364,6 +367,7 @@ mod tests {
             cookie,
             body["csrf_token"].as_str().unwrap().to_string(),
             body["user"]["id"].as_i64().unwrap(),
+            body["user"]["username"].as_str().unwrap().to_string(),
         )
     }
 
@@ -385,7 +389,8 @@ mod tests {
         let app = crate::server::router(AppState::new());
         let (alice_cookie, alice_csrf, alice_id) =
             register(&app, "alice-msg@example.com", "Alice").await;
-        let (bob_cookie, bob_csrf, bob_id) = register(&app, "bob-msg@example.com", "Bob").await;
+        let (bob_cookie, bob_csrf, bob_id, bob_handle) =
+            register_with_handle(&app, "bob-msg@example.com", "Bob").await;
         let (carol_cookie, carol_csrf, carol_id) =
             register(&app, "carol-msg@example.com", "Carol").await;
 
@@ -397,7 +402,7 @@ mod tests {
             &alice_cookie,
             &alice_csrf,
             Some(serde_json::json!({
-                "receiver_username": crate::server::usernames::username_for(bob_id)
+                "receiver_username": bob_handle
             })),
         )
         .await;
@@ -557,8 +562,8 @@ mod tests {
         let app = crate::server::router(AppState::new());
         let (alice_cookie, alice_csrf, _alice_id) =
             register(&app, "alice-handle@example.com", "Alice").await;
-        let (bob_cookie, bob_csrf, bob_id) = register(&app, "bob-handle@example.com", "Bob").await;
-        let bob_handle = crate::server::usernames::username_for(bob_id);
+        let (bob_cookie, bob_csrf, bob_id, bob_handle) =
+            register_with_handle(&app, "bob-handle@example.com", "Bob").await;
 
         // An email address is no longer a way to send a friend request.
         let response = request_json(
@@ -623,7 +628,8 @@ mod tests {
         let app = crate::server::router(AppState::new());
         let (alice_cookie, alice_csrf, alice_id) =
             register(&app, "alice-replay@example.com", "Alice").await;
-        let (bob_cookie, bob_csrf, bob_id) = register(&app, "bob-replay@example.com", "Bob").await;
+        let (bob_cookie, bob_csrf, bob_id, bob_handle) =
+            register_with_handle(&app, "bob-replay@example.com", "Bob").await;
         let response = request_json(
             &app,
             "POST",
@@ -631,7 +637,7 @@ mod tests {
             &alice_cookie,
             &alice_csrf,
             Some(serde_json::json!({
-                "receiver_username": crate::server::usernames::username_for(bob_id)
+                "receiver_username": bob_handle
             })),
         )
         .await;

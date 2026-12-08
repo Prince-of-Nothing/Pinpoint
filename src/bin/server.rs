@@ -9,11 +9,11 @@ use std::time::Duration;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt::init();
+    pinpoint_desktop::server::init_logs();
 
     let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8000".to_string());
     let state = AppState::from_env().await;
-    if state.pg.is_some() {
+    if state.uses_postgres() {
         println!("Postgres persistence enabled (DATABASE_URL set)");
     } else {
         println!("Running in-memory mode (no DATABASE_URL; data is not persisted)");
@@ -40,6 +40,7 @@ async fn main() -> anyhow::Result<()> {
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
+    .with_graceful_shutdown(pinpoint_desktop::server::shutdown_signal())
     .await?;
     Ok(())
 }

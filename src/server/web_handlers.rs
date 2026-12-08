@@ -10,6 +10,8 @@
 
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
+use axum::routing::get;
+use axum::Router;
 
 const INDEX: &str = include_str!("../../web/app/index.html");
 const PRIVACY: &str = include_str!("../../web/privacy.html");
@@ -27,6 +29,8 @@ const SEARCH_SHORTCUT_JS: &str = include_str!("../../web/app/search-shortcut.js"
 const SHARING_JS: &str = include_str!("../../web/app/sharing.js");
 const APPEARANCE_JS: &str = include_str!("../../web/app/appearance.js");
 const ADMIN_JS: &str = include_str!("../../web/app/admin.js");
+const SOS_JS: &str = include_str!("../../web/app/sos.js");
+const RECOVERY_JS: &str = include_str!("../../web/app/recovery.js");
 const ADMIN_OVERVIEW_JS: &str = include_str!("../../web/app/admin/overview.js");
 const ADMIN_USERS_JS: &str = include_str!("../../web/app/admin/users.js");
 const ADMIN_DIAGNOSTICS_JS: &str = include_str!("../../web/app/admin/diagnostics.js");
@@ -156,90 +160,6 @@ pub async fn privacy() -> Response {
     resp
 }
 
-pub async fn app_js() -> Response {
-    let mut resp = APP_JS.into_response();
-    resp.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/javascript; charset=utf-8"),
-    );
-    secure(resp)
-}
-
-/// ES module imported by `/app.js` (same-origin; CSP allows it).
-pub async fn message_crypto_js() -> Response {
-    let mut resp = MESSAGE_CRYPTO_JS.into_response();
-    resp.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/javascript; charset=utf-8"),
-    );
-    secure(resp)
-}
-
-/// ES module imported by `/app.js` (same-origin; CSP allows it).
-pub async fn map_js() -> Response {
-    let mut resp = MAP_JS.into_response();
-    resp.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/javascript; charset=utf-8"),
-    );
-    secure(resp)
-}
-
-pub async fn nav_js() -> Response {
-    let mut resp = NAV_JS.into_response();
-    resp.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/javascript; charset=utf-8"),
-    );
-    secure(resp)
-}
-
-pub async fn drawer_dismiss_js() -> Response {
-    let mut resp = DRAWER_DISMISS_JS.into_response();
-    resp.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/javascript; charset=utf-8"),
-    );
-    secure(resp)
-}
-
-pub async fn search_shortcut_js() -> Response {
-    let mut resp = SEARCH_SHORTCUT_JS.into_response();
-    resp.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/javascript; charset=utf-8"),
-    );
-    secure(resp)
-}
-
-pub async fn measure_js() -> Response {
-    module_js(MEASURE_JS)
-}
-
-pub async fn server_address_js() -> Response {
-    module_js(SERVER_ADDRESS_JS)
-}
-
-pub async fn services_js() -> Response {
-    module_js(SERVICES_JS)
-}
-
-pub async fn guidance_js() -> Response {
-    module_js(GUIDANCE_JS)
-}
-
-pub async fn map_layers_js() -> Response {
-    module_js(MAP_LAYERS_JS)
-}
-
-pub async fn sharing_js() -> Response {
-    module_js(SHARING_JS)
-}
-
-pub async fn appearance_js() -> Response {
-    module_js(APPEARANCE_JS)
-}
-
 fn module_js(content: &'static str) -> Response {
     let mut resp = content.into_response();
     resp.headers_mut().insert(
@@ -247,26 +167,6 @@ fn module_js(content: &'static str) -> Response {
         HeaderValue::from_static("text/javascript; charset=utf-8"),
     );
     secure(resp)
-}
-
-pub async fn admin_js() -> Response {
-    module_js(ADMIN_JS)
-}
-
-pub async fn admin_overview_js() -> Response {
-    module_js(ADMIN_OVERVIEW_JS)
-}
-
-pub async fn admin_users_js() -> Response {
-    module_js(ADMIN_USERS_JS)
-}
-
-pub async fn admin_diagnostics_js() -> Response {
-    module_js(ADMIN_DIAGNOSTICS_JS)
-}
-
-pub async fn admin_audit_js() -> Response {
-    module_js(ADMIN_AUDIT_JS)
 }
 
 pub async fn app_css() -> Response {
@@ -321,74 +221,6 @@ fn cached(mut resp: Response, mime: &'static str) -> Response {
 // Shared map foundation + vendored MapLibre/PMTiles (all same-origin)
 // ---------------------------------------------------------------------------
 
-pub async fn map_foundation_js() -> Response {
-    module_js(MAP_FOUNDATION_JS)
-}
-
-pub async fn map_style_json() -> Response {
-    cached(MAP_STYLE_JSON.into_response(), "application/json")
-}
-
-pub async fn map_readme() -> Response {
-    cached(MAP_README.into_response(), "text/plain; charset=utf-8")
-}
-
-pub async fn map_fixture_readme() -> Response {
-    cached(
-        MAP_FIXTURE_README.into_response(),
-        "text/plain; charset=utf-8",
-    )
-}
-
-pub async fn maplibre_js() -> Response {
-    cached(
-        MAPLIBRE_JS.into_response(),
-        "text/javascript; charset=utf-8",
-    )
-}
-
-pub async fn maplibre_worker() -> Response {
-    cached(
-        MAPLIBRE_WORKER.into_response(),
-        "text/javascript; charset=utf-8",
-    )
-}
-
-pub async fn maplibre_css() -> Response {
-    cached(MAPLIBRE_CSS.into_response(), "text/css; charset=utf-8")
-}
-
-pub async fn maplibre_license() -> Response {
-    cached(
-        MAPLIBRE_LICENSE.into_response(),
-        "text/plain; charset=utf-8",
-    )
-}
-
-pub async fn pmtiles_js() -> Response {
-    cached(PMTILES_JS.into_response(), "text/javascript; charset=utf-8")
-}
-
-pub async fn pmtiles_license() -> Response {
-    cached(PMTILES_LICENSE.into_response(), "text/plain; charset=utf-8")
-}
-
-pub async fn offline_search_js() -> Response {
-    module_js(OFFLINE_SEARCH_JS)
-}
-
-pub async fn offline_js() -> Response {
-    module_js(OFFLINE_JS)
-}
-
-pub async fn offline_catalog_js() -> Response {
-    module_js(OFFLINE_CATALOG_JS)
-}
-
-pub async fn search_js() -> Response {
-    module_js(SEARCH_JS)
-}
-
 /// The pack-manager demo is a first-class same-origin page; the service worker
 /// precaches it. It is useful for installing the Moldova pack before opening
 /// the main app.
@@ -399,33 +231,7 @@ pub async fn offline_demo() -> Response {
     secure(resp)
 }
 
-pub async fn offline_demo_js() -> Response {
-    module_js(OFFLINE_DEMO_JS)
-}
-
-pub async fn offline_css() -> Response {
-    cached(OFFLINE_CSS.into_response(), "text/css; charset=utf-8")
-}
-
-pub async fn offline_manifest() -> Response {
-    cached(OFFLINE_MANIFEST.into_response(), "application/json")
-}
-
-pub async fn offline_manifest_broken() -> Response {
-    cached(OFFLINE_MANIFEST_BROKEN.into_response(), "application/json")
-}
-
-pub async fn offline_license() -> Response {
-    cached(OFFLINE_LICENSE.into_response(), "text/plain; charset=utf-8")
-}
-
-pub async fn sqlite_module() -> Response {
-    cached(
-        SQLITE_MODULE.into_response(),
-        "text/javascript; charset=utf-8",
-    )
-}
-
+/// The SQLite WebAssembly module is bytes, so it stays out of the text table.
 pub async fn sqlite_wasm() -> Response {
     cached(SQLITE_WASM.into_response(), "application/wasm")
 }
@@ -439,6 +245,132 @@ pub async fn service_worker() -> Response {
         HeaderValue::from_static("/"),
     );
     resp
+}
+
+// ---------------------------------------------------------------------------
+// Asset tables. Serving a new file is one row here, not a handler plus a route.
+// ---------------------------------------------------------------------------
+
+/// Scripts served as `text/javascript` with the shared security headers and
+/// `no-cache`: the path the page imports, and the file compiled into the binary.
+const MODULE_ROUTES: &[(&str, &str)] = &[
+    ("/app.js", APP_JS),
+    ("/message-crypto.js", MESSAGE_CRYPTO_JS),
+    ("/map.js", MAP_JS),
+    ("/nav.js", NAV_JS),
+    ("/drawer-dismiss.js", DRAWER_DISMISS_JS),
+    ("/search-shortcut.js", SEARCH_SHORTCUT_JS),
+    ("/measure.js", MEASURE_JS),
+    ("/server-address.js", SERVER_ADDRESS_JS),
+    ("/services.js", SERVICES_JS),
+    ("/guidance.js", GUIDANCE_JS),
+    ("/map-layers.js", MAP_LAYERS_JS),
+    ("/sharing.js", SHARING_JS),
+    ("/appearance.js", APPEARANCE_JS),
+    ("/admin.js", ADMIN_JS),
+    ("/sos.js", SOS_JS),
+    ("/recovery.js", RECOVERY_JS),
+    ("/admin/overview.js", ADMIN_OVERVIEW_JS),
+    ("/admin/users.js", ADMIN_USERS_JS),
+    ("/admin/diagnostics.js", ADMIN_DIAGNOSTICS_JS),
+    ("/admin/audit.js", ADMIN_AUDIT_JS),
+    ("/map-assets/map.js", MAP_FOUNDATION_JS),
+    ("/offline-search.js", OFFLINE_SEARCH_JS),
+    ("/offline.js", OFFLINE_JS),
+    ("/offline-catalog.js", OFFLINE_CATALOG_JS),
+    ("/map-assets/search.js", SEARCH_JS),
+    ("/app/offline-demo.js", OFFLINE_DEMO_JS),
+    ("/app/offline.js", OFFLINE_JS),
+    ("/app/offline-catalog.js", OFFLINE_CATALOG_JS),
+    ("/map/map.js", MAP_FOUNDATION_JS),
+];
+
+/// Static text files served with a day of caching: path, file, content type.
+const CACHED_ROUTES: &[(&str, &str, &str)] = &[
+    (
+        "/vendor/maplibre-gl.js",
+        MAPLIBRE_JS,
+        "text/javascript; charset=utf-8",
+    ),
+    (
+        "/vendor/maplibre-gl-worker.mjs",
+        MAPLIBRE_WORKER,
+        "text/javascript; charset=utf-8",
+    ),
+    (
+        "/vendor/maplibre-gl.css",
+        MAPLIBRE_CSS,
+        "text/css; charset=utf-8",
+    ),
+    (
+        "/vendor/maplibre-gl.LICENSE.txt",
+        MAPLIBRE_LICENSE,
+        "text/plain; charset=utf-8",
+    ),
+    (
+        "/vendor/pmtiles.js",
+        PMTILES_JS,
+        "text/javascript; charset=utf-8",
+    ),
+    (
+        "/vendor/pmtiles.LICENSE.txt",
+        PMTILES_LICENSE,
+        "text/plain; charset=utf-8",
+    ),
+    ("/map-assets/style.json", MAP_STYLE_JSON, "application/json"),
+    (
+        "/map-assets/README.md",
+        MAP_README,
+        "text/plain; charset=utf-8",
+    ),
+    (
+        "/map-assets/fixtures/README.md",
+        MAP_FIXTURE_README,
+        "text/plain; charset=utf-8",
+    ),
+    (
+        "/vendor/sqlite3.mjs",
+        SQLITE_MODULE,
+        "text/javascript; charset=utf-8",
+    ),
+    ("/app/offline.css", OFFLINE_CSS, "text/css; charset=utf-8"),
+    (
+        "/app/fixtures/offline-pack/manifest.json",
+        OFFLINE_MANIFEST,
+        "application/json",
+    ),
+    (
+        "/app/fixtures/offline-pack/manifest-broken.json",
+        OFFLINE_MANIFEST_BROKEN,
+        "application/json",
+    ),
+    (
+        "/app/fixtures/offline-pack/LICENSE.txt",
+        OFFLINE_LICENSE,
+        "text/plain; charset=utf-8",
+    ),
+    ("/map/style.json", MAP_STYLE_JSON, "application/json"),
+];
+
+/// The routes for [`MODULE_ROUTES`], ready to merge into the app router.
+pub(crate) fn module_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
+    MODULE_ROUTES
+        .iter()
+        .fold(Router::new(), |router, &(path, body)| {
+            router.route(path, get(move || async move { module_js(body) }))
+        })
+}
+
+/// The routes for [`CACHED_ROUTES`], ready to merge into the app router.
+pub(crate) fn cached_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
+    CACHED_ROUTES
+        .iter()
+        .fold(Router::new(), |router, &(path, body, mime)| {
+            router.route(
+                path,
+                get(move || async move { cached(body.into_response(), mime) }),
+            )
+        })
 }
 
 enum ByteRange {
@@ -614,6 +546,66 @@ mod tests {
         );
         assert_eq!(directive("frame-ancestors"), "frame-ancestors 'none'");
         assert_eq!(directive("object-src"), "object-src 'none'");
+    }
+
+    async fn fetch(router: Router, path: &str) -> Response {
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt;
+        router
+            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+
+    #[test]
+    fn asset_paths_are_unique_across_both_tables() {
+        let mut paths: Vec<&str> = MODULE_ROUTES.iter().map(|row| row.0).collect();
+        paths.extend(CACHED_ROUTES.iter().map(|row| row.0));
+        let unique: std::collections::HashSet<&str> = paths.iter().copied().collect();
+        assert_eq!(unique.len(), paths.len(), "an asset path is listed twice");
+        assert!(paths.iter().all(|path| path.starts_with('/')));
+    }
+
+    #[tokio::test]
+    async fn module_routes_serve_their_files_with_the_shared_headers() {
+        for &(path, body) in MODULE_ROUTES {
+            let resp = fetch(module_routes::<()>(), path).await;
+            assert_eq!(resp.status(), StatusCode::OK, "{path}");
+            assert_eq!(
+                resp.headers()[header::CONTENT_TYPE],
+                "text/javascript; charset=utf-8",
+                "{path}"
+            );
+            assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-cache", "{path}");
+            assert_eq!(
+                resp.headers()[header::X_CONTENT_TYPE_OPTIONS],
+                "nosniff",
+                "{path}"
+            );
+            let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            assert_eq!(bytes.as_ref(), body.as_bytes(), "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn cached_routes_serve_their_files_with_a_day_of_caching() {
+        for &(path, body, mime) in CACHED_ROUTES {
+            let resp = fetch(cached_routes::<()>(), path).await;
+            assert_eq!(resp.status(), StatusCode::OK, "{path}");
+            assert_eq!(resp.headers()[header::CONTENT_TYPE], mime, "{path}");
+            assert_eq!(
+                resp.headers()[header::CACHE_CONTROL],
+                "public, max-age=86400",
+                "{path}"
+            );
+            let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            assert_eq!(bytes.as_ref(), body.as_bytes(), "{path}");
+        }
     }
 
     #[test]

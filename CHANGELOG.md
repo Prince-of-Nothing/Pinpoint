@@ -12,6 +12,99 @@ The per-item flagged list for this release is in
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-08
+
+### Added
+- [FEATURE] Live updates: messages and friends' locations arrive as server-sent events (`/api/v1/messages/stream`, `/api/v1/locations/stream`), so the web and native apps no longer poll every 5 to 30 seconds. The timers remain as a fallback while a stream is down. See ADR 0030.
+- [FEATURE] Sharing: while any share is active, the Sharing screen and the web "Who can see me" card say how many people can see your location now. The line is hidden when nobody can.
+- [FEATURE] Tracks: the Trips screen names your next distance milestone (10 km, 50 km, 100 km and so on) and how far there is to go.
+- [FEATURE] Route: when the offline route is recalculated after leaving the route, stops you have already passed are dropped, so it no longer doubles back to them.
+- [DOCS] Privacy: the public policy at `/privacy` now lists emergency alerts, check-ins, private notes, two-step sign-in, Google and GitHub sign-in, and the places, tracks and nicknames kept only on the device. It also says that sharing uses only the latest location, and that the private trail is the one history kept.
+- [DOCS] Reference: the two Go and FastAPI-era API designs that were never built (`api-contract-reference.md`, `api-security-implementation.md`) moved to `docs/archive/`, with a note at the top of each. The implemented API is in `docs/reference/api-contract.md`.
+- [SECURITY] Deployment: the compose stack ends an idle session after 30 minutes instead of 120. Set `PINPOINT_SESSION_IDLE_MINUTES` in `.env` to change it. The server run on its own still defaults to 120.
+- [SECURITY] Dependencies: serde_json moves to 1.0.157, which fixes RUSTSEC-2026-0649 (RawValue from a map skips validation) and RUSTSEC-2026-0650 (stack overflow when parsing untrusted input into Value). `cargo audit` no longer reports them.
+- [SECURITY] Admin password reset: the new password is saved to PostgreSQL before memory takes it. A reset that could not be saved used to leave the new password working in memory until the next reload. Now it answers 503 and nothing changes.
+- [FIX] Friendships: a request or a response that cannot be saved is taken back out of memory and answers 503, so it is never shown as done when it was not saved.
+- [SECURITY] Admin account changes: the name, role, active flag and rotation flag are saved to PostgreSQL in one statement before memory changes. A deactivation that could not be saved used to show as done and then come back on the next reload. Now the save answers 503 and nothing changes.
+- [SECURITY] Sessions: revoking a session, or all of an account's sessions, removes the database row first and clears memory only once the row is gone. When the database refuses, sign-out, password change, session revoke and admin reset answer 503 and say so, instead of reporting success. A revoked session therefore cannot come back on the next reload.
+- [FIX] Storage: a PostgreSQL write that fails in sessions, check-ins, locations, shares, messages, diagnostics, email changes and counters is logged as an error. It used to be dropped without a trace. Behaviour is otherwise unchanged: a failed write still leaves memory and the database apart until the next reload.
+- [FIX] Repository: the in-memory store returns a storage error when an earlier panic poisoned its lock, and the Postgres runtime reports a failed build as an error. Neither path panics any more.
+- [FIX] Server: a lock poisoned by an earlier panic is recovered, as the account store already does, instead of panicking every later request. The tile routes build their static headers without `unwrap`, the admin user view answers not-found when an account is erased mid-request, and the rate limiter no longer unwraps an oldest-request lookup.
+- [INFRA] Tests: a ratchet counts `unwrap`, `expect` and `panic!` in the production code of the server, security and pattern modules. A file may not gain a site, and its allowance must come down when it loses one.
+- [FIX] Auth: the sign-in, registration, anonymous, session and me handlers build their session headers without `unwrap`. A token that cannot be a header value now answers 500 and hands out no session, instead of panicking the request.
+- [FIX] Server: when `DATABASE_URL` is set and Postgres does not answer, the server retries five times over about 25 seconds and then stops with a clear message. It used to start in memory, so writes were lost at the next restart while users saw them succeed. Unset `DATABASE_URL` to run without persistence.
+- [INFRA] Server: `PINPOINT_LOG_FORMAT=json` writes the service logs as one JSON object per line, for log collectors. Text stays the default, and any other value keeps text.
+- [INFRA] Dependencies: compatible updates to the locked crates (hyper, http, rustls, keyring-core, and others). The full suite passes against them.
+- [FIX] Map tiles: the attribution header is ASCII ("(c) OpenStreetMap contributors"). The newer HTTP library refuses the copyright sign in a header value, which would have failed every tile response. The JSON attribution still shows the sign.
+- [FIX] Friends: the share table no longer keeps rows for friendships that were removed. The service that owns shares deletes them at startup, and reloads ignore them in any case. No cross-service foreign key is added, because one role cannot grant and use it; the cleanup is the chosen design.
+- [INFRA] CI: the Docker images for the combined server and the split services must build on every pull request. A weekly job runs the two ignored browser checks (route and offline map) with Puppeteer.
+- [FIX] Server: a database with no accounts no longer stops every reload. Friendships and shares now reload from an empty users table, and a failed read still keeps the last good store. Found by the Postgres test for unfriending.
+- [FEATURE] Sharing on Android: the background location service records the battery level in `battery.json` when it starts and at each fix, so the battery saver's 20% rule applies while sharing runs. It compiles against the Android 35 platform; it has not yet run on a device.
+- [SECURITY] Messages: a test feeds malformed sealed-message fields (empty, bad base64, wrong lengths, random bytes, 1 MiB) to the recipient and sender paths. Each one is refused, and none panics.
+- [SECURITY] Messages: a test flips every byte of a sealed message's ciphertext in turn and requires each change to fail authentication.
+- [INFRA] Rate limits: tests pin the window edges: a burst is refused until the oldest request leaves the window, the wait reported is exactly that time, and a lowered limit never underflows.
+- [INFRA] Docs: a test fails when a document names a `--bin` that `Cargo.toml` does not declare.
+- [INFRA] CI: the iOS target is compiled on every pull request on a macOS runner. Until now only the release workflow built it, so an iOS break appeared at release time.
+- [INFRA] API reference: a test fails when a route the server registers is missing from `docs/reference/openapi.json`, or the reference lists a route that no longer exists.
+- [DOCS] API reference: `docs/reference/openapi.json` now lists the 70 paths and 81 operations the server registers, with cookie and CSRF security, the error envelope, and the request fields each handler reads. The earlier file described an archived backend (bearer tokens, validation errors) and listed 30 paths, several of which did not exist.
+- [FIX] Friends: unfriending no longer brings a friend's share back. With Postgres, the share rows outlived the friendship and reappeared on the next reload; reloads now drop any share whose friendship is gone.
+- [SECURITY] Account deletion: erasing an account removes every row that names it, as the users role that the Docker stack runs. Shares, the current location, check-ins, emergencies, the location history, private notes, pending e-mail changes and rate-limit counters used to stay behind, and the account row was scrubbed instead of deleted. A Postgres test pins the erasure.
+- [SECURITY] Logging: a test fails when a log call in the server, the security modules or the service binaries names a password, token, session ID, recovery code or one-time code. Today none does.
+- [SECURITY] Admin reset: an administrator's temporary password is flagged on the account (`admin_reset_pending`, migration 24) until the person chooses their own password. The flag shows in the account and in the admin user list, and every reset is still audited.
+- [FEATURE] Admin reset notice: the desktop and Android change-password screen explains that an administrator set the temporary password, the web sign-in status says so too, and the admin user list badges the account until it is changed.
+- [SECURITY] Admin: a test calls every admin route as a resident and as an anonymous caller, and requires a refusal with no change and no audit row. It also checks that an administrator's role change and password reset are audited, and that a demoted account loses admin reads at once.
+- [SECURITY] Web client: every `innerHTML` sink under `web/app` is classified in `docs/security/web-dom-sinks.md` (constant, or escaped with `escapeHtml`). A Node test fails when a sink is added or removed without review, and checks that a hostile display name is escaped.
+- [SECURITY] Keychain: on Windows the file fallback is refused, so no secret is written to the app-data folder without Credential Manager. On Android the master key is wrapped by a non-exportable Android Keystore key, and macOS refuses the file fallback. The Android path still needs a device run (SEC-47, #705).
+- [SECURITY] Database: a separate `pinpoint_migrator` role owns the schema and runs the migrations through `pinpoint-migrate`. The service roles can read and write data but cannot create or alter tables, and a service refuses to start on an old schema. An existing database needs `db/migrate-to-migrator.sql` once; see `docs/DEPLOYMENT.md`.
+- [SECURITY] Keychain: on Linux without a Secret Service, the app asks for a passphrase at launch and keeps no plain key file. The master key is derived from the passphrase with Argon2id. The first run asks for a new passphrase twice (SEC-47, #705).
+- [SECURITY] Offline catalog: a remote offline catalog is used only with a valid Ed25519 signature at `catalog.json.sig`, under a pinned key. The owner's public key is pinned. A remote catalog is used only once a signed `catalog.json.sig` is published next to it; until then the bundled catalog is used (SEC-48, #706).
+- [INFRA] Docs: a test fails when a relative link in any Markdown file points at a file that does not exist. The 375 links in the repository all resolve today.
+- [INFRA] Server: account-deletion and migration diagnostics go through the tracing logger, with levels, instead of raw stderr lines.
+- [INFRA] Server: every response carries an `x-request-id`. A safe ID from the caller is echoed back; otherwise the server makes one, so a report can be matched to a request.
+- [INFRA] Web tests: the CI web-tests job runs the four static map and offline checks it was missing, and fails when a `web/app/test/*.mjs` file is neither run there nor declared browser-only.
+- [INFRA] Repository: a secret scan (gitleaks) checks each pushed or pull-request commit for credentials and private keys, and fails the check when it finds one.
+- [INFRA] Dependency audit: a test keeps `audit.toml` and the CI audit step accepting the same advisories, and fails when an accepted advisory has no reason on its line.
+- [DOCS] Platforms: `docs/client-platforms.md` is the capability matrix for desktop, web, Android and iOS, checked against the code. ADR 0029 records how the remaining persistence moves behind AppState, one module at a time.
+- [FEATURE] Sharing: a battery saver for background location. Turn it on under Background sharing in Profile, and sharing happens at most every five minutes. It also applies on its own when the battery is at 20% or lower, once the platform reports the level. Pinpoint never shares more often than the interval you chose.
+- [FEATURE] Friends: give a friend a nickname that only you see, on this device. Their avatar shows initials on a colour that stays the same for them. Nicknames are never sent to the server or to the friend.
+- [FEATURE] Places: arrival and leave alerts for saved places, checked on this device about every 30 seconds while the app is open. It is off by default; turn it on under Saved places in Profile. A place counts as left only once you are clearly past its edge, so GPS jitter does not cause repeated alerts.
+- [FEATURE] Route: the shared route text carries the arrival time, for example "ETA 14:12 (in 12 min)".
+- [FEATURE] Tracks: the Trips screen shows your totals: number of tracks, distance, time, climb where known, and your longest track.
+- [FEATURE] Route: voice guidance on the web route page. Turn on the Voice button and each turn is spoken at 400 m, at 100 m and when it is due, with off-route and arrival announced once. It is off by default and remembered in this browser. It uses the browser's speech synthesis, so it needs a device with a voice. Native Android and iOS speech are not built yet.
+- [FEATURE] Route: the offline route page has stop controls. Add up to six stops between A and B, typed as coordinates, remove any of them, and the route goes through them in order. A re-route from your position keeps the stops.
+- [FEATURE] Route: the on-device router behind `/map/route` takes up to six `via` stops and routes through them in order, so an offline route can pass stops. The offline route screen does not offer stops yet; online routing already does.
+- [FEATURE] Search: when the Pinpoint server cannot be reached, place search answers from the offline place index installed on the device (`packs/<region>/*-search.sqlite`), and says so. The index is read-only and shared with the offline index builder. Downloading the index with a region is not built yet.
+- [FEATURE] Tracks: export any saved track as GPX or KML, and import the tracks in a pasted GPX or KML file. Imports read track points only, refuse oversized or malformed files, and never expand declared entities.
+- [FEATURE] Tracks: on the Trips screen you can record a GPS track on this device, pause and resume it, and see its distance, time, moving speed and climb, with an elevation profile. Fixes worse than 50 m are skipped, saved tracks stay on the device, and recording stops when the app closes. Altitude appears where the platform reports it.
+- [FEATURE] SOS: a friend who has an active share from you sees your unresolved alert on their live strip, with its own label and ring. The alert follows the same consent as your location and clears when you resolve it. There are no push notifications yet.
+- [FEATURE] Place: "Edit in OpenStreetMap" opens the OpenStreetMap editor at the selected place, so a person can fix its name, address or opening hours there. The existing OSM button still opens the map view.
+- [FEATURE] Place: "Check in here" on the place sheet records a check-in at that place with one tap. Check-ins are explicit, private to the account, and never tracked in the background.
+- [FEATURE] Places: a saved place can be started from Today with Leave now. It routes from your location and starts guidance once the route is ready; without a located start, the route opens and nothing starts. Saved places sit under their category headings when all categories show.
+
+### Changed
+- [INFRA] Server: Ctrl-C and SIGTERM stop the API services gracefully. Requests already in flight finish before the process exits, so a restart does not cut off a sign-in or a save.
+- [FEATURE] Safety: the map has a persistent SOS control. It opens the Emergency alert card in People with its two-step confirm; nothing is sent from the map itself.
+- [FEATURE] Safety: the recovery code is a blocking, centred dialog. Copy comes first, and "I saved it" stays off until the tick box confirms the code is stored.
+- [FEATURE] Web: the empty map shows a welcome card. It says nothing is shared until you turn it on, and points to People and the map choice.
+- [FEATURE] People: Live now is the first card in People. It lists the friends who share with you, with the precision of each share and how long it lasts. Friend locations now include the time a share ends, and it is null when the share has no end.
+- [FEATURE] Web: the Chats tab shows unread messages as a count pill on its icon, and its name tells screen readers how many are unread.
+- [FEATURE] Web: while the first-run map card offers the Moldova pack, the panel's offline banner waits, so there is one install prompt at a time. The locate, People, layers and account controls show a short name on hover and keyboard focus.
+- [FEATURE] Web: on screens 981 px and wider the People, Today and Chats panel is a left column and the map follows it. Share my current location leads People on every width, the offline download moves to the end of the panel, and the sign-in form comes before the brand panel on wide screens.
+
+### Fixed
+- [FIX] Offline maps: the gateway sent `/map/map.js`, `/map/style.json` and `/map/fixtures/` to the map service, which does not serve them. The service worker precaches them, so it never installed and an offline download waited forever. Those paths now reach the web service.
+- [SECURITY] Unfriend: removing a friend deletes the friendship and its location shares in one database transaction, and a failed removal says so instead of "Friend removed". A share row now follows its friendship through a foreign key (migration 23), so a reload cannot bring a removed share back (SEC-21).
+- [FIX] SOS: the copy no longer says an alert turns on every share. It goes to the friends you share with, paused shares stay paused, and Pinpoint is not an emergency service.
+- [SECURITY] Accounts: a new account gets a random handle, such as `calm-otter-4829173`, instead of one that counts up with its id. Existing handles do not change.
+- [SECURITY] Deployment: the gateway no longer sends an `X-Upstream` header, which named the replica that served each request.
+- [SECURITY] Server: every route has a 1 MiB body limit and a 30-second deadline, and a handler that panics returns a JSON 500 instead of dropping the connection. A request that is too large gets 413, and one that is too slow gets 408 with a JSON error. The combined server and each split service apply the same guards.
+- [FIX] People: the panel's order is set in the markup, so Tab follows what is on screen: Live now, Share my location, Friends, then the rest. The offline download sits at the end of the panel.
+- [FIX] Web: the SOS button keeps a readable label in dark theme.
+- [FIX] Web: on phones the map's SOS button sits at the bottom left, so it no longer covers the zoom buttons on the right.
+- [FIX] Web: keyboard focus on the map starts at the search field and the panel controls, before the map controls and attribution links.
+- [FIX] Route: choosing Walk or Bike on a server with no router for that mode now says so in words and suggests Car, instead of showing the server's profile error. The service worker cache is `pinpoint-offline-v14`, so installed web clients refresh their shell.
+- [FIX] People: the People tab shows how many friend requests wait for your answer, so an incoming request is visible without opening the list. An empty friend list now says how to start.
+
 ## [3.1.1] - 2026-12-02
 
 ### Fixed

@@ -105,6 +105,18 @@ High = block publish. Medium = fix before launch. Low = track.
 - F-13, F-14, F-15, F-17: fixed. The idle timeout is 2 hours, `.env.example` no longer lists the unused secrets, the map page has no inline script, and the location cipher was removed.
 - The `.env.example` item in "Stale docs" is fixed.
 
+## Status update (2026-12-04, SEC-47 and SEC-48)
+
+- F-10 (issue #705): partly fixed. On Windows the file fallback is refused, so
+  no secret is written to disk without Credential Manager (owner's stricter
+  choice). On Linux without a Secret Service the app asks for a passphrase at
+  launch. Android Keystore and macOS are still open. See
+  [keychain-master-key-plan.md](keychain-master-key-plan.md).
+- F-8 (issue #706): code fixed, key ceremony open. A remote offline catalog is
+  accepted only with a valid Ed25519 signature under a pinned key. No key is
+  pinned yet, so only the bundled catalog is used. See
+  [catalog-security.md](../offline/catalog-security.md) section 8.
+
 ## Not checked
 
 - The running stack, DAST results, the Windows release binary, vendored JavaScript (`web/vendor`), and every route.

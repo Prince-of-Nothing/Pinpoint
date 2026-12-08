@@ -76,6 +76,8 @@ These are not needed to build or install the artifacts above.
 1. Land the work on `Beta` and run the gate.
 2. Open the one release PR from `Beta` to `main` and merge it with a merge
    commit (never a squash), as `COMMIT_RULES.md` requires.
-3. Tag the release commit on `main` as `vX.Y.Z`. The tag must match
-   `version` in `Cargo.toml`, or the workflow refuses to build.
-4. Review the draft GitHub release, check `SHA256SUMS.txt`, and publish it.
+3. Bump `version` in `Cargo.toml` in the release commit. Merging the PR publishes
+   the release on its own: the workflow builds every platform, tags the merge commit
+   `vX.Y.Z` and publishes it. Do not tag by hand; a manual tag races the workflow.
+4. Check `SHA256SUMS.txt` on the published release against its assets. A version tag
+   pushed by hand still creates a draft, which you review and publish.

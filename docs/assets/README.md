@@ -4,8 +4,12 @@ This directory contains visual assets referenced throughout the documentation.
 
 ## Structure
 
+The image and video files are not stored in git. They are attached to the GitHub release [v3.0.0](https://github.com/Prince-of-Nothing/Pinpoint/releases/tag/v3.0.0), and the docs link to them there. The file names below are the release asset names.
+
 - **`presentation/`** - Report screenshots, architecture diagrams and the demo video
 - **Root `*.png`** - Native and web app screenshots referenced by the UI docs
+
+Do not commit new binaries to git. Attach them to a release and link to them.
 
 ## Adding Assets
 
@@ -15,7 +19,7 @@ This directory contains visual assets referenced throughout the documentation.
 3. In the right sidebar, click "Export"
 4. Choose PNG or SVG format (SVG preferred for diagrams, PNG for UI screens)
 5. Save to the appropriate subdirectory with a descriptive name
-6. Reference in markdown using: `![Description](presentation/app-map.png)`
+6. Reference in markdown using: `![Description](https://github.com/Prince-of-Nothing/Pinpoint/releases/download/v3.0.0/app-map.png)`
 
 ### Naming Convention
 - Use lowercase with hyphens: `location-sharing-flow.png`

@@ -290,6 +290,8 @@ async fn admin_assets_are_served() {
         "/admin/audit.js",
         "/sharing.js",
         "/appearance.js",
+        "/sos.js",
+        "/recovery.js",
     ] {
         let resp = app
             .clone()
@@ -523,4 +525,47 @@ async fn offline_app_assets_are_served() {
     assert_eq!(range.status(), StatusCode::PARTIAL_CONTENT);
     let body = to_bytes(range.into_body(), 16).await.unwrap();
     assert_eq!(&body[..], b"PMTiles");
+}
+
+/// A wrong password, a wrong authenticator code and a missing second factor are
+/// 401s from the API. The client must keep the form the person is filling in and
+/// sign out only when the session itself has ended (`UNAUTHENTICATED`).
+#[test]
+fn api_401_signs_out_only_when_the_session_ends() {
+    let list = JS
+        .split("const SESSION_FREE_401_CODES = [")
+        .nth(1)
+        .and_then(|rest| rest.split("];").next())
+        .expect("app.js declares SESSION_FREE_401_CODES");
+    for code in [
+        "INVALID_CREDENTIALS",
+        "INVALID_MFA_CODE",
+        "INVALID_RECOVERY_CODE",
+        "MFA_REQUIRED",
+    ] {
+        assert!(list.contains(code), "SESSION_FREE_401_CODES lacks {code}");
+    }
+    assert!(
+        !list.contains("UNAUTHENTICATED"),
+        "an ended session must still sign the user out"
+    );
+    assert!(
+        JS.contains("!SESSION_FREE_401_CODES.includes(err?.error?.code)"),
+        "api() must only reset to login outside the session-free codes"
+    );
+}
+
+/// The Account panel fetches its session list only through refresh(); opening it
+/// must refresh, so a newly signed-in device appears with its Revoke button.
+#[test]
+fn account_panel_refreshes_its_session_list_on_open() {
+    let handler = JS
+        .split("$(\"account-open\")?.addEventListener(\"click\", () => {")
+        .nth(1)
+        .and_then(|rest| rest.split("});").next())
+        .expect("app.js wires the account-open button");
+    assert!(
+        handler.contains("refresh()"),
+        "account-open must refresh: {handler}"
+    );
 }

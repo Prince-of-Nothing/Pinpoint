@@ -76,34 +76,28 @@ impl PinpointAppUI {
         ui.add_space(8.0);
         theme::card(ui, |ui| {
             theme::card_title(ui, "Add place");
-            ui.add(
-                egui::TextEdit::singleline(&mut self.bookmark_name)
-                    .hint_text("Name")
-                    .desired_width(200.0),
-            );
-            ui.add(
-                egui::TextEdit::singleline(&mut self.bookmark_lat)
-                    .hint_text("Latitude")
-                    .desired_width(120.0),
-            );
-            ui.add(
-                egui::TextEdit::singleline(&mut self.bookmark_lon)
-                    .hint_text("Longitude")
-                    .desired_width(120.0),
-            );
+            theme::labelled_field(ui, "Name", |ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.bookmarks.name).desired_width(200.0))
+            });
+            theme::labelled_field(ui, "Latitude", |ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.bookmarks.lat).desired_width(120.0))
+            });
+            theme::labelled_field(ui, "Longitude", |ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.bookmarks.lon).desired_width(120.0))
+            });
             if theme::primary_button(ui, "Save").clicked() {
-                match parse_bookmark_location(&self.bookmark_lat, &self.bookmark_lon) {
+                match parse_bookmark_location(&self.bookmarks.lat, &self.bookmarks.lon) {
                     Ok((lat, lon)) => {
-                        let name = if self.bookmark_name.trim().is_empty() {
+                        let name = if self.bookmarks.name.trim().is_empty() {
                             "Saved place".to_string()
                         } else {
-                            self.bookmark_name.clone()
+                            self.bookmarks.name.clone()
                         };
                         store.add(&name, lat, lon);
                         self.app.refresh_bookmarks();
-                        self.bookmark_name.clear();
-                        self.bookmark_lat.clear();
-                        self.bookmark_lon.clear();
+                        self.bookmarks.name.clear();
+                        self.bookmarks.lat.clear();
+                        self.bookmarks.lon.clear();
                         self.app
                             .set_notice(Some("Place saved on-device.".to_string()));
                     }
@@ -119,17 +113,19 @@ impl PinpointAppUI {
                 RichText::new(
                     "Paste a FeatureCollection exported from Pinpoint (Saved → Copy GeoJSON).",
                 )
-                .size(10.0)
+                .size(12.0)
                 .color(theme::MUTED),
             );
-            ui.add(
-                egui::TextEdit::multiline(&mut self.bookmark_import_text)
-                    .hint_text("{\"type\":\"FeatureCollection\",...}")
-                    .desired_rows(6)
-                    .desired_width(ui.available_width()),
-            );
+            theme::labelled_field(ui, "GeoJSON to import", |ui| {
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.bookmarks.import_text)
+                        .hint_text("{\"type\":\"FeatureCollection\",...}")
+                        .desired_rows(6)
+                        .desired_width(ui.available_width()),
+                )
+            });
             if ui.button("Import GeoJSON").clicked() {
-                match store.import_geojson(&self.bookmark_import_text) {
+                match store.import_geojson(&self.bookmarks.import_text) {
                     Ok(summary) => {
                         self.app.refresh_bookmarks();
                         let message = format!(
@@ -140,7 +136,7 @@ impl PinpointAppUI {
                             summary.over_limit
                         );
                         if summary.imported > 0 {
-                            self.bookmark_import_text.clear();
+                            self.bookmarks.import_text.clear();
                             self.app.set_notice(Some(message));
                         } else {
                             self.app

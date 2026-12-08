@@ -41,6 +41,24 @@ const PROFILE_LABELS = Object.fromEntries(
   PROFILE_OPTIONS.map((profile) => [profile.id, profile.label]),
 );
 
+/** Most stops between the two ends that one route may pass through. */
+export const MAX_STOPS = 6;
+
+/**
+ * The `via` query value for `/map/route`: `lat,lon;lat,lon` at six decimals,
+ * in travel order. Invalid entries are skipped; no stops gives an empty string.
+ *
+ * @param {Array<{lat: number, lon: number}>} stops
+ * @returns {string}
+ */
+export function formatViaParam(stops) {
+  return (Array.isArray(stops) ? stops : [])
+    .filter(isEndpoint)
+    .slice(0, MAX_STOPS)
+    .map((stop) => `${Number(stop.lat).toFixed(6)},${Number(stop.lon).toFixed(6)}`)
+    .join(";");
+}
+
 let instanceCount = 0;
 
 /**
@@ -123,7 +141,10 @@ function coerceRequest(value) {
   const to = coerceEndpoint(value.to);
   if (!from || !to) return null;
   const profile = PROFILE_LABELS[value.profile] ? value.profile : "auto";
-  return { from, to, profile };
+  const via = Array.isArray(value.via)
+    ? value.via.map(coerceEndpoint).filter(Boolean).slice(0, MAX_STOPS)
+    : [];
+  return { from, to, via, profile };
 }
 
 /**
@@ -201,8 +222,10 @@ function makeElement(tag, className, text) {
  * @param {(request: {
  *   from: {lat: number, lon: number},
  *   to: {lat: number, lon: number},
+ *   via: Array<{lat: number, lon: number}>,
  *   profile: "auto"|"pedestrian"|"bicycle"
- * }) => Promise<object>} options.route Injected local routing function. It must
+ * }) => Promise<object>} options.route Injected local routing function. `via`
+ *   holds up to MAX_STOPS stops in travel order (empty when there are none). It must
  *   resolve to `{distance_m, duration_s, points, maneuvers}`. It must never
  *   call an online service.
  * @param {(event: {route: object, request: object|null}) => void} [options.onRoute]
@@ -210,6 +233,9 @@ function makeElement(tag, className, text) {
  *   Called when guidance starts (`active: true`) or stops (`active: false`).
  *   Called after a route is displayed (including `setRoute`), so the host can
  *   draw the line and fit the map.
+ * @param {{enabled?: boolean, available?: boolean, onChange?: (event: {enabled: boolean}) => void}} [options.voiceGuidance]
+ *   The Voice button. `available: false` disables it (no speech on this page).
+ *   `onChange` runs when the user toggles it; the host speaks the prompts.
  * @param {(event: {reason: "stop"|"clear", route: object|null}) => void} [options.onCancel]
  *   Called for user-initiated cancellation. `reason: "stop"` ends guidance but
  *   keeps the route; `"clear"` means the route should be removed from the map.
@@ -224,7 +250,14 @@ function makeElement(tag, className, text) {
  *   destroy: () => void,
  * }}
  */
-export function createRouteUI({ container, route, onRoute, onCancel, onNavigate } = {}) {
+export function createRouteUI({
+  container,
+  route,
+  onRoute,
+  onCancel,
+  onNavigate,
+  voiceGuidance,
+} = {}) {
   const host =
     typeof container === "string" ? document.querySelector(container) : container;
   if (!host || typeof host.appendChild !== "function") {
@@ -301,6 +334,97 @@ export function createRouteUI({ container, route, onRoute, onCancel, onNavigate 
     example: "47.7615, 28.1940",
   });
 
+  // Stops sit between A and B. Each one is typed as coordinates, like the ends,
+  // and a blank row is ignored when the route is requested.
+  const stopsSection = makeElement("div", "pinpoint-route__stops");
+  stopsSection.dataset.role = "stops";
+  const stopRows = [];
+  let stopSeq = 0;
+  const addStopButton = makeElement(
+    "button",
+    "pinpoint-route__button pinpoint-route__button--quiet",
+    "Add stop",
+  );
+  addStopButton.type = "button";
+  addStopButton.dataset.action = "add-stop";
+
+  function renumberStops() {
+    stopRows.forEach((stop, index) => {
+      stop.label.textContent = `Stop ${index + 1} (latitude, longitude)`;
+      stop.remove.setAttribute("aria-label", `Remove stop ${index + 1}`);
+    });
+    addStopButton.disabled = stopRows.length >= MAX_STOPS;
+  }
+
+  function addStopRow(value = "") {
+    if (stopRows.length >= MAX_STOPS) return null;
+    stopSeq += 1;
+    const inputId = `${instanceId}-stop-${stopSeq}`;
+    const row = makeElement("div", "pinpoint-route__stop");
+    const label = makeElement("label", "pinpoint-route__label");
+    label.htmlFor = inputId;
+    const input = document.createElement("input");
+    input.className = "pinpoint-route__input";
+    input.id = inputId;
+    input.name = "stop";
+    input.type = "text";
+    input.inputMode = "decimal";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.placeholder = "47.0105, 28.8638";
+    input.value = value;
+    const remove = makeElement(
+      "button",
+      "pinpoint-route__button pinpoint-route__button--quiet",
+      "Remove",
+    );
+    remove.type = "button";
+    remove.dataset.action = "remove-stop";
+    const stop = { row, label, input, remove };
+    remove.addEventListener("click", () => {
+      if (destroyed) return;
+      removeStopRow(stop);
+    });
+    row.append(label, input, remove);
+    stopRows.push(stop);
+    stopsSection.insertBefore(row, addStopButton);
+    renumberStops();
+    return stop;
+  }
+
+  function removeStopRow(stop) {
+    const index = stopRows.indexOf(stop);
+    if (index < 0) return;
+    stopRows.splice(index, 1);
+    stop.row.remove();
+    renumberStops();
+  }
+
+  function setStops(stops) {
+    for (const stop of stopRows.splice(0)) stop.row.remove();
+    for (const stop of Array.isArray(stops) ? stops : []) {
+      addStopRow(`${stop.lat.toFixed(5)}, ${stop.lon.toFixed(5)}`);
+    }
+    renumberStops();
+  }
+
+  function readStops() {
+    const stops = [];
+    for (const stop of stopRows) {
+      const raw = stop.input.value.trim();
+      if (raw) stops.push(parseLatLon(raw, stop.label.textContent.replace(/ \(.*$/, "")));
+    }
+    return stops;
+  }
+
+  stopsSection.append(addStopButton);
+  renumberStops();
+  addStopButton.addEventListener("click", () => {
+    if (destroyed) return;
+    const stop = addStopRow("");
+    stop?.input.focus();
+  });
+
   const profiles = document.createElement("fieldset");
   profiles.className = "pinpoint-route__profiles";
   const legend = makeElement("legend", "pinpoint-route__legend", "Travel mode");
@@ -359,7 +483,34 @@ export function createRouteUI({ container, route, onRoute, onCancel, onNavigate 
   clearButton.dataset.action = "clear";
   clearButton.disabled = true;
 
-  actions.append(routeButton, navButton, nextButton, clearButton);
+  // Spoken prompts. The host decides whether speech exists here (`available`)
+  // and remembers the choice (`onChange`). Off unless the host turns it on.
+  const voiceOptions = voiceGuidance && typeof voiceGuidance === "object" ? voiceGuidance : {};
+  const voiceAvailable = voiceOptions.available !== false;
+  let voiceOn = voiceAvailable && Boolean(voiceOptions.enabled);
+  const voiceButton = makeElement(
+    "button",
+    "pinpoint-route__button pinpoint-route__button--quiet",
+    voiceOn ? "Voice on" : "Voice off",
+  );
+  voiceButton.type = "button";
+  voiceButton.dataset.action = "voice";
+  voiceButton.setAttribute("aria-pressed", String(voiceOn));
+  voiceButton.disabled = !voiceAvailable;
+  // A host that passes no voice options has no speaker, so there is no button.
+  voiceButton.hidden = !voiceGuidance;
+  voiceButton.title = voiceAvailable
+    ? "Speak each turn as you approach it"
+    : "Spoken directions are not available on this device";
+  voiceButton.addEventListener("click", () => {
+    if (destroyed || !voiceAvailable) return;
+    voiceOn = !voiceOn;
+    voiceButton.textContent = voiceOn ? "Voice on" : "Voice off";
+    voiceButton.setAttribute("aria-pressed", String(voiceOn));
+    safeInvoke(voiceOptions.onChange, { enabled: voiceOn }, "voiceGuidance.onChange");
+  });
+
+  actions.append(routeButton, navButton, nextButton, voiceButton, clearButton);
 
   const errorEl = makeElement("p", "pinpoint-route__error");
   errorEl.dataset.role = "error";
@@ -397,6 +548,7 @@ export function createRouteUI({ container, route, onRoute, onCancel, onNavigate 
 
   form.append(
     fromField.field,
+    stopsSection,
     toField.field,
     profiles,
     actions,
@@ -463,6 +615,7 @@ export function createRouteUI({ container, route, onRoute, onCancel, onNavigate 
     if (!request) return;
     fromField.input.value = `${request.from.lat.toFixed(5)}, ${request.from.lon.toFixed(5)}`;
     toField.input.value = `${request.to.lat.toFixed(5)}, ${request.to.lon.toFixed(5)}`;
+    setStops(request.via);
   }
 
   function renderSteps(routeValue) {
@@ -567,8 +720,9 @@ export function createRouteUI({ container, route, onRoute, onCancel, onNavigate 
 
   function readRequest() {
     const from = parseLatLon(fromField.input.value, "From");
+    const via = readStops();
     const to = parseLatLon(toField.input.value, "To");
-    return { from, to, profile };
+    return { from, to, via, profile };
   }
 
   async function handleSubmit(event) {
@@ -621,6 +775,7 @@ export function createRouteUI({ container, route, onRoute, onCancel, onNavigate 
       const result = await requestRoute({
         from: { ...requestValue.from },
         to: { ...requestValue.to },
+        via: requestValue.via.map((stop) => ({ ...stop })),
         profile: requestValue.profile,
       });
       if (destroyed || ticket !== requestSeq) return;

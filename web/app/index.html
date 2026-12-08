@@ -73,8 +73,8 @@
         </div>
       </section>
 
-      <section id="recovery-panel" class="card warn hidden" aria-live="polite">
-        <h2>Save your recovery code</h2>
+      <section id="recovery-panel" class="card warn hidden" role="dialog" aria-modal="true" aria-labelledby="recovery-title">
+        <h2 id="recovery-title">Save your recovery code</h2>
         <p class="muted">
           This anonymous account exists only on this device session. The code is
           shown once and is the only way to restore it. Store it offline.
@@ -82,19 +82,93 @@
         <p class="recovery-code"><code id="recovery-code"></code></p>
         <div class="row">
           <button type="button" id="recovery-copy" class="secondary">Copy code</button>
-          <button type="button" id="recovery-dismiss">I saved it</button>
+          <button type="button" id="recovery-dismiss" disabled>I saved it</button>
         </div>
+        <label class="recovery-ack">
+          <input type="checkbox" id="recovery-ack" />
+          I have stored this code somewhere I can find it offline.
+        </label>
       </section>
 
       <section id="app-panel" class="hidden app-shell">
+        <div class="map-topbar">
+          <form id="search-form" class="search-form" role="search">
+            <span class="search-mark" aria-hidden="true"></span>
+            <input
+              id="search-input"
+              type="search"
+              placeholder="Search places…"
+              autocomplete="off"
+              maxlength="120"
+              aria-label="Search places"
+              title="Press / to search"
+              aria-keyshortcuts="/"
+            />
+            <button type="submit" class="icon-btn" aria-label="Search">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2" />
+                <path d="m16.5 16.5 4.5 4.5" stroke="currentColor" stroke-width="2" />
+              </svg>
+            </button>
+          </form>
+          <button id="locate-button" class="icon-btn" type="button" aria-label="Locate me and follow" aria-pressed="false" data-tip="Locate me">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <circle cx="12" cy="12" r="6" fill="none" stroke="currentColor" stroke-width="2" />
+              <path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="2" />
+            </svg>
+          </button>
+          <button
+            id="drawer-toggle"
+            class="icon-btn"
+            type="button"
+            aria-label="People and sharing"
+            data-tip="People and sharing"
+            aria-controls="social-drawer"
+            aria-expanded="false"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" />
+            </svg>
+          </button>
+          <button
+            id="map-layers-toggle"
+            class="icon-btn"
+            type="button"
+            aria-label="Map layers"
+            data-tip="Map layers"
+            aria-controls="map-controls"
+            aria-expanded="false"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path d="m12 3 9 5-9 5-9-5 9-5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+              <path d="m3 13 9 5 9-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <details id="session-bar" class="account-menu hidden">
+            <summary class="icon-btn account-button" aria-label="Account and settings" data-tip="Account and settings">
+              <span class="avatar" id="account-avatar" aria-hidden="true">?</span>
+            </summary>
+            <div class="account-menu-panel">
+              <p class="account-menu-who">
+                <span id="user-handle" title="Your public username — share it so friends can find you"></span>
+                <span id="user-email" class="muted"></span>
+              </p>
+              <button id="account-open" type="button" class="account-menu-item">Account and privacy</button>
+              <button id="admin-tab" type="button" class="account-menu-item hidden">Admin console</button>
+              <button id="theme-toggle" type="button" class="account-menu-item" aria-label="Switch to dark theme">Dark theme</button>
+              <button id="logout" type="button" class="account-menu-item danger-text">Sign out</button>
+            </div>
+          </details>
+        </div>
+
         <div id="map" class="map" aria-label="Map"></div>
         <div id="map-empty-state" class="map-empty-state hidden" role="status">
           <div class="map-empty-card">
             <span class="eyebrow">Pinpoint</span>
-            <h2>Choose a map</h2>
+            <h2>Welcome to Pinpoint</h2>
             <p class="muted">
-              Pinpoint opens offline-first. Turn on the online basemap, or
-              install the Moldova pack for offline use.
+              Nothing is shared until you turn it on. Add friends in People when
+              you want to share, and pick a map to start: online, or the Moldova pack for offline use.
             </p>
             <div class="row">
               <button type="button" id="empty-online">Use online map</button>
@@ -139,74 +213,6 @@
           <ul id="live-strip-list" class="live-strip-list"></ul>
         </section>
 
-        <div class="map-topbar">
-          <form id="search-form" class="search-form" role="search">
-            <span class="search-mark" aria-hidden="true"></span>
-            <input
-              id="search-input"
-              type="search"
-              placeholder="Search places…"
-              autocomplete="off"
-              maxlength="120"
-              aria-label="Search places"
-              title="Press / to search"
-              aria-keyshortcuts="/"
-            />
-            <button type="submit" class="icon-btn" aria-label="Search">
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2" />
-                <path d="m16.5 16.5 4.5 4.5" stroke="currentColor" stroke-width="2" />
-              </svg>
-            </button>
-          </form>
-          <button id="locate-button" class="icon-btn" type="button" aria-label="Locate me and follow" aria-pressed="false" title="Locate me and follow">
-            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-              <circle cx="12" cy="12" r="6" fill="none" stroke="currentColor" stroke-width="2" />
-              <path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="2" />
-            </svg>
-          </button>
-          <button
-            id="drawer-toggle"
-            class="icon-btn"
-            type="button"
-            aria-label="Friends and sharing"
-            aria-controls="social-drawer"
-            aria-expanded="false"
-          >
-            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-              <path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" />
-            </svg>
-          </button>
-          <button
-            id="map-layers-toggle"
-            class="icon-btn"
-            type="button"
-            aria-label="Map layers"
-            aria-controls="map-controls"
-            aria-expanded="false"
-          >
-            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-              <path d="m12 3 9 5-9 5-9-5 9-5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
-              <path d="m3 13 9 5 9-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
-            </svg>
-          </button>
-          <details id="session-bar" class="account-menu hidden">
-            <summary class="icon-btn account-button" aria-label="Account and settings">
-              <span class="avatar" id="account-avatar" aria-hidden="true">?</span>
-            </summary>
-            <div class="account-menu-panel">
-              <p class="account-menu-who">
-                <span id="user-handle" title="Your public username — share it so friends can find you"></span>
-                <span id="user-email" class="muted"></span>
-              </p>
-              <button id="account-open" type="button" class="account-menu-item">Account and privacy</button>
-              <button id="admin-tab" type="button" class="account-menu-item hidden">Admin console</button>
-              <button id="theme-toggle" type="button" class="account-menu-item" aria-label="Switch to dark theme">Dark theme</button>
-              <button id="logout" type="button" class="account-menu-item danger-text">Sign out</button>
-            </div>
-          </details>
-        </div>
-
         <div id="map-controls" class="map-controls hidden" role="group" aria-label="Map options">
           <div class="map-control-group">
             <span class="map-control-label">Map type</span>
@@ -240,14 +246,16 @@
           </p>
         </div>
 
+        <button type="button" id="map-sos" class="map-sos" aria-label="Emergency alert" data-tip="Emergency alert">SOS</button>
+
         <div id="search-results" class="search-results hidden" aria-live="polite"></div>
 
-        <div id="map-menu" class="map-menu hidden" role="menu" aria-label="Map actions">
-          <button type="button" role="menuitem" data-map-action="from">Directions from here</button>
-          <button type="button" role="menuitem" data-map-action="to">Directions to here</button>
-          <button type="button" role="menuitem" data-map-action="measure">Measure from here</button>
-          <button type="button" role="menuitem" data-map-action="note">Add note here</button>
-          <button type="button" role="menuitem" data-map-action="copy">Copy coordinates</button>
+        <div id="map-menu" class="map-menu hidden" role="group" aria-label="Map actions">
+          <button type="button" data-map-action="from">Directions from here</button>
+          <button type="button" data-map-action="to">Directions to here</button>
+          <button type="button" data-map-action="measure">Measure from here</button>
+          <button type="button" data-map-action="note">Add note here</button>
+          <button type="button" data-map-action="copy">Copy coordinates</button>
         </div>
 
         <div id="measure-hud" class="measure-hud hidden" role="status" aria-live="polite">
@@ -285,10 +293,12 @@
             <p id="place-distance" class="muted"></p>
             <div class="row">
               <button type="button" id="place-directions">Directions</button>
+              <button type="button" id="place-check-in" class="secondary">Check in here</button>
               <button type="button" id="place-origin" class="secondary">Set as origin</button>
               <button type="button" id="place-save" class="secondary">Save</button>
               <button type="button" id="place-copy" class="secondary">Copy</button>
               <button type="button" id="place-osm" class="secondary">OSM</button>
+              <button type="button" id="place-edit-osm" class="secondary">Edit in OpenStreetMap</button>
             </div>
             <div class="row">
               <button type="button" id="place-google" class="secondary">Google Maps</button>
@@ -370,10 +380,10 @@
             </fieldset>
             <div class="row">
               <button type="button" id="route-swap" class="secondary">Swap</button>
-              <div class="mode-tabs" role="tablist" aria-label="Travel mode">
-                <button type="button" class="mode active" data-mode="driving">Car</button>
-                <button type="button" class="mode" data-mode="foot">Walk</button>
-                <button type="button" class="mode" data-mode="bike">Bike</button>
+              <div class="mode-tabs" role="group" aria-label="Travel mode">
+                <button type="button" class="mode active" data-mode="driving" aria-pressed="true">Car</button>
+                <button type="button" class="mode" data-mode="foot" aria-pressed="false">Walk</button>
+                <button type="button" class="mode" data-mode="bike" aria-pressed="false">Bike</button>
               </div>
             </div>
             <div id="route-summary" class="route-summary muted"></div>
@@ -406,15 +416,6 @@
             </div>
             <button type="button" id="drawer-close" class="icon-btn" aria-label="Close panel">×</button>
           </div>
-          <div id="offline-map-banner" class="offline-map-banner hidden" role="status">
-            <div class="offline-map-copy">
-              <strong>Offline map</strong>
-              <span id="offline-map-status">Download the Moldova map to browse without a connection.</span>
-            </div>
-            <button id="offline-map-download" type="button" class="secondary">
-              Download map (220 MB)
-            </button>
-          </div>
           <div class="card" id="today-card" data-sections="today">
             <div class="card-head">
               <h2>Today</h2>
@@ -446,18 +447,11 @@
             <ul id="conversations-list" class="list"></ul>
           </div>
 
-          <div class="card" id="friends-card" data-sections="friends">
-            <h2>Friends</h2>
-            <ul id="friends-list" class="list"></ul>
-            <form id="friend-form">
-              <label>Friend username <input id="friend-username" type="text" placeholder="calm-otter-42" autocomplete="off" maxlength="64" required /></label>
-              <p class="muted">Exact username only — names and emails are not searchable.</p>
-              <button type="submit">Send request</button>
-            </form>
-          </div>
-
-          <div class="card" data-sections="friends">
-            <h2>Friend locations</h2>
+          <div class="card live-now-card" id="live-now-card" data-sections="friends">
+            <div class="card-head">
+              <h2>Live now</h2>
+              <span class="badge" id="live-now-count">0 sharing</span>
+            </div>
             <ul id="locations-list" class="list"></ul>
           </div>
 
@@ -477,6 +471,16 @@
             </form>
           </div>
 
+          <div class="card" id="friends-card" data-sections="friends">
+            <h2>Friends</h2>
+            <ul id="friends-list" class="list"></ul>
+            <form id="friend-form">
+              <label>Friend username <input id="friend-username" type="text" placeholder="calm-otter-42" autocomplete="off" maxlength="64" required /></label>
+              <p class="muted">Exact username only — names and emails are not searchable.</p>
+              <button type="submit">Send request</button>
+            </form>
+          </div>
+
           <div class="card sos-card" id="sos-card" data-sections="sharing friends">
             <div class="card-head">
               <h2 id="sos-title">Emergency alert</h2>
@@ -484,14 +488,16 @@
             </div>
             <p class="muted small">
               Sends where you are right now to the friends you share with and
-              records an alert. Shares you have paused stay paused.
+              records an alert. Shares you have paused stay paused. Pinpoint is
+              not an emergency service: in an emergency, call your local
+              emergency number.
             </p>
             <button type="button" id="sos-start" class="danger sos-button" aria-controls="sos-confirm" aria-expanded="false">
               SOS: send emergency alert
             </button>
             <div id="sos-confirm" class="sos-confirm hidden" role="group" aria-labelledby="sos-confirm-text">
               <p id="sos-confirm-text" class="sos-confirm-text" tabindex="-1">
-                Send it now? This shares your current location with your friends.
+                Send it now? This sends your current location to the friends you share with.
               </p>
               <div class="row">
                 <button type="button" id="sos-send" class="danger">Send alert now</button>
@@ -513,6 +519,7 @@
 
           <div class="card" id="shares-card" data-sections="sharing friends">
             <h2>Who can see me</h2>
+            <p id="shares-now" class="muted small hidden"></p>
             <ul id="shares-list" class="list"></ul>
             <p class="muted">Only friends you enable can see your location; pause or revoke any time.</p>
           </div>
@@ -639,7 +646,9 @@
               <h3>Two-factor sign-in</h3>
               <p class="muted" id="mfa-status">Checking two-factor status…</p>
               <div id="mfa-setup" class="hidden">
-                <p class="muted">Add this key to an authenticator app, then enter the 6-digit code the app shows.</p>
+                <p class="muted">Scan this code with an authenticator app, or enter the key by hand. Then enter the 6-digit code the app shows.</p>
+                <div id="mfa-qr" class="mfa-qr" role="img" aria-label="QR code for your authenticator app"></div>
+                <p class="muted">Key, if you cannot scan:</p>
                 <p><code id="mfa-secret"></code></p>
                 <div class="row">
                   <button type="button" id="mfa-copy-secret" class="secondary">Copy key</button>
@@ -740,6 +749,15 @@
             </label>
             <button type="button" id="map-appearance-reset" class="secondary">Reset</button>
           </div>
+          <div id="offline-map-banner" class="offline-map-banner hidden" role="status">
+            <div class="offline-map-copy">
+              <strong>Offline map</strong>
+              <span id="offline-map-status">Download the Moldova map to browse without a connection.</span>
+            </div>
+            <button id="offline-map-download" type="button" class="secondary">
+              Download map (220 MB)
+            </button>
+          </div>
         </aside>
 
         <nav class="tab-bar" aria-label="Sections">
@@ -756,7 +774,7 @@
               <path d="M3.6 19.2c0-3 2.4-5.2 5.4-5.2s5.4 2.2 5.4 5.2" />
               <path d="M15.7 5.2a3.2 3.2 0 0 1 0 5.9M17.6 14.6c1.9.7 3.1 2.4 3.1 4.6" />
             </svg>
-            People
+            <span id="friends-label">People</span>
           </button>
           <button type="button" class="tab" data-tab="today">
             <svg class="tab-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
@@ -771,6 +789,7 @@
               <path d="M8 9h8M8 12.5h5" />
             </svg>
             <span id="chats-label">Chats</span>
+            <span class="tab-badge hidden" id="chats-badge"></span>
           </button>
         </nav>
       </section>

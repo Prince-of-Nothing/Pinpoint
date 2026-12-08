@@ -149,7 +149,7 @@ impl AppState {
             last_activity: now,
         };
         if let Some(pool) = &self.pg {
-            let _ = sqlx::query(
+            if let Err(error) = sqlx::query(
                 "INSERT INTO pinpoint_sessions (session_id, user_id, csrf_token, auth_method, mfa_pending) VALUES ($1,$2,$3,$4,$5)",
             )
             .bind(&session.session_id)
@@ -158,7 +158,9 @@ impl AppState {
             .bind(&session.auth_method)
             .bind(session.mfa_pending)
             .execute(pool)
-            .await;
+            .await {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
             // Expired rows are dead credentials. Delete them here so "until
             // expiry" is a real deletion and not only a rejected lookup.
             let cutoff = (Utc::now() - session_ttl()).to_rfc3339();
@@ -175,9 +177,53 @@ impl AppState {
             .retain(|_, s| !s.is_expired());
         self.sessions
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(session.session_id.clone(), session);
         (raw_session_id, csrf_token)
+    }
+
+    /// Whether a stored session, given by its stored (hashed) id, is still usable: the row
+    /// exists, it has not idled out or passed its maximum age, and its account is active.
+    /// Open event streams call this, so a revoked, expired or deactivated session stops
+    /// receiving signals. A database error counts as not live (fail closed).
+    pub async fn stored_session_is_live(&self, stored_id: &str) -> bool {
+        let session = if let Some(pool) = &self.pg {
+            match sqlx::query_as::<_, (String, i64, String, String, bool, String, String)>(
+                "SELECT session_id, user_id, csrf_token, auth_method, mfa_pending, created_at::text, last_activity::text FROM pinpoint_sessions WHERE session_id=$1",
+            )
+            .bind(stored_id)
+            .fetch_optional(pool)
+            .await
+            {
+                Ok(Some((session_id, user_id, csrf_token, auth_method, mfa_pending, created, last))) => {
+                    StoredSession {
+                        session_id,
+                        user_id,
+                        csrf_token,
+                        auth_method,
+                        mfa_pending,
+                        created_at: parse_ts(&created),
+                        last_activity: parse_ts(&last),
+                    }
+                }
+                _ => return false,
+            }
+        } else {
+            match self
+                .sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(stored_id)
+            {
+                Some(session) => session.clone(),
+                None => return false,
+            }
+        };
+        if session.is_expired() {
+            self.delete_session(&session.session_id).await;
+            return false;
+        }
+        self.account_is_active(session.user_id).await
     }
 
     pub async fn get_session(&self, raw_session_id: &str) -> Option<StoredSession> {
@@ -217,7 +263,7 @@ impl AppState {
                     }
                     self.sessions
                         .lock()
-                        .unwrap()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .insert(s.session_id.clone(), s.clone());
                     return Some(s);
                 }
@@ -253,7 +299,7 @@ impl AppState {
         let mut out: Vec<StoredSession> = self
             .sessions
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .values()
             .filter(|s| s.user_id == user_id && !s.is_expired())
             .cloned()
@@ -289,30 +335,45 @@ impl AppState {
         out
     }
 
-    pub async fn delete_session(&self, session_id: &str) {
+    /// Revoke one session. With PostgreSQL the row is what validation reads, so the
+    /// row goes first and memory follows only once it is gone. Returns `false`, and
+    /// leaves memory as it was, when the row could not be removed: the session is
+    /// still live and the caller must say so.
+    pub async fn delete_session(&self, session_id: &str) -> bool {
+        if let Some(pool) = &self.pg {
+            if let Err(error) = sqlx::query("DELETE FROM pinpoint_sessions WHERE session_id=$1")
+                .bind(session_id)
+                .execute(pool)
+                .await
+            {
+                tracing::error!(%error, "could not revoke a session in PostgreSQL");
+                return false;
+            }
+        }
         self.sessions
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(session_id);
-        if let Some(pool) = &self.pg {
-            let _ = sqlx::query("DELETE FROM pinpoint_sessions WHERE session_id=$1")
-                .bind(session_id)
-                .execute(pool)
-                .await;
-        }
+        true
     }
 
-    pub async fn delete_user_sessions(&self, user_id: i64) {
-        self.sessions
-            .lock()
-            .unwrap()
-            .retain(|_, s| s.user_id != user_id);
+    /// Revoke every session of one account, database first, as `delete_session`.
+    pub async fn delete_user_sessions(&self, user_id: i64) -> bool {
         if let Some(pool) = &self.pg {
-            let _ = sqlx::query("DELETE FROM pinpoint_sessions WHERE user_id=$1")
+            if let Err(error) = sqlx::query("DELETE FROM pinpoint_sessions WHERE user_id=$1")
                 .bind(user_id)
                 .execute(pool)
-                .await;
+                .await
+            {
+                tracing::error!(%error, "could not revoke an account's sessions in PostgreSQL");
+                return false;
+            }
         }
+        self.sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|_, s| s.user_id != user_id);
+        true
     }
 
     /// Sliding activity refresh (memory every request, DB every 5 min).
@@ -333,12 +394,15 @@ impl AppState {
         }
         if now.is_some() {
             if let Some(pool) = &self.pg {
-                let _ = sqlx::query(
+                if let Err(error) = sqlx::query(
                     "UPDATE pinpoint_sessions SET last_activity=now() WHERE session_id=$1",
                 )
                 .bind(session_id)
                 .execute(pool)
-                .await;
+                .await
+                {
+                    tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+                }
             }
         }
     }

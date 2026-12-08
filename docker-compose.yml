@@ -55,6 +55,7 @@ services:
       LOCATIONS_DB_PWD: ${LOCATIONS_DB_PWD:?Set LOCATIONS_DB_PWD in .env}
       MESSAGES_DB_PWD: ${MESSAGES_DB_PWD:?Set MESSAGES_DB_PWD in .env}
       DIAG_DB_PWD: ${DIAG_DB_PWD:?Set DIAG_DB_PWD in .env}
+      MIGRATOR_DB_PWD: ${MIGRATOR_DB_PWD:?Set MIGRATOR_DB_PWD in .env}
     volumes:
       - pinpoint-db-data:/var/lib/postgresql/data
       # Per-service least-privilege roles (db/init/01-roles.sh runs once).
@@ -69,6 +70,26 @@ services:
       - pinpoint-net
     # No host port: Postgres stays on the internal network. Native development
     # opts in with docker-compose.dev-db.yml (loopback only).
+
+  ###########################################################################
+  # migrate: applies the schema as the pinpoint_migrator role, then exits. The
+  # services that use the database start only after it finishes successfully.
+  ###########################################################################
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile.service
+      args:
+        BIN: pinpoint-migrate
+    image: pinpoint:pinpoint-migrate
+    restart: "no"
+    environment:
+      PINPOINT_MIGRATOR_DATABASE_URL: postgresql://pinpoint_migrator:${MIGRATOR_DB_PWD:?Set MIGRATOR_DB_PWD in .env}@db:5432/pinpoint
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - pinpoint-net
 
   ###########################################################################
   # db-backup — periodic pg_dump (point-in-time recovery)
@@ -116,6 +137,7 @@ services:
     environment:
       TRUST_PROXY: "1"   # behind the bundled gateway, which overwrites X-Forwarded-For
       BIND_ADDR: 0.0.0.0:8001
+      PINPOINT_SESSION_IDLE_MINUTES: ${PINPOINT_SESSION_IDLE_MINUTES:-30}
       INTERNAL_PORT: "8001"
       DATABASE_URL: postgresql://pinpoint_auth:${AUTH_DB_PWD:?Set AUTH_DB_PWD in .env}@db:5432/pinpoint
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
@@ -133,6 +155,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8001/health"]
       interval: 15s
@@ -161,12 +185,15 @@ services:
     environment:
       TRUST_PROXY: "1"   # behind the bundled gateway, which overwrites X-Forwarded-For
       BIND_ADDR: 0.0.0.0:8002
+      PINPOINT_SESSION_IDLE_MINUTES: ${PINPOINT_SESSION_IDLE_MINUTES:-30}
       INTERNAL_PORT: "8002"
       DATABASE_URL: postgresql://pinpoint_users:${USERS_DB_PWD:?Set USERS_DB_PWD in .env}@db:5432/pinpoint
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8002/health"]
       interval: 15s
@@ -195,6 +222,7 @@ services:
     environment:
       TRUST_PROXY: "1"   # behind the bundled gateway, which overwrites X-Forwarded-For
       BIND_ADDR: 0.0.0.0:8003
+      PINPOINT_SESSION_IDLE_MINUTES: ${PINPOINT_SESSION_IDLE_MINUTES:-30}
       INTERNAL_PORT: "8003"
       DATABASE_URL: postgresql://pinpoint_locations:${LOCATIONS_DB_PWD:?Set LOCATIONS_DB_PWD in .env}@db:5432/pinpoint
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
@@ -203,6 +231,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8003/health"]
       interval: 15s
@@ -232,12 +262,15 @@ services:
     environment:
       TRUST_PROXY: "1"   # behind the bundled gateway, which overwrites X-Forwarded-For
       BIND_ADDR: 0.0.0.0:8007
+      PINPOINT_SESSION_IDLE_MINUTES: ${PINPOINT_SESSION_IDLE_MINUTES:-30}
       INTERNAL_PORT: "8007"
       DATABASE_URL: postgresql://pinpoint_messages:${MESSAGES_DB_PWD:?Set MESSAGES_DB_PWD in .env}@db:5432/pinpoint
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8007/health"]
       interval: 15s
@@ -297,12 +330,15 @@ services:
     environment:
       TRUST_PROXY: "1"   # behind the bundled gateway, which overwrites X-Forwarded-For
       BIND_ADDR: 0.0.0.0:8005
+      PINPOINT_SESSION_IDLE_MINUTES: ${PINPOINT_SESSION_IDLE_MINUTES:-30}
       INTERNAL_PORT: "8005"
       DATABASE_URL: postgresql://pinpoint_diag:${DIAG_DB_PWD:?Set DIAG_DB_PWD in .env}@db:5432/pinpoint
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8005/health"]
       interval: 15s
@@ -327,12 +363,15 @@ services:
     environment:
       TRUST_PROXY: "1"   # behind the bundled gateway, which overwrites X-Forwarded-For
       BIND_ADDR: 0.0.0.0:8006
+      PINPOINT_SESSION_IDLE_MINUTES: ${PINPOINT_SESSION_IDLE_MINUTES:-30}
       INTERNAL_PORT: "8006"
       DATABASE_URL: postgresql://pinpoint_users:${USERS_DB_PWD:?Set USERS_DB_PWD in .env}@db:5432/pinpoint
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8006/health"]
       interval: 15s
@@ -443,7 +482,9 @@ services:
       gateway:
         condition: service_healthy
     networks:
-      - pinpoint-net
+      pinpoint-net:
+        # The gateway trusts this one address for X-Forwarded-For (docker/nginx-gateway.conf).
+        ipv4_address: 10.66.44.10
     ports:
       - "80:80"
       - "443:443"
@@ -475,6 +516,11 @@ services:
 networks:
   pinpoint-net:
     driver: bridge
+    # A fixed subnet, so the gateway can trust X-Forwarded-For from caddy's address alone
+    # (docker/nginx-gateway.conf). Recreate the network after changing it: docker compose down.
+    ipam:
+      config:
+        - subnet: 10.66.44.0/24
 
 volumes:
   pinpoint-db-data:

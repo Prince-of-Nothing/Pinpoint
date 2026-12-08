@@ -67,6 +67,8 @@ mkdirSync(path.join(STAGE, "map-assets", "fixtures"), { recursive: true });
 
 copyFileSync(path.join(WEB_ROOT, "app", "map.js"), path.join(STAGE, "app", "map.js"));
 copyFileSync(path.join(WEB_ROOT, "app", "app.css"), path.join(STAGE, "app", "app.css"));
+// map.js imports its layer helpers from map-layers.js, so the stage needs both.
+copyFileSync(path.join(WEB_ROOT, "app", "map-layers.js"), path.join(STAGE, "app", "map-layers.js"));
 copyFileSync(
   path.join(HERE, "map-adapter.html"),
   path.join(STAGE, "app", "map-adapter.html"),

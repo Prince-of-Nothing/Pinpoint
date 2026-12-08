@@ -8,14 +8,14 @@
 //! are read or stored. Admin listing/triage runs on the admin service (8006).
 
 use pinpoint_desktop::server::{
-    converge, diagnostic_router, health, security_headers, session_auth, status_routes, AppState,
-    ServiceKind,
+    converge, diagnostic_router, guard, health, security_headers, session_auth, status_routes,
+    AppState, RequestLimits, ServiceKind,
 };
 use std::time::Duration;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt::init();
+    pinpoint_desktop::server::init_logs();
     let addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8005".to_string());
     let state = AppState::from_env_for(ServiceKind::Diag).await;
     let persist_state = state.clone();
@@ -38,12 +38,14 @@ async fn main() -> anyhow::Result<()> {
         .layer(axum::middleware::from_fn_with_state(
             session_state,
             session_auth,
-        ))
-        .layer(axum::middleware::from_fn(security_headers));
+        ));
+    let app =
+        guard(app, RequestLimits::default()).layer(axum::middleware::from_fn(security_headers));
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
+    .with_graceful_shutdown(pinpoint_desktop::server::shutdown_signal())
     .await?;
     Ok(())
 }

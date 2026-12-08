@@ -18,10 +18,10 @@ impl PinpointAppUI {
     pub fn draw_today_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         // Clear the composer only after the POST succeeds, and only if the
         // user has not typed a new draft in the meantime.
-        if let Some((label, message)) = self.note_saved.lock().unwrap().take() {
-            if self.note_label.trim() == label && self.note_message.trim() == message {
-                self.note_label.clear();
-                self.note_message.clear();
+        if let Some((label, message)) = self.today.saved.lock().unwrap().take() {
+            if self.today.label.trim() == label && self.today.message.trim() == message {
+                self.today.label.clear();
+                self.today.message.clear();
             }
         }
 
@@ -90,27 +90,29 @@ impl PinpointAppUI {
                 theme::full_card(ui, |ui| {
                     theme::card_title(ui, "Add a private note");
                     ui.add_space(4.0);
-                    ui.label("Label (optional)");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.note_label)
-                            .hint_text("Cafe, viewpoint, parking...")
-                            .char_limit(120)
-                            .desired_width(f32::INFINITY),
-                    );
+                    theme::labelled_field(ui, "Label (optional)", |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.today.label)
+                                .hint_text("Cafe, viewpoint, parking...")
+                                .char_limit(120)
+                                .desired_width(f32::INFINITY),
+                        )
+                    });
                     ui.add_space(4.0);
-                    ui.label("Message");
-                    ui.add(
-                        egui::TextEdit::multiline(&mut self.note_message)
-                            .hint_text("What happened here?")
-                            .desired_rows(3)
-                            .desired_width(f32::INFINITY)
-                            .char_limit(2000),
-                    );
+                    theme::labelled_field(ui, "Message", |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.today.message)
+                                .hint_text("What happened here?")
+                                .desired_rows(3)
+                                .desired_width(f32::INFINITY)
+                                .char_limit(2000),
+                        )
+                    });
                     theme::caption(ui, "Saved at the map centre. Photos are web-only for now.");
                     ui.horizontal(|ui| {
                         if theme::primary_button(ui, "Add note here").clicked() {
-                            let label = self.note_label.trim().to_string();
-                            let message = self.note_message.trim().to_string();
+                            let label = self.today.label.trim().to_string();
+                            let message = self.today.message.trim().to_string();
                             if message.is_empty() {
                                 self.app
                                     .set_error(Some("Write a message for the note.".to_string()));

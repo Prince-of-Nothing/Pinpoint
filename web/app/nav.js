@@ -10,14 +10,14 @@ import {
   searchPlaces,
   serverSearchProvider,
 } from "./services.js";
-import { guide, isSamePlace } from "./guidance.js";
+import { guide, isSamePlace, osmEditUrl, unavailableModeMessage } from "./guidance.js";
 
 const $ = (id) => document.getElementById(id);
 const MIN_QUERY = 3;
 // Off-route recalculation waits this long between requests.
 const RECALC_COOLDOWN_MS = 15_000;
 
-export function initNavigation({ mapApi, setStatus, getUserId }) {
+export function initNavigation({ mapApi, setStatus, getUserId, checkIn }) {
   const form = $("search-form");
   const input = $("search-input");
   const results = $("search-results");
@@ -156,7 +156,20 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
     savedList.innerHTML = visible.length ? "" : '<li class="muted">No saved places.</li>';
     recentList.innerHTML = recents.length ? "" : '<li class="muted">No recent places.</li>';
 
-    for (const place of visible) {
+    // Under "All", places sit under a heading per category, so a long list stays scannable.
+    const grouped = [...visible].sort((a, b) =>
+      (a.category || "place").localeCompare(b.category || "place"),
+    );
+    let lastGroup = null;
+    for (const place of grouped) {
+      const group = place.category || "place";
+      if (savedFilter === "all" && group !== lastGroup) {
+        const heading = document.createElement("li");
+        heading.className = "group-label";
+        heading.textContent = group;
+        savedList.appendChild(heading);
+        lastGroup = group;
+      }
       savedList.appendChild(storageRow(place, "savedPlaces"));
     }
     for (const place of recents) {
@@ -188,7 +201,17 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
     const badge = document.createElement("span");
     badge.className = "badge";
     badge.textContent = place.category || "place";
-    li.append(show, badge, remove);
+    if (kind === "savedPlaces") {
+      const go = document.createElement("button");
+      go.type = "button";
+      go.className = "go-now";
+      go.textContent = "Leave now";
+      go.setAttribute("aria-label", `Leave now for ${show.textContent}`);
+      go.addEventListener("click", () => leaveNowFor(place));
+      li.append(show, badge, go, remove);
+    } else {
+      li.append(show, badge, remove);
+    }
     return li;
   }
 
@@ -266,7 +289,9 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
     route.stopIndex = 0;
     renderRouteFields();
     document.querySelectorAll(".mode").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.mode === route.mode);
+      const pressed = btn.dataset.mode === route.mode;
+      btn.classList.toggle("active", pressed);
+      btn.setAttribute("aria-pressed", String(pressed));
     });
     showRoutePanel();
     planRoute();
@@ -466,6 +491,15 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
     $("route-close")?.focus({ preventScroll: true });
   }
 
+  // Leave now: route from the person's own location and start guidance once the
+  // route is ready. Without a located start, the route opens and nothing starts.
+  function leaveNowFor(place) {
+    const located = Boolean(mapApi.getSelf?.()) && (!route.origin || route.origin.auto);
+    route.startWhenReady = located; // planRoute reads and clears this flag
+    openRouteFor(place);
+    if (!located) setStatus("Turn on your location first, so guidance starts where you are.", true);
+  }
+
   function openRouteFor(place) {
     stopFollowing();
     // A start the user picked by hand stays; an automatic one follows them.
@@ -548,6 +582,8 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
   }
 
   async function planRoute({ fit = true } = {}) {
+    const startWhenReady = Boolean(route.startWhenReady);
+    route.startWhenReady = false;
     if (!route.origin || !route.destination) return;
     if (isSamePlace(route.origin, route.destination)) {
       // Nothing to route: a 0 m route with a turn at the start only confuses.
@@ -587,7 +623,10 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
         credentials: "include",
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body?.error?.message || "Routing failed.");
+      if (!res.ok) {
+        if (body?.error?.code === "MODE_UNAVAILABLE") throw new Error(unavailableModeMessage(route.mode));
+        throw new Error(body?.error?.message || "Routing failed.");
+      }
       route.routes = Array.isArray(body.routes) ? body.routes : [];
       if (!route.routes.length) throw new Error("No route found between these points.");
       route.plannedFrom = { lat: fromLat, lon: fromLon };
@@ -595,7 +634,7 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
       route.stopIndex = 0;
       rememberRoute(route.routes[0]);
       renderAlternatives();
-      applyRoute(0, { fit });
+      applyRoute(0, { fit, startWhenReady });
     } catch (err) {
       if (err.name === "AbortError") return;
       $("route-summary").textContent = err.message;
@@ -603,7 +642,7 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
     }
   }
 
-  function applyRoute(index, { fit = true } = {}) {
+  function applyRoute(index, { fit = true, startWhenReady = false } = {}) {
     const chosen = route.routes[index];
     if (!chosen) return;
     route.index = index;
@@ -612,6 +651,7 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
     if (fit) mapApi.fitRoute(chosen);
     $("route-summary").textContent = `${formatDistance(chosen.distance_m)} · ${formatDuration(chosen.duration_s)} · ${route.mode}`;
     renderRouteProgress(chosen);
+    if (startWhenReady && route.origin?.label === "My location") startFollowing();
     const steps = $("route-steps");
     steps.innerHTML = "";
     for (const step of chosen.steps || []) {
@@ -963,9 +1003,11 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
   function setMode(mode) {
     if (!capabilities.modes.includes(mode)) return;
     route.mode = mode;
-    document
-      .querySelectorAll(".mode")
-      .forEach((btn) => btn.classList.toggle("active", btn.dataset.mode === mode));
+    document.querySelectorAll(".mode").forEach((btn) => {
+      const pressed = btn.dataset.mode === mode;
+      btn.classList.toggle("active", pressed);
+      btn.setAttribute("aria-pressed", String(pressed));
+    });
     if (route.origin && route.destination) planRoute();
   }
 
@@ -1236,6 +1278,10 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
     const url = `https://www.openstreetmap.org/?mlat=${selected.latitude}&mlon=${selected.longitude}#map=16/${selected.latitude}/${selected.longitude}`;
     window.open(url, "_blank", "noopener");
   });
+  $("place-edit-osm").addEventListener("click", () => {
+    const url = selected ? osmEditUrl(selected.latitude, selected.longitude) : null;
+    if (url) window.open(url, "_blank", "noopener");
+  });
   $("place-google").addEventListener("click", () => {
     if (selected) openExternal(googlePlaceUrl(selected));
   });
@@ -1244,6 +1290,16 @@ export function initNavigation({ mapApi, setStatus, getUserId }) {
   });
   $("place-magic").addEventListener("click", () => {
     if (selected) openExternal(magicPlaceUrl(selected));
+  });
+  $("place-check-in").addEventListener("click", async () => {
+    if (!selected || !checkIn) return;
+    const button = $("place-check-in");
+    button.disabled = true;
+    try {
+      await checkIn(selected);
+    } finally {
+      button.disabled = false;
+    }
   });
   $("place-save").addEventListener("click", () => {
     if (!selected) return;

@@ -7,8 +7,8 @@
  * captures a screenshot and fails on any page/console/network error.
  *
  * Usage (PowerShell):
- *   $env:NODE_PATH="C:\Users\<user>\AppData\Local\Temp\opencode\node_modules"
- *   $env:PINPOINT_SCREENSHOT="C:\Users\<user>\AppData\Local\Temp\opencode\web-route-ui.png"
+ *   $env:NODE_PATH="$env:TEMP\opencode\node_modules"
+ *   $env:PINPOINT_SCREENSHOT="$env:TEMP\opencode\web-route-ui.png"
  *   node web/app/test/route-ui.mjs
  *
  * Static checks only (explicitly not a browser pass):
@@ -189,6 +189,38 @@ for (const [input, label] of [
   }
   check(threw, `parseLatLon rejects ${label}`);
 }
+
+// Stops: the `via` query value sent to the on-device router.
+check(routeModule.MAX_STOPS === 6, "route UI allows six stops");
+check(
+  routeModule.formatViaParam([
+    { lat: 47.1, lon: 28.2 },
+    { lat: 47.3, lon: 28.4 },
+  ]) === "47.100000,28.200000;47.300000,28.400000",
+  "formatViaParam writes lat,lon pairs in travel order at six decimals",
+);
+check(routeModule.formatViaParam([]) === "", "formatViaParam is empty with no stops");
+check(routeModule.formatViaParam(undefined) === "", "formatViaParam tolerates a missing list");
+check(
+  routeModule.formatViaParam([{ lat: "north", lon: 28 }, { lat: 47, lon: 28 }]) === "47.000000,28.000000",
+  "formatViaParam skips an invalid stop",
+);
+check(
+  routeModule.formatViaParam(Array.from({ length: 9 }, (_, i) => ({ lat: 47, lon: 28 + i * 0.01 })))
+    .split(";").length === 6,
+  "formatViaParam never sends more than six stops",
+);
+
+const mapPageSource = read("web/map/map-page.js");
+check(routeSource.includes('"Add stop"') && routeSource.includes("Remove stop"), "route UI labels its stop controls");
+check(routeSource.includes("via: requestValue.via"), "route UI sends the stops with each route request");
+check(mapPageSource.includes("formatViaParam(via)"), "offline map page sends the stops as the via parameter");
+check(
+  mapPageSource.includes("remainingStops(route.points, fix, request.via"),
+  "offline re-route sends only the stops still ahead",
+);
+check(routeSource.includes("voiceGuidance") && routeSource.includes('"Voice'), "route UI has a Voice toggle");
+check(mapPageSource.includes("createVoiceGuide(") && mapPageSource.includes("voiceGuide.update(state)"), "offline map page speaks guidance states");
 
 // normalizeRoute guards the backend payload before the UI reads it.
 function throwsTypeError(fn) {

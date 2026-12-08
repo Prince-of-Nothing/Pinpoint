@@ -6,10 +6,11 @@ use axum::{
 };
 use serde_json::{json, Value};
 
+use super::events::EventKind;
 use super::handlers::{require_current_user, share_json};
 use super::state::{AppState, Store};
 use super::{error_envelope, CurrentUser, IntoResponse};
-use crate::models::{LocationPoint, LocationShare, PlaceNote};
+use crate::models::{LocationShare, PlaceNote};
 
 /// Longest share the native and web UIs offer: seven days.
 const MAX_SHARE_HOURS: i64 = 168;
@@ -41,7 +42,7 @@ fn valid_share_label(label: &str) -> bool {
 /// Consent is fail-closed: an accepted friendship alone grants nothing. The
 /// location owner must have an active, non-expired `to_friend`/`mutual` share
 /// for that friendship.
-fn visible_share(store: &Store, viewer: i64, owner: i64) -> Option<&LocationShare> {
+pub(crate) fn visible_share(store: &Store, viewer: i64, owner: i64) -> Option<&LocationShare> {
     let friendship = store.friendships.iter().find(|f| {
         f.status == "accepted"
             && ((f.requester_id == viewer && f.receiver_id == owner)
@@ -209,16 +210,21 @@ pub async fn list_shares(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    let store = state
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let shares: Vec<Value> = store
-        .shares
-        .iter()
-        .filter(|s| s.owner_id == cu.user_id && s.direction != "from_friend")
-        .map(share_json)
-        .collect();
+    // Copy the caller's shares under the store lock, then build the JSON after releasing
+    // it: the lock is shared by every request, so serialising inside it serialises them all.
+    let owned: Vec<crate::models::LocationShare> = {
+        let store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        store
+            .shares
+            .iter()
+            .filter(|s| s.owner_id == cu.user_id && s.direction != "from_friend")
+            .cloned()
+            .collect()
+    };
+    let shares: Vec<Value> = owned.iter().map(share_json).collect();
     (StatusCode::OK, Json(shares)).into_response()
 }
 
@@ -339,21 +345,9 @@ pub async fn delete_share(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    {
-        let mut store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let pos = match store.shares.iter().position(|s| s.id == id) {
-            Some(p) => p,
-            None => return error_envelope("SHARE_NOT_FOUND", "Share not found."),
-        };
-        if store.shares[pos].owner_id != cu.user_id {
-            return error_envelope("SHARE_NOT_FOUND", "Share not found.");
-        }
-        store.shares.remove(pos);
+    if !state.revoke_share(id, cu.user_id).await {
+        return error_envelope("SHARE_NOT_FOUND", "Share not found.");
     }
-    state.sql_delete_share(id).await;
     (StatusCode::OK, Json(json!({"message": "Share deleted."}))).into_response()
 }
 
@@ -380,7 +374,7 @@ pub async fn publish_location(
             "latitude must be -90..90, longitude -180..180",
         );
     }
-    let (shares_updated, location) = {
+    let (shares_updated, location, viewers) = {
         let mut store = state
             .store
             .lock()
@@ -406,6 +400,7 @@ pub async fn publish_location(
                 accuracy,
             });
         }
+        let viewers = super::events::location_viewers(&store, user_id);
         (
             store.shares.iter().filter(|s| s.is_active).count(),
             store
@@ -413,12 +408,14 @@ pub async fn publish_location(
                 .iter()
                 .find(|l| l.user_id == user_id)
                 .cloned(),
+            viewers,
         )
     };
     if let Some(location) = &location {
         state.sql_upsert_location(location).await;
     }
     state.record_location(cu.user_id, lat, lon, accuracy).await;
+    state.events.publish(viewers, EventKind::Locations);
     (
         StatusCode::OK,
         Json(json!({"message": "Location updated.", "shares_updated": shares_updated})),
@@ -436,51 +433,11 @@ pub async fn list_history(
         Err(resp) => return resp,
     };
     let cutoff = (chrono::Utc::now() - chrono::Duration::hours(24)).to_rfc3339();
-    if let Some(pool) = &state.pg {
-        let rows: Vec<HistoryRow> = sqlx::query_as(
-            "SELECT id, user_id, latitude, longitude, accuracy, recorded_at FROM pinpoint_location_history WHERE user_id=$1 AND recorded_at >= $2 ORDER BY recorded_at",
-        )
-        .bind(cu.user_id)
-        .bind(&cutoff)
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default();
-        let points: Vec<LocationPoint> = rows
-            .into_iter()
-            .map(
-                |(id, user_id, latitude, longitude, accuracy, recorded_at)| LocationPoint {
-                    id,
-                    user_id,
-                    latitude,
-                    longitude,
-                    accuracy,
-                    recorded_at,
-                },
-            )
-            .collect();
-        return (StatusCode::OK, Json(points)).into_response();
-    }
-    let store = state
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let points: Vec<LocationPoint> = store
-        .location_history
-        .iter()
-        .filter(|p| p.user_id == cu.user_id)
-        .filter(|p| {
-            chrono::DateTime::parse_from_rfc3339(&p.recorded_at)
-                .map(|at| at.with_timezone(&chrono::Utc).to_rfc3339() >= cutoff)
-                .unwrap_or(false)
-        })
-        .cloned()
-        .collect();
+    let points = state.location_trail_since(cu.user_id, &cutoff).await;
     (StatusCode::OK, Json(points)).into_response()
 }
 
 const MAX_PHOTO_CHARS: usize = 900_000;
-type HistoryRow = (i64, i64, f64, f64, Option<f64>, String);
-type NoteRow = (i64, i64, f64, f64, String, String, Option<String>, String);
 
 /// A photo note is a data URL of a JPEG or PNG. The payload must be real
 /// base64 and begin with the file signature of the declared type, so arbitrary
@@ -680,17 +637,10 @@ pub async fn create_note(
                 .into_response();
         }
     }
-    let Some(id) = state.sql_insert_note(&stored).await else {
+    let Some(id) = state.save_note(stored).await else {
         return error_envelope("NOTE_SAVE_FAILED", "Could not save the note.");
     };
     let saved = PlaceNote { id, ..plaintext };
-    if state.pg.is_none() {
-        let mut store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        store.place_notes.push(PlaceNote { id, ..stored });
-    }
     (StatusCode::CREATED, Json(saved)).into_response()
 }
 
@@ -718,43 +668,7 @@ pub async fn list_notes(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    if let Some(pool) = &state.pg {
-        let rows: Vec<NoteRow> = sqlx::query_as(
-            "SELECT id, user_id, latitude, longitude, label, message, photo, created_at FROM pinpoint_place_notes WHERE user_id=$1 ORDER BY created_at",
-        )
-        .bind(cu.user_id)
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default();
-        let notes: Vec<PlaceNote> = rows
-            .into_iter()
-            .map(
-                |(id, user_id, latitude, longitude, label, message, photo, created_at)| {
-                    state.decrypt_note(&PlaceNote {
-                        id,
-                        user_id,
-                        latitude,
-                        longitude,
-                        label,
-                        message,
-                        photo,
-                        created_at,
-                    })
-                },
-            )
-            .collect();
-        return (StatusCode::OK, Json(notes)).into_response();
-    }
-    let store = state
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let notes: Vec<PlaceNote> = store
-        .place_notes
-        .iter()
-        .filter(|n| n.user_id == cu.user_id)
-        .map(|note| state.decrypt_note(note))
-        .collect();
+    let notes = state.notes_of(cu.user_id).await;
     (StatusCode::OK, Json(notes)).into_response()
 }
 
@@ -768,41 +682,89 @@ pub async fn delete_note(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    if let Some(pool) = &state.pg {
-        return match sqlx::query("DELETE FROM pinpoint_place_notes WHERE id=$1 AND user_id=$2")
-            .bind(id)
-            .bind(cu.user_id)
-            .execute(pool)
-            .await
-        {
-            Ok(result) if result.rows_affected() > 0 => {
-                (StatusCode::OK, Json(json!({"message": "Note deleted."}))).into_response()
-            }
-            _ => error_envelope("NOTE_NOT_FOUND", "Note not found."),
-        };
+    if !state.delete_note(id, cu.user_id).await {
+        return error_envelope("NOTE_NOT_FOUND", "Note not found.");
     }
-    {
-        let mut store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let pos = match store
-            .place_notes
-            .iter()
-            .position(|n| n.id == id && n.user_id == cu.user_id)
-        {
-            Some(pos) => pos,
-            None => return error_envelope("NOTE_NOT_FOUND", "Note not found."),
-        };
-        store.place_notes.remove(pos);
-    }
-    state.sql_delete_place_note(id, cu.user_id).await;
     (StatusCode::OK, Json(json!({"message": "Note deleted."}))).into_response()
 }
 
 /// `GET /locations/friends` â€” locations visible to the caller.
 /// Consent model: only an accepted friendship plus an active, non-expired
 /// `to_friend`/`mutual` share owned by the location owner. Fail closed.
+/// One friend's location as the viewer may see it, copied out of the store.
+struct Visible {
+    location: crate::models::FriendLocation,
+    precision_level: String,
+    expires_at: Option<String>,
+    sos: Option<crate::models::EmergencyAlert>,
+}
+
+/// The locations `me` may see, by the same rule as `visible_share`: an accepted friendship
+/// and an active, unexpired share from the owner. Each table is read once, so the cost is
+/// linear in the stored data rather than one scan per location.
+fn visible_locations(store: &Store, me: i64) -> Vec<Visible> {
+    let now = chrono::Utc::now();
+    // The first accepted friendship with each other user, which `visible_share` also finds.
+    let mut friendship_of = std::collections::HashMap::new();
+    for f in &store.friendships {
+        if f.status != "accepted" {
+            continue;
+        }
+        let other = if f.requester_id == me {
+            f.receiver_id
+        } else if f.receiver_id == me {
+            f.requester_id
+        } else {
+            continue;
+        };
+        friendship_of.entry(other).or_insert(f.id);
+    }
+    // The first share per (owner, friendship) that `visible_share` would accept.
+    let mut share_of = std::collections::HashMap::new();
+    for s in &store.shares {
+        let visible = s.is_active
+            && s.direction != "from_friend"
+            && ["exact", "approximate", "city_only"].contains(&s.precision_level.as_str())
+            && s.expires_at.as_deref().is_none_or(|raw| {
+                chrono::DateTime::parse_from_rfc3339(raw)
+                    .map(|expiry| expiry.with_timezone(&chrono::Utc) > now)
+                    .unwrap_or(false)
+            });
+        if visible {
+            share_of.entry((s.owner_id, s.friendship_id)).or_insert(s);
+        }
+    }
+    // The latest unresolved alert per owner.
+    let mut sos_of: std::collections::HashMap<i64, &crate::models::EmergencyAlert> =
+        std::collections::HashMap::new();
+    for e in store.emergencies.iter().filter(|e| !e.resolved) {
+        sos_of
+            .entry(e.user_id)
+            .and_modify(|current| {
+                if e.id > current.id {
+                    *current = e;
+                }
+            })
+            .or_insert(e);
+    }
+    store
+        .locations
+        .iter()
+        .filter(|l| l.user_id != me)
+        .filter_map(|l| {
+            let friendship = *friendship_of.get(&l.user_id)?;
+            let share = share_of.get(&(l.user_id, friendship))?;
+            Some(Visible {
+                location: l.clone(),
+                precision_level: share.precision_level.clone(),
+                expires_at: share.expires_at.clone(),
+                // The owner's latest unresolved SOS follows the same consent as the location.
+                sos: sos_of.get(&l.user_id).map(|alert| (*alert).clone()),
+            })
+        })
+        .collect()
+}
+
 pub async fn list_friend_locations(
     State(state): State<AppState>,
     cu: Option<Extension<CurrentUser>>,
@@ -811,27 +773,35 @@ pub async fn list_friend_locations(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    let store = state
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let me = cu.user_id;
-    let locations: Vec<Value> = store
-        .locations
+    // Copy what the response needs under the store lock, then build the JSON after releasing
+    // it: the lock is shared by every request.
+    let rows: Vec<Visible> = {
+        let store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        visible_locations(&store, me)
+    };
+    let locations: Vec<Value> = rows
         .iter()
-        .filter(|l| l.user_id != me)
-        .filter_map(|l| {
-            let share = visible_share(&store, me, l.user_id)?;
-            let (lat, lon) = round_for_precision(l.latitude, l.longitude, &share.precision_level);
-            Some(json!({
+        .map(|row| {
+            let l = &row.location;
+            let (lat, lon) = round_for_precision(l.latitude, l.longitude, &row.precision_level);
+            json!({
                 "user_id": l.user_id,
                 "user_name": l.user_name,
                 "latitude": lat,
                 "longitude": lon,
                 "accuracy": l.accuracy,
                 "updated_at": l.updated_at,
-                "precision_level": share.precision_level,
-            }))
+                "precision_level": row.precision_level,
+                "expires_at": row.expires_at,
+                "emergency": row
+                    .sos
+                    .as_ref()
+                    .map(|e| json!({"id": e.id, "created_at": e.created_at, "resolved": e.resolved})),
+            })
         })
         .collect();
     (StatusCode::OK, Json(locations)).into_response()
@@ -977,18 +947,9 @@ pub async fn delete_check_in(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    {
-        let mut store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let pos = match store.check_ins.iter().position(|c| c.id == id) {
-            Some(p) if store.check_ins[p].user_id == cu.user_id => p,
-            _ => return error_envelope("CHECK_IN_NOT_FOUND", "Check-in not found."),
-        };
-        store.check_ins.remove(pos);
+    if !state.delete_check_in(id, cu.user_id).await {
+        return error_envelope("CHECK_IN_NOT_FOUND", "Check-in not found.");
     }
-    state.sql_delete_check_in(id).await;
     (
         StatusCode::OK,
         Json(json!({"message": "Check-in deleted."})),
@@ -1014,7 +975,7 @@ pub async fn trigger_emergency(
             "latitude must be -90..90, longitude -180..180",
         );
     }
-    let (alert, location) = {
+    let (alert, location, viewers) = {
         let mut store = state
             .store
             .lock()
@@ -1052,15 +1013,19 @@ pub async fn trigger_emergency(
             resolved: false,
         };
         store.emergencies.push(alert.clone());
+        let viewers = super::events::location_viewers(&store, me.id);
         (
             alert,
             store.locations.iter().find(|l| l.user_id == me.id).cloned(),
+            viewers,
         )
     };
     // Persist the emergency point so a refresh cannot revert the location.
     if let Some(location) = &location {
         state.sql_upsert_location(location).await;
     }
+    // Friends who can see the location hear about the alert at once, not on their next refresh.
+    state.events.publish(viewers, EventKind::Locations);
     (
         StatusCode::CREATED,
         Json(json!({
@@ -1125,15 +1090,16 @@ pub async fn resolve_emergency(
         _ => return error_envelope("EMERGENCY_NOT_FOUND", "Emergency alert not found."),
     };
     alert.resolved = resolved;
-    (
-        StatusCode::OK,
-        Json(json!({
-            "id": alert.id, "user_id": alert.user_id, "user_name": alert.user_name,
-            "latitude": alert.latitude, "longitude": alert.longitude,
-            "created_at": alert.created_at, "resolved": alert.resolved,
-        })),
-    )
-        .into_response()
+    let response_body = json!({
+        "id": alert.id, "user_id": alert.user_id, "user_name": alert.user_name,
+        "latitude": alert.latitude, "longitude": alert.longitude,
+        "created_at": alert.created_at, "resolved": alert.resolved,
+    });
+    let owner = alert.user_id;
+    let viewers = super::events::location_viewers(&store, owner);
+    drop(store);
+    state.events.publish(viewers, EventKind::Locations);
+    (StatusCode::OK, Json(response_body)).into_response()
 }
 
 #[cfg(test)]

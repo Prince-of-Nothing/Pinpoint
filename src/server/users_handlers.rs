@@ -9,10 +9,8 @@ use serde_json::{json, Value};
 use super::admin_handlers::{record_admin_action, require_admin};
 use super::auth_handlers::append_clear_cookies;
 use super::handlers::{not_found, require_current_user, user_json};
-use super::state::AppState;
-use super::usernames::{
-    effective, find_user_by_username, public_json, username_for, validate_chosen, SaveError,
-};
+use super::state::{AppState, FriendshipRemoval};
+use super::usernames::{effective, find_user_by_username, public_json, validate_chosen, SaveError};
 use super::{error_envelope, error_with_status, CurrentUser, IntoResponse};
 
 /// Friend-visible profile: the real name is revealed only after the
@@ -142,9 +140,10 @@ pub async fn create_user(
         }
     };
     let account_nonce = state.account_nonce_for(id).await;
+    let username = state.new_account_handle(id).await;
     let user = crate::models::User {
         id,
-        username: String::new(),
+        username,
         account_nonce,
         email: email.clone(),
         full_name: full_name.clone(),
@@ -161,6 +160,7 @@ pub async fn create_user(
         public_key: None,
         recovery_code_hash: None,
         identity_subject: None,
+        admin_reset_pending: false,
     };
     {
         let mut store = state
@@ -174,7 +174,7 @@ pub async fn create_user(
         admin_id,
         "user.create",
         &format!("user:{id}"),
-        Some(&format!("@{} created", username_for(id))),
+        Some(&format!("@{} created", effective(&user))),
     )
     .await;
     (
@@ -360,34 +360,19 @@ pub async fn update_user(
             }
         }
     }
+    // Save first, then change memory: with PostgreSQL the row is what the next reload
+    // reads, so memory must never get ahead of it.
     let (old_role, old_active) = {
-        let mut store = state
+        let store = state
             .store
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let user = match store.users.iter_mut().find(|u| u.id == id) {
-            Some(u) => u,
+        match store.users.iter().find(|u| u.id == id) {
+            Some(u) => (u.role.clone(), u.is_active),
             None => return error_envelope("USER_NOT_FOUND", "User not found."),
-        };
-        let old = (user.role.clone(), user.is_active);
-        if let Some(name) = full_name.as_ref() {
-            user.full_name = name.clone();
         }
-        if let Some(name) = username.as_ref() {
-            user.username = name.clone();
-        }
-        if let Some(r) = role.as_ref() {
-            user.role = r.clone();
-        }
-        if let Some(a) = is_active {
-            user.is_active = a;
-        }
-        if let Some(flag) = must_change {
-            user.must_change_password = flag;
-        }
-        old
     };
-    state
+    if !state
         .sql_update_user(
             id,
             full_name.as_deref(),
@@ -395,7 +380,37 @@ pub async fn update_user(
             is_active,
             must_change,
         )
-        .await;
+        .await
+    {
+        return error_with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "STORE_UNAVAILABLE",
+            "The change could not be saved. Nothing changed; try again.",
+        );
+    }
+    {
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(user) = store.users.iter_mut().find(|u| u.id == id) {
+            if let Some(name) = full_name.as_ref() {
+                user.full_name = name.clone();
+            }
+            if let Some(name) = username.as_ref() {
+                user.username = name.clone();
+            }
+            if let Some(r) = role.as_ref() {
+                user.role = r.clone();
+            }
+            if let Some(a) = is_active {
+                user.is_active = a;
+            }
+            if let Some(flag) = must_change {
+                user.must_change_password = flag;
+            }
+        }
+    }
     if is_active == Some(false) && old_active {
         // A disabled account must lose every live session, not just fail the
         // next login.
@@ -437,39 +452,12 @@ pub async fn update_user(
         .store
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let view = user_json(store.find_user_by_id(id).unwrap());
-    (StatusCode::OK, Json(view)).into_response()
-}
-
-/// Remove a user and every row owned by them. Returns the public handle when
-/// the user existed. Sessions are revoked before the row is deleted.
-async fn purge_user(state: &AppState, id: i64) -> Option<String> {
-    let handle = {
-        let mut store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let pos = store.users.iter().position(|u| u.id == id)?;
-        let handle = effective(&store.users[pos]);
-        store.users.remove(pos);
-        store
-            .friendships
-            .retain(|f| f.requester_id != id && f.receiver_id != id);
-        store.shares.retain(|s| s.owner_id != id);
-        store.locations.retain(|l| l.user_id != id);
-        store.check_ins.retain(|c| c.user_id != id);
-        store.emergencies.retain(|e| e.user_id != id);
-        store.location_history.retain(|p| p.user_id != id);
-        store.place_notes.retain(|n| n.user_id != id);
-        store.message_keys.remove(&id);
-        store
-            .messages
-            .retain(|m| m.sender_id != id && m.recipient_id != id);
-        handle
+    // The account can be erased between the write above and this read. Answer
+    // not-found instead of panicking the request.
+    let Some(user) = store.find_user_by_id(id) else {
+        return error_with_status(StatusCode::NOT_FOUND, "USER_NOT_FOUND", "User not found.");
     };
-    state.delete_user_sessions(id).await;
-    state.sql_delete_user(id).await;
-    Some(handle)
+    (StatusCode::OK, Json(user_json(user))).into_response()
 }
 
 /// `DELETE /users/{id}` - admin removal (cascades friendships/shares/locations).
@@ -488,7 +476,7 @@ pub async fn delete_user(
             "Use the self-service account deletion endpoint.",
         );
     }
-    let Some(handle) = purge_user(&state, id).await else {
+    let Some(handle) = state.erase_account(id).await else {
         return error_envelope("USER_NOT_FOUND", "User not found.");
     };
     record_admin_action(
@@ -544,7 +532,16 @@ pub async fn delete_me(
     // Do not write a new audit row after erasure: the append-only audit table
     // can reject the cleanup DELETE, so a row written here would outlive the
     // account. Admin-initiated deletions are still audited under the admin.
-    if purge_user(&state, cu.user_id).await.is_none() {
+    // Recorded before the erasure, while the account's handle can still be read.
+    super::admin_handlers::record_admin_action(
+        &state,
+        cu.user_id,
+        "user.self_delete",
+        &format!("user:{}", cu.user_id),
+        None,
+    )
+    .await;
+    if state.erase_account(cu.user_id).await.is_none() {
         return error_envelope("USER_NOT_FOUND", "User not found.");
     }
     let mut resp = (StatusCode::OK, Json(json!({"message": "Account deleted."}))).into_response();
@@ -654,7 +651,20 @@ pub async fn create_friendship(
         store.friendships.push(friendship.clone());
         friendship
     };
-    state.sql_upsert_friendship(&friendship).await;
+    if !state.sql_upsert_friendship(&friendship).await {
+        // Take the request back out, so it is not shown as sent when it was not saved.
+        state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .friendships
+            .retain(|f| f.id != friendship.id);
+        return error_with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "STORE_UNAVAILABLE",
+            "The request could not be saved. Nothing changed; try again.",
+        );
+    }
     (
         StatusCode::CREATED,
         Json(json!({
@@ -728,15 +738,35 @@ pub async fn respond_friendship(
             Some(_) => return error_envelope("FRIENDSHIP_NOT_FOUND", "Friendship not found."),
             None => return error_envelope("FRIENDSHIP_NOT_FOUND", "Friendship not found."),
         };
+        let previous = (friendship.status.clone(), friendship.responded_at.clone());
         friendship.status = match action {
             "accept" => "accepted".into(),
             "reject" => "rejected".into(),
             _ => return error_envelope("VALIDATION_FAILED", "action must be accept or reject"),
         };
         friendship.responded_at = Some(chrono::Utc::now().to_rfc3339());
-        friendship.clone()
+        (friendship.clone(), previous)
     };
-    state.sql_upsert_friendship(&updated).await;
+    let (updated, previous) = updated;
+    if !state.sql_upsert_friendship(&updated).await {
+        // Put the request back as it was, so it can be answered again.
+        if let Some(f) = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .friendships
+            .iter_mut()
+            .find(|f| f.id == id)
+        {
+            f.status = previous.0;
+            f.responded_at = previous.1;
+        }
+        return error_with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "STORE_UNAVAILABLE",
+            "The response could not be saved. The request is still pending; try again.",
+        );
+    }
     // Names come from the store, so a renamed account shows its current handle.
     let (requester_name, receiver_name) = {
         let store = state
@@ -759,7 +789,9 @@ pub async fn respond_friendship(
     (StatusCode::OK, Json(resp)).into_response()
 }
 
-/// `DELETE /friendships/{id}` — unfriend / remove request (cascades shares).
+/// `DELETE /friendships/{id}` — unfriend / remove request. The friendship and its shares
+/// are removed in one database transaction. If that cannot be saved, nothing changes and
+/// the caller is told so, instead of being told the friend is gone.
 pub async fn delete_friendship(
     State(state): State<AppState>,
     cu: Option<Extension<CurrentUser>>,
@@ -769,24 +801,19 @@ pub async fn delete_friendship(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    {
-        let mut store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let pos = match store.friendships.iter().position(|f| {
-            f.id == id && (f.requester_id == cu.user_id || f.receiver_id == cu.user_id)
-        }) {
-            Some(p) => p,
-            None => return error_envelope("FRIENDSHIP_NOT_FOUND", "Friendship not found."),
-        };
-        store.friendships.remove(pos);
-        store.shares.retain(|s| s.friendship_id != id);
+    match state.remove_friendship(id, cu.user_id).await {
+        FriendshipRemoval::Removed => (
+            StatusCode::OK,
+            Json(json!({"message": "Friendship removed."})),
+        )
+            .into_response(),
+        FriendshipRemoval::NotFound => {
+            error_envelope("FRIENDSHIP_NOT_FOUND", "Friendship not found.")
+        }
+        FriendshipRemoval::Unavailable => error_with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "STORE_UNAVAILABLE",
+            "The friendship could not be removed. Nothing changed; try again.",
+        ),
     }
-    state.sql_delete_friendship(id).await;
-    (
-        StatusCode::OK,
-        Json(json!({"message": "Friendship removed."})),
-    )
-        .into_response()
 }

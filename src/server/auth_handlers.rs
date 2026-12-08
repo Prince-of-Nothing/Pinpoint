@@ -1,14 +1,15 @@
 //! Auth service handlers (/api/v1/auth/*) with real server-side sessions.
 use axum::{
     extract::{Extension, OriginalUri, State},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode},
     Json,
 };
 use rand::RngCore;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::state::AppState;
+use super::security_events::{self, Signal};
+use super::state::{AppState, PasswordSaved, MFA_CODE_LIMIT};
 use super::{error_envelope, error_with_status, CurrentUser, IntoResponse};
 
 /// One valid Argon2id hash used only to equalize login timing for unknown or
@@ -32,6 +33,7 @@ fn user_json(u: &crate::models::User) -> Value {
         "role": u.role,
         "is_active": u.is_active,
         "must_change_password": u.must_change_password,
+        "admin_reset_pending": u.admin_reset_pending,
         "mfa_enabled": u.mfa_enabled,
         "auth_method": u.auth_method,
     })
@@ -108,8 +110,31 @@ pub(crate) fn clear_cookies() -> [&'static str; 2] {
 pub(crate) fn append_clear_cookies(resp: &mut axum::response::Response) {
     for cookie in clear_cookies() {
         resp.headers_mut()
-            .append("Set-Cookie", cookie.parse().unwrap());
+            .append("Set-Cookie", HeaderValue::from_static(cookie));
     }
+}
+
+/// A server-made token as a header value. Tokens and cookies are ASCII by
+/// construction, so a failure is a server bug: the handler answers 500 instead
+/// of panicking, and hands out no session.
+#[allow(clippy::result_large_err)] // axum::Response is the error type by design
+pub(super) fn token_header(value: &str) -> Result<HeaderValue, axum::response::Response> {
+    HeaderValue::from_str(value).map_err(|_| {
+        error_with_status(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "INTERNAL",
+            "The session could not be started. Try again.",
+        )
+    })
+}
+
+/// The CSRF header and the `Set-Cookie` header of a session response.
+#[allow(clippy::result_large_err)] // axum::Response is the error type by design
+fn session_headers(
+    csrf: &str,
+    cookie: &str,
+) -> Result<(HeaderValue, HeaderValue), axum::response::Response> {
+    Ok((token_header(csrf)?, token_header(cookie)?))
 }
 
 fn session_response(
@@ -131,12 +156,13 @@ fn session_response(
         })),
     )
         .into_response();
-    resp.headers_mut()
-        .insert("X-CSRF-Token", csrf.parse().unwrap());
-    resp.headers_mut().insert(
-        "Set-Cookie",
-        session_cookie(session_id, secure).parse().unwrap(),
-    );
+    let (csrf_header, cookie_header) =
+        match session_headers(csrf, &session_cookie(session_id, secure)) {
+            Ok(headers) => headers,
+            Err(failure) => return failure,
+        };
+    resp.headers_mut().insert("X-CSRF-Token", csrf_header);
+    resp.headers_mut().insert("Set-Cookie", cookie_header);
     resp
 }
 
@@ -154,12 +180,18 @@ fn record_failed_login(state: &AppState, user_id: i64) {
         .store
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut locked = false;
     if let Some(u) = store.users.iter_mut().find(|u| u.id == user_id) {
         u.failed_login_attempts = u.failed_login_attempts.saturating_add(1);
         if u.failed_login_attempts >= 5 {
             u.locked_until =
                 Some((chrono::Utc::now() + chrono::Duration::minutes(15)).to_rfc3339());
+            locked = true;
         }
+    }
+    drop(store);
+    if locked {
+        security_events::record(Signal::AccountLocked, Some(user_id), "/api/v1/auth/login");
     }
 }
 
@@ -196,10 +228,12 @@ pub async fn login(
         // Do the same Argon2 work as a real user so response timing does not
         // reveal whether an email exists.
         let _ = crate::security::password::verify_password(password, dummy_password_hash());
+        security_events::record(Signal::SignInFailed, None, "/api/v1/auth/login");
         return invalid();
     };
     if !user.is_active {
         let _ = crate::security::password::verify_password(password, dummy_password_hash());
+        security_events::record(Signal::SignInFailed, Some(user.id), "/api/v1/auth/login");
         return invalid();
     }
     // Lockout check.
@@ -207,6 +241,7 @@ pub async fn login(
         if until.as_str() > "2026-01-01T00:00:00Z" {
             let now = chrono::Utc::now().to_rfc3339();
             if until.as_str() > now.as_str() {
+                security_events::record(Signal::AccountLocked, Some(user.id), "/api/v1/auth/login");
                 return (
                     StatusCode::TOO_MANY_REQUESTS,
                     Json(json!({"error": {"code": "ACCOUNT_LOCKED", "message": "Account temporarily locked. Try again later."}})),
@@ -221,6 +256,7 @@ pub async fn login(
     };
     let user_id = user.id;
     if !ok {
+        security_events::record(Signal::SignInFailed, Some(user_id), "/api/v1/auth/login");
         record_failed_login(&state, user_id);
         return invalid();
     }
@@ -274,6 +310,7 @@ pub async fn login(
             }
             None => {
                 // A wrong or replayed code counts toward the lockout, like a wrong password.
+                security_events::record(Signal::MfaFailed, Some(user_id), "/api/v1/auth/login");
                 record_failed_login(&state, user_id);
                 return (
                     StatusCode::UNAUTHORIZED,
@@ -366,9 +403,10 @@ pub async fn register(
         }
     };
     let account_nonce = state.account_nonce_for(id).await;
+    let username = state.new_account_handle(id).await;
     let user = crate::models::User {
         id,
-        username: String::new(),
+        username,
         account_nonce,
         email: email.clone(),
         full_name: full_name.clone(),
@@ -385,6 +423,7 @@ pub async fn register(
         public_key: None,
         recovery_code_hash: None,
         identity_subject: None,
+        admin_reset_pending: false,
     };
     {
         let mut store = state
@@ -407,14 +446,15 @@ pub async fn register(
         })),
     )
         .into_response();
-    resp.headers_mut()
-        .insert("X-CSRF-Token", csrf.parse().unwrap());
-    resp.headers_mut().insert(
-        "Set-Cookie",
-        session_cookie(&session_id, request_is_secure(&headers, &uri))
-            .parse()
-            .unwrap(),
-    );
+    let (csrf_header, cookie_header) = match session_headers(
+        &csrf,
+        &session_cookie(&session_id, request_is_secure(&headers, &uri)),
+    ) {
+        Ok(headers) => headers,
+        Err(failure) => return failure,
+    };
+    resp.headers_mut().insert("X-CSRF-Token", csrf_header);
+    resp.headers_mut().insert("Set-Cookie", cookie_header);
     resp
 }
 
@@ -428,10 +468,18 @@ pub async fn logout(
         Json(json!({"message": "Successfully logged out"})),
     )
         .into_response();
-    append_clear_cookies(&mut resp);
+    // The cookie is cleared only once the server has revoked the session. If the
+    // revocation could not be saved, the cookie stays so the sign-out can be retried.
     if let Some(Extension(cu)) = cu {
-        state.delete_session(&cu.session_id).await;
+        if !state.delete_session(&cu.session_id).await {
+            return error_with_status(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "SESSION_NOT_REVOKED",
+                "Could not sign out on the server. Try again.",
+            );
+        }
     }
+    append_clear_cookies(&mut resp);
     resp
 }
 
@@ -451,9 +499,12 @@ pub async fn session(
         return unauthenticated();
     };
     drop(store);
+    let csrf_header = match token_header(&cu.csrf_token) {
+        Ok(value) => value,
+        Err(failure) => return failure,
+    };
     let mut resp = (StatusCode::OK, Json(json!({ "user": user_json(&user) }))).into_response();
-    resp.headers_mut()
-        .insert("X-CSRF-Token", cu.csrf_token.parse().unwrap());
+    resp.headers_mut().insert("X-CSRF-Token", csrf_header);
     resp
 }
 
@@ -471,11 +522,14 @@ pub async fn me(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     match store.find_user_by_id(cu.user_id) {
         Some(user) => {
+            let csrf_header = match token_header(&cu.csrf_token) {
+                Ok(value) => value,
+                Err(failure) => return failure,
+            };
             let mut resp = (StatusCode::OK, Json(user_json(user))).into_response();
             // Lets a reloaded page re-arm the CSRF double-submit without a
             // second credential (the cookie is HttpOnly and unreadable to JS).
-            resp.headers_mut()
-                .insert("X-CSRF-Token", cu.csrf_token.parse().unwrap());
+            resp.headers_mut().insert("X-CSRF-Token", csrf_header);
             resp
         }
         None => unauthenticated(),
@@ -547,11 +601,45 @@ pub async fn mfa_enroll(
         );
     }
     set_mfa_memory(&state, cu.user_id, Some(secret.clone()), false, 0);
+    // The same URI as a QR code, so an authenticator app can scan it. `null` only when
+    // the URI is too long for the QR generator, which the manual key covers.
+    let qr_svg = crate::security::qrcode::qr_svg(&uri);
+    // `manual_key` is the base32 form authenticator apps read when a person types the
+    // key. `secret` stays base64, the form the server stores, for existing clients.
+    let manual_key = crate::security::mfa::manual_key(&secret).unwrap_or_default();
     (
         StatusCode::OK,
-        Json(json!({ "secret": secret, "otpauth_uri": uri })),
+        Json(json!({
+            "secret": secret,
+            "manual_key": manual_key,
+            "otpauth_uri": uri,
+            "qr_svg": qr_svg,
+        })),
     )
         .into_response()
+}
+
+/// The one answer for a wrong or already-used authenticator code.
+fn invalid_mfa_code() -> axum::response::Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        Json(json!({"error": {"code": "INVALID_MFA_CODE", "message": "Invalid or already-used authenticator code."}})),
+    )
+        .into_response()
+}
+
+/// Refuse an authenticator-code guess once the account's window is full. The check
+/// runs before any code is verified, so a refused request learns nothing, not even
+/// whether the code it sent was right.
+async fn mfa_code_throttled(state: &AppState, user_id: i64) -> Option<axum::response::Response> {
+    let wait = state
+        .throttle_shared("mfa-code", &format!("user:{user_id}"), MFA_CODE_LIMIT)
+        .await?;
+    security_events::record(Signal::RateLimited, Some(user_id), "/api/v1/auth/mfa");
+    Some(super::rate_limited(
+        wait,
+        "Too many authenticator code attempts. Try again later.",
+    ))
 }
 
 /// `POST /auth/mfa/verify` {code} — confirm enrolment / consume the step.
@@ -564,6 +652,9 @@ pub async fn mfa_verify(
         return unauthenticated();
     };
     let code = body.get("code").and_then(Value::as_str).unwrap_or("");
+    if let Some(refused) = mfa_code_throttled(&state, cu.user_id).await {
+        return refused;
+    }
     let now = chrono::Utc::now().timestamp() as u64;
     let Some((secret, _enabled, last_step)) = mfa_state(&state, cu.user_id).await else {
         return unauthenticated();
@@ -571,25 +662,30 @@ pub async fn mfa_verify(
     let Some(secret) = secret else {
         return error_envelope("MFA_NOT_ENROLLED", "No MFA secret to verify.");
     };
-    match crate::security::mfa::verify_totp(&secret, code, now) {
-        Some(step) if step > last_step => {
-            // Enables MFA only if this request is the one that consumes the step.
-            if !state.sql_accept_totp_step(cu.user_id, step, true).await {
-                return (
-                    StatusCode::UNAUTHORIZED,
-                    Json(json!({"error": {"code": "INVALID_MFA_CODE", "message": "Invalid or already-used authenticator code."}})),
-                )
-                    .into_response();
-            }
-            set_mfa_memory(&state, cu.user_id, Some(secret), true, step);
-            (StatusCode::OK, Json(json!({ "mfa_enabled": true }))).into_response()
-        }
-        _ => (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"error": {"code": "INVALID_MFA_CODE", "message": "Invalid or already-used authenticator code."}})),
-        )
-            .into_response(),
+    let accepted =
+        crate::security::mfa::verify_totp(&secret, code, now).filter(|step| *step > last_step);
+    let Some(step) = accepted else {
+        security_events::record(
+            Signal::MfaFailed,
+            Some(cu.user_id),
+            "/api/v1/auth/mfa/verify",
+        );
+        return invalid_mfa_code();
+    };
+    // Enables MFA only if this request is the one that consumes the step.
+    if !state.sql_accept_totp_step(cu.user_id, step, true).await {
+        return invalid_mfa_code();
     }
+    set_mfa_memory(&state, cu.user_id, Some(secret), true, step);
+    super::admin_handlers::record_admin_action(
+        &state,
+        cu.user_id,
+        "user.mfa_enable",
+        &format!("user:{}", cu.user_id),
+        None,
+    )
+    .await;
+    (StatusCode::OK, Json(json!({ "mfa_enabled": true }))).into_response()
 }
 
 /// `GET /auth/mfa/status`.
@@ -620,6 +716,9 @@ pub async fn mfa_disable(
         return unauthenticated();
     };
     let code = body.get("code").and_then(Value::as_str).unwrap_or("");
+    if let Some(refused) = mfa_code_throttled(&state, cu.user_id).await {
+        return refused;
+    }
     let now = chrono::Utc::now().timestamp() as u64;
     let Some((secret, _enabled, last_step)) = mfa_state(&state, cu.user_id).await else {
         return unauthenticated();
@@ -627,27 +726,32 @@ pub async fn mfa_disable(
     let Some(secret) = secret else {
         return error_envelope("MFA_NOT_ENROLLED", "No MFA secret to disable.");
     };
-    match crate::security::mfa::verify_totp(&secret, code, now) {
-        Some(step) if step > last_step => {
-            // Consumes the step, then clears the secret, so a code cannot be replayed.
-            if !state.sql_accept_totp_step(cu.user_id, step, false).await
-                || !state.sql_clear_totp(cu.user_id).await
-            {
-                return (
-                    StatusCode::UNAUTHORIZED,
-                    Json(json!({"error": {"code": "INVALID_MFA_CODE", "message": "Invalid or already-used authenticator code."}})),
-                )
-                    .into_response();
-            }
-            set_mfa_memory(&state, cu.user_id, None, false, 0);
-            (StatusCode::OK, Json(json!({ "mfa_enabled": false }))).into_response()
-        }
-        _ => (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"error": {"code": "INVALID_MFA_CODE", "message": "Invalid or already-used authenticator code."}})),
-        )
-            .into_response(),
+    let accepted =
+        crate::security::mfa::verify_totp(&secret, code, now).filter(|step| *step > last_step);
+    let Some(step) = accepted else {
+        security_events::record(
+            Signal::MfaFailed,
+            Some(cu.user_id),
+            "/api/v1/auth/mfa/disable",
+        );
+        return invalid_mfa_code();
+    };
+    // Consumes the step, then clears the secret, so a code cannot be replayed.
+    if !state.sql_accept_totp_step(cu.user_id, step, false).await
+        || !state.sql_clear_totp(cu.user_id).await
+    {
+        return invalid_mfa_code();
     }
+    set_mfa_memory(&state, cu.user_id, None, false, 0);
+    super::admin_handlers::record_admin_action(
+        &state,
+        cu.user_id,
+        "user.mfa_disable",
+        &format!("user:{}", cu.user_id),
+        None,
+    )
+    .await;
+    (StatusCode::OK, Json(json!({ "mfa_enabled": false }))).into_response()
 }
 
 /// `POST /auth/password/change` and `/auth/password/force-change`.
@@ -680,39 +784,91 @@ pub async fn change_password(
             "password must be at least 8 characters",
         );
     }
-    {
-        let mut store = state
+    // Argon2 takes tens of milliseconds, and the store lock is shared by every request.
+    // Read the stored hash under the lock, verify and hash outside it, then swap the
+    // new hash in only if the account still holds the hash that was verified.
+    let (verified_hash, verified_must_change) = {
+        let store = state
             .store
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(user) = store.users.iter_mut().find(|u| u.id == cu.user_id) else {
+        let Some(user) = store.users.iter().find(|u| u.id == cu.user_id) else {
             return unauthenticated();
         };
-        // A normal change must prove the current password; the force-change
-        // path is for accounts the server already flagged as must-change and
-        // has no current password to check.
-        if !user.must_change_password {
-            let Some(hash) = user.password_hash.as_deref() else {
-                return error_envelope("VALIDATION_FAILED", "This account has no password.");
-            };
-            if current_password.is_empty()
-                || !crate::security::password::verify_password(current_password, hash)
-            {
-                return (
-                    StatusCode::UNAUTHORIZED,
-                    Json(json!({"error": {"code": "INVALID_CREDENTIALS", "message": "Current password is incorrect."}})),
-                )
-                    .into_response();
-            }
+        (user.password_hash.clone(), user.must_change_password)
+    };
+    // A normal change must prove the current password; the force-change path is for
+    // accounts the server already flagged as must-change and has no current password
+    // to check.
+    if !verified_must_change {
+        let Some(hash) = verified_hash.as_deref() else {
+            return error_envelope("VALIDATION_FAILED", "This account has no password.");
+        };
+        if current_password.is_empty()
+            || !crate::security::password::verify_password(current_password, hash)
+        {
+            security_events::record(
+                Signal::PasswordChangeFailed,
+                Some(cu.user_id),
+                "/api/v1/auth/password/change",
+            );
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"error": {"code": "INVALID_CREDENTIALS", "message": "Current password is incorrect."}})),
+            )
+                .into_response();
         }
-        user.password_hash = Some(crate::security::password::hash_password(
-            new_password,
-            crate::security::password::DEFAULT_ITERS,
-        ));
-        user.must_change_password = false;
     }
-    // Revoke every session for the user (regular + forced change).
-    state.delete_user_sessions(cu.user_id).await;
+    let new_hash = crate::security::password::hash_password(
+        new_password,
+        crate::security::password::DEFAULT_ITERS,
+    );
+    // One AppState operation saves the change: PostgreSQL first, then this replica's
+    // memory. The store reloads from PostgreSQL every few seconds, so a hash held only
+    // in memory is lost at the next reload: the old password comes back and the new
+    // one stops working.
+    match state
+        .change_password_hash(
+            cu.user_id,
+            (verified_hash.as_deref(), verified_must_change),
+            new_hash,
+        )
+        .await
+    {
+        PasswordSaved::Saved => {}
+        PasswordSaved::Missing => return unauthenticated(),
+        PasswordSaved::Stale => {
+            return error_with_status(
+                StatusCode::CONFLICT,
+                "PASSWORD_CHANGED",
+                "The password changed while this request was running. Sign in again and retry.",
+            );
+        }
+        PasswordSaved::Unavailable => {
+            return error_with_status(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "STORE_UNAVAILABLE",
+                "The new password could not be saved. Nothing changed; try again.",
+            );
+        }
+    }
+    super::admin_handlers::record_admin_action(
+        &state,
+        cu.user_id,
+        "user.password_change",
+        &format!("user:{}", cu.user_id),
+        verified_must_change.then_some("forced"),
+    )
+    .await;
+    // Revoke every session for the user (regular + forced change). The new password
+    // is saved; if the old sessions could not be revoked, say so instead of claiming success.
+    if !state.delete_user_sessions(cu.user_id).await {
+        return error_with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "SESSIONS_NOT_REVOKED",
+            "The password changed, but other sessions could not be signed out. Sign out everywhere again.",
+        );
+    }
     let mut resp = (
         StatusCode::OK,
         Json(json!({"message": "Password changed."})),
@@ -782,7 +938,22 @@ pub async fn revoke_session(
         return error_envelope("NOT_FOUND", "session not found");
     };
     let revoking_current = target.session_id == cu.session_id;
-    state.delete_session(&target.session_id).await;
+    let prefix: String = target.session_id.chars().take(8).collect();
+    super::admin_handlers::record_admin_action(
+        &state,
+        cu.user_id,
+        "user.session_revoke",
+        &format!("user:{}/session:{prefix}", cu.user_id),
+        None,
+    )
+    .await;
+    if !state.delete_session(&target.session_id).await {
+        return error_with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "SESSION_NOT_REVOKED",
+            "The session could not be revoked. Try again.",
+        );
+    }
     let mut resp = (
         StatusCode::OK,
         Json(json!({"message": "Session revoked.", "current": revoking_current})),
@@ -802,7 +973,21 @@ pub async fn logout_all(
     let Some(Extension(cu)) = cu else {
         return unauthenticated();
     };
-    state.delete_user_sessions(cu.user_id).await;
+    super::admin_handlers::record_admin_action(
+        &state,
+        cu.user_id,
+        "user.sessions_revoke_all",
+        &format!("user:{}", cu.user_id),
+        None,
+    )
+    .await;
+    if !state.delete_user_sessions(cu.user_id).await {
+        return error_with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "SESSIONS_NOT_REVOKED",
+            "Some sessions could not be signed out. Try again.",
+        );
+    }
     let mut resp = (
         StatusCode::OK,
         Json(json!({"message": "All sessions revoked."})),
@@ -864,12 +1049,13 @@ fn anonymous_response(
         })),
     )
         .into_response();
-    resp.headers_mut()
-        .insert("X-CSRF-Token", csrf.parse().unwrap());
-    resp.headers_mut().insert(
-        "Set-Cookie",
-        session_cookie(session_id, secure).parse().unwrap(),
-    );
+    let (csrf_header, cookie_header) =
+        match session_headers(csrf, &session_cookie(session_id, secure)) {
+            Ok(headers) => headers,
+            Err(failure) => return failure,
+        };
+    resp.headers_mut().insert("X-CSRF-Token", csrf_header);
+    resp.headers_mut().insert("Set-Cookie", cookie_header);
     resp
 }
 
@@ -931,9 +1117,10 @@ pub async fn anonymous(
         }
     };
     let account_nonce = state.account_nonce_for(id).await;
+    let username = state.new_account_handle(id).await;
     let user = crate::models::User {
         id,
-        username: String::new(),
+        username,
         account_nonce,
         // Unroutable by design: an anonymous account has no email inbox.
         email: format!("anon-{id}@device.pinpoint.invalid"),
@@ -951,6 +1138,7 @@ pub async fn anonymous(
         public_key,
         recovery_code_hash: Some(recovery_hash),
         identity_subject: None,
+        admin_reset_pending: false,
     };
     {
         let mut store = state
@@ -985,6 +1173,11 @@ pub async fn anonymous_recover(
         .and_then(Value::as_str)
         .unwrap_or("");
     if normalize_recovery_code(code).len() < 32 {
+        security_events::record(
+            Signal::RecoveryFailed,
+            None,
+            "/api/v1/auth/anonymous/recover",
+        );
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({"error": {"code": "INVALID_RECOVERY_CODE", "message": "Invalid recovery code."}})),
@@ -1003,6 +1196,11 @@ pub async fn anonymous_recover(
         let Some(found) = store.users.iter().find(|u| {
             u.auth_method == "anonymous" && u.recovery_code_hash.as_deref() == Some(hash.as_str())
         }) else {
+            security_events::record(
+                Signal::RecoveryFailed,
+                None,
+                "/api/v1/auth/anonymous/recover",
+            );
             return (
                 StatusCode::UNAUTHORIZED,
                 Json(json!({"error": {"code": "INVALID_RECOVERY_CODE", "message": "Invalid recovery code."}})),
@@ -1043,6 +1241,14 @@ pub async fn anonymous_recover(
         }
     }
 
+    super::admin_handlers::record_admin_action(
+        &state,
+        user.id,
+        "user.recover",
+        &format!("user:{}", user.id),
+        None,
+    )
+    .await;
     let (session_id, csrf) = state.create_session(user.id, "anonymous", false).await;
     anonymous_response(
         StatusCode::OK,
@@ -1060,6 +1266,16 @@ mod registration_tests {
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
+
+    /// CORE-07: a server-made token that cannot be a header value is a 500 with no
+    /// session, never a panic in the handler.
+    #[test]
+    fn a_token_that_is_not_header_text_becomes_a_500_not_a_panic() {
+        assert!(token_header("0123abcd-_").is_ok());
+        let failure = token_header("bad\ntoken").unwrap_err();
+        assert_eq!(failure.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(session_headers("ok", "bad\ncookie").is_err());
+    }
 
     #[test]
     fn session_cookie_uses_the_host_prefix_only_on_https() {
@@ -1132,7 +1348,9 @@ mod registration_tests {
         let store = state.store.clone();
         // A handler that panics while it holds the store lock poisons the mutex.
         let _ = std::thread::spawn(move || {
-            let _guard = store.lock().unwrap();
+            let _guard = store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             panic!("handler panic while holding the store lock");
         })
         .join();
@@ -1420,6 +1638,206 @@ mod registration_tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         json_body(response).await["mfa_enabled"].as_bool().unwrap()
+    }
+
+    #[tokio::test]
+    async fn self_service_security_changes_are_audited() {
+        let state = AppState::new();
+        let app = crate::server::router(state.clone());
+        let response = post_json(
+            &app,
+            "/api/v1/auth/register",
+            "",
+            "",
+            json!({
+                "email": "audited@example.com",
+                "password": "StrongPass!2026",
+                "full_name": "Audited User"
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let cookie = response_cookie(&response);
+        let csrf = json_body(response).await["csrf_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // Promote the account so it can read the audit log. The router shares the store.
+        {
+            let mut store = state
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for user in store.users.iter_mut() {
+                user.role = "admin".to_string();
+            }
+        }
+
+        let response = post_json(&app, "/api/v1/auth/mfa/enroll", &cookie, &csrf, json!({})).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let secret = json_body(response).await["secret"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let now = chrono::Utc::now().timestamp() as u64;
+        let first = crate::security::mfa::totp(&secret, now).unwrap();
+        let response = post_json(
+            &app,
+            "/api/v1/auth/mfa/verify",
+            &cookie,
+            &csrf,
+            json!({ "code": first }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let next = crate::security::mfa::totp(&secret, now + 30).unwrap();
+        let response = post_json(
+            &app,
+            "/api/v1/auth/mfa/disable",
+            &cookie,
+            &csrf,
+            json!({ "code": next }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/admin/audit")
+                    .header("cookie", &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = json_body(response).await;
+        let actions: Vec<&str> = body["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|entry| entry["action"].as_str())
+            .collect();
+        assert!(actions.contains(&"user.mfa_enable"), "{actions:?}");
+        assert!(actions.contains(&"user.mfa_disable"), "{actions:?}");
+    }
+
+    #[tokio::test]
+    async fn mfa_enrolment_returns_a_scannable_code_and_the_manual_key() {
+        let app = crate::server::router(AppState::new());
+        let response = post_json(
+            &app,
+            "/api/v1/auth/register",
+            "",
+            "",
+            json!({
+                "email": "qr-enrol@example.com",
+                "password": "StrongPass!2026",
+                "full_name": "QR Enrol"
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let cookie = response_cookie(&response);
+        let csrf = json_body(response).await["csrf_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let response = post_json(&app, "/api/v1/auth/mfa/enroll", &cookie, &csrf, json!({})).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = json_body(response).await;
+        let manual_key = body["manual_key"].as_str().unwrap();
+        let uri = body["otpauth_uri"].as_str().unwrap();
+
+        // The typed key and the QR code carry the same base32 key.
+        assert!(uri.starts_with("otpauth://totp/Pinpoint:"), "{uri}");
+        assert!(uri.contains(&format!("secret={manual_key}&")), "{uri}");
+        assert!(
+            crate::security::mfa::base32_decode(manual_key).is_some(),
+            "manual key must be base32"
+        );
+        assert!(
+            crate::security::qrcode::qr_matrix(uri).is_some(),
+            "URI must fit the QR generator"
+        );
+        let svg = body["qr_svg"]
+            .as_str()
+            .expect("qr_svg is present for a normal address");
+        assert!(svg.starts_with("<svg "), "not an SVG document");
+        assert!(svg.contains("<rect"), "no modules drawn");
+    }
+
+    #[tokio::test]
+    async fn mfa_code_guesses_stop_once_the_account_window_is_full() {
+        let app = crate::server::router(AppState::new());
+        let response = post_json(
+            &app,
+            "/api/v1/auth/register",
+            "",
+            "",
+            json!({
+                "email": "totp-window@example.com",
+                "password": "StrongPass!2026",
+                "full_name": "TOTP Window"
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let cookie = response_cookie(&response);
+        let csrf = json_body(response).await["csrf_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let response = post_json(&app, "/api/v1/auth/mfa/enroll", &cookie, &csrf, json!({})).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let secret = json_body(response).await["secret"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // The enrolment proof is the first attempt and uses one slot of the window.
+        let now = chrono::Utc::now().timestamp() as u64;
+        let code = crate::security::mfa::totp(&secret, now).unwrap();
+        let response = post_json(
+            &app,
+            "/api/v1/auth/mfa/verify",
+            &cookie,
+            &csrf,
+            json!({ "code": code }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        // Spend the rest of the window on wrong codes. Each one is an ordinary 401.
+        for _ in 1..MFA_CODE_LIMIT.max {
+            let response = post_json(
+                &app,
+                "/api/v1/auth/mfa/disable",
+                &cookie,
+                &csrf,
+                json!({ "code": "000000" }),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        }
+
+        // The next guess is refused before any code is checked, so a right code fails too.
+        let response = post_json(
+            &app,
+            "/api/v1/auth/mfa/disable",
+            &cookie,
+            &csrf,
+            json!({ "code": code }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(response.headers().get("retry-after").is_some());
+        assert!(mfa_status(&app, &cookie).await, "MFA must stay enabled");
     }
 
     #[tokio::test]

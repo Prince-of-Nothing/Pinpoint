@@ -53,6 +53,7 @@ pub(crate) fn user_json(u: &crate::models::User) -> Value {
         "role": u.role,
         "is_active": u.is_active,
         "must_change_password": u.must_change_password,
+        "admin_reset_pending": u.admin_reset_pending,
     })
 }
 
@@ -76,28 +77,20 @@ pub async fn health(State(state): State<AppState>) -> (StatusCode, Json<Value>) 
     let mut checks = serde_json::Map::new();
     checks.insert("status".to_string(), json!("healthy"));
     checks.insert("version".to_string(), json!(env!("CARGO_PKG_VERSION")));
-    checks.insert(
-        "mode".to_string(),
-        json!(if state.pg.is_some() {
-            "postgres"
-        } else {
-            "in-memory"
-        }),
-    );
+    checks.insert("mode".to_string(), json!(state.storage_mode()));
 
-    if let Some(pool) = &state.pg {
-        match sqlx::query("SELECT 1").fetch_one(pool).await {
-            Ok(_) => {
-                checks.insert("database".to_string(), json!("connected"));
-            }
-            Err(e) => {
-                checks.insert("database".to_string(), json!(format!("error: {e}")));
-                checks.insert("status".to_string(), json!("degraded"));
-                return (StatusCode::SERVICE_UNAVAILABLE, Json(Value::Object(checks)));
-            }
+    match state.probe_database().await {
+        Some(Ok(())) => {
+            checks.insert("database".to_string(), json!("connected"));
         }
-    } else {
-        checks.insert("database".to_string(), json!("not configured"));
+        Some(Err(reason)) => {
+            checks.insert("database".to_string(), json!(format!("error: {reason}")));
+            checks.insert("status".to_string(), json!("degraded"));
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(Value::Object(checks)));
+        }
+        None => {
+            checks.insert("database".to_string(), json!("not configured"));
+        }
     }
 
     (StatusCode::OK, Json(Value::Object(checks)))
@@ -116,15 +109,9 @@ pub async fn sync_status(State(state): State<AppState>) -> Json<Value> {
         .and_then(|t| t.elapsed().ok())
         .map(|d| d.as_secs())
         .unwrap_or(u64::MAX);
-    let db_connected = state.pg.is_some();
-    let mode = if state.pg.is_some() {
-        "postgres"
-    } else {
-        "in-memory"
-    };
     Json(json!({
-        "mode": mode,
-        "database_connected": db_connected,
+        "mode": state.storage_mode(),
+        "database_connected": state.uses_postgres(),
         "last_persist_at": last_persist.map(|t| t.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs()),
         "last_persist_age_secs": age_secs,
         "fresh": age_secs <= 10,

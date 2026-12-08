@@ -41,11 +41,12 @@ pub async fn start(
         return oauth_error("provider_unknown");
     };
     let secure = request_is_secure(&headers, &uri);
+    let cookie = match super::auth_handlers::token_header(&state_cookie(&token, secure)) {
+        Ok(value) => value,
+        Err(failure) => return failure,
+    };
     let mut resp = Redirect::to(&url).into_response();
-    resp.headers_mut().append(
-        header::SET_COOKIE,
-        state_cookie(&token, secure).parse().unwrap(),
-    );
+    resp.headers_mut().append(header::SET_COOKIE, cookie);
     resp
 }
 
@@ -166,7 +167,7 @@ async fn complete_sign_in(
     if state
         .store
         .lock()
-        .unwrap()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .find_user_by_email(&email)
         .is_some()
     {
@@ -191,9 +192,10 @@ async fn complete_sign_in(
         }
     };
     let account_nonce = state.account_nonce_for(id).await;
+    let username = state.new_account_handle(id).await;
     let user = User {
         id,
-        username: String::new(),
+        username,
         account_nonce,
         email,
         full_name,
@@ -210,6 +212,7 @@ async fn complete_sign_in(
         public_key: None,
         recovery_code_hash: None,
         identity_subject: Some(identity),
+        admin_reset_pending: false,
     };
     {
         let mut store = state
@@ -350,11 +353,12 @@ async fn github_identity(
 }
 
 fn signed_in(session_id: &str, secure: bool) -> Response {
+    let cookie = match super::auth_handlers::token_header(&session_cookie(session_id, secure)) {
+        Ok(value) => value,
+        Err(failure) => return failure,
+    };
     let mut resp = Redirect::to("/").into_response();
-    resp.headers_mut().append(
-        header::SET_COOKIE,
-        session_cookie(session_id, secure).parse().unwrap(),
-    );
+    resp.headers_mut().append(header::SET_COOKIE, cookie);
     resp.headers_mut().append(
         header::SET_COOKIE,
         HeaderValue::from_static(clear_state_cookie()),
@@ -363,6 +367,11 @@ fn signed_in(session_id: &str, secure: bool) -> Response {
 }
 
 fn oauth_error(reason: &str) -> Response {
+    super::security_events::record(
+        super::security_events::Signal::OAuthRejected,
+        None,
+        "/api/v1/auth/oauth/callback",
+    );
     let mut resp = Redirect::to(&format!("/?oauth_error={reason}")).into_response();
     resp.headers_mut().append(
         header::SET_COOKIE,

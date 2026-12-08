@@ -97,3 +97,33 @@ local.properties
 /web/weba/pinpoint-weba_bg.wasm
 /web/webk/pinpoint-webk.js
 /web/webk/pinpoint-webk_bg.wasm
+
+# Local backups, git bundles and merge leftovers (never committed)
+*.bundle
+*.orig
+*.rej
+*.bak
+
+# Windows and tool output that can end up in the tree
+*.pdb
+*.rlib
+node_modules/
+.cache/
+desktop.ini
+
+# Generated thesis PDFs: kept on disk, built from the tracked sources (never committed)
+docs/midterm2/Midterm2-Report.pdf
+docs/midterm2/Design-Rationale.pdf
+docs/midterm2/Pinpoint-Midterm2.pdf
+docs/midterm2/Pinpoint-DAS.pdf
+
+# Original review logs, merged into reviews/ARCHIVE.md (kept on disk, not in git)
+docs/midterm2/reviews/artifact.md
+docs/midterm2/reviews/deck-qa.md
+docs/midterm2/reviews/live-security-a11y.md
+docs/midterm2/reviews/native-today.md
+docs/midterm2/reviews/offline.md
+docs/midterm2/reviews/proofread.md
+docs/midterm2/reviews/report-evidence-factcheck.md
+docs/midterm2/reviews/report-security-factcheck.md
+docs/midterm2/reviews/wiki-alignment.md

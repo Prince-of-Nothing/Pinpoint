@@ -334,8 +334,8 @@ node web/map/test/smoke.mjs --static-only
 Full render test with the Puppeteer installation available in this environment:
 
 ```powershell
-$env:NODE_PATH="C:\Users\<user>\AppData\Local\Temp\opencode\node_modules"
-$env:PINPOINT_SCREENSHOT="C:\Users\<user>\AppData\Local\Temp\opencode\web-foundation.png"
+$env:NODE_PATH="$env:TEMP\opencode\node_modules"
+$env:PINPOINT_SCREENSHOT="$env:TEMP\opencode\web-foundation.png"
 node web/map/test/smoke.mjs
 ```
 
@@ -366,7 +366,7 @@ serving the committed Monaco PMTiles plus a synthetic `native_router` graph,
 then presses the Offline map button:
 
 ```powershell
-$env:NODE_PATH="C:\Users\<user>\AppData\Local\Temp\opencode\node_modules"
+$env:NODE_PATH="$env:TEMP\opencode\node_modules"
 cargo test --locked --test map_offline_e2e -- --ignored --nocapture
 ```
 
@@ -381,7 +381,7 @@ The route panel has its own ignored Rust + Chromium E2E (synthetic graph by
 default, real Moldova cache with `PINPOINT_E2E_GRAPH`):
 
 ```powershell
-$env:NODE_PATH="C:\Users\<user>\AppData\Local\Temp\opencode\node_modules"
+$env:NODE_PATH="$env:TEMP\opencode\node_modules"
 cargo test --locked --test map_route_e2e -- --ignored --nocapture
 ```
 

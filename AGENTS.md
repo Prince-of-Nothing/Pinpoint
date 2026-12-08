@@ -6,7 +6,7 @@
 
 ## Repo shape (active — Rust only)
 
-- **Rust multiplatform client** (root crate `pinpoint-desktop` v3.1.1):
+- **Rust multiplatform client** (root crate `pinpoint-desktop` v4.0.0):
   `src/lib.rs` (portable core) + `src/main.rs` (desktop), eframe/egui UI +
   `reqwest`. One codebase for desktop / Android (`cargo-apk` + Gradle/Java
   bridge, ADR-0017) / iOS (`cargo-xcodebuild`) / wasm stub - see
@@ -64,6 +64,13 @@ multiplatform section); they share `src/` via `cfg(target_os)`.
   dangling images); `-WhatIf` shows the plan. The `post-commit` hook runs it
   after each commit once the owner opts in with
   `git config pinpoint.autoclean true` (`all` adds Docker).
+- All other scratch output stays inside the checkout too, under `data/`
+  (gitignored and dockerignored): temp dirs (`data/tmp`), E2E logs and cookie
+  jars (`data/e2e`), exports and backups (`data/exports`), scratch clones and
+  worktrees (`data/work`). Do not write Pinpoint scratch to `%TEMP%`, a Claude
+  scratchpad, `D:\` or another folder outside the repo. Point `TMP`/`TEMP` at
+  `data/tmp` for a session that generates a lot (`$env:TMP = "$PWD\data\tmp"`),
+  and delete what you made when you are done. Never commit anything from `data/`.
 
 ## Branching and pull requests (Beta workflow)
 
@@ -79,8 +86,10 @@ updated only by a release PR.
   the release type flag (for example `[RELEASE] v3.0.1`), and its body lists the
   changes it brings and links them with `Refs #N`, or carries the
   `skip-issue-link` label. Merge it with a merge commit, not a squash, so `Beta`
-  and `main` keep shared history. Then tag the release commit on `main` as
-  `vX.Y.Z`.
+  and `main` keep shared history. Bump `version` in `Cargo.toml` in that release
+  commit: merging a version with no tag yet publishes it. The workflow builds every
+  platform, tags the merge commit `vX.Y.Z` and publishes the release. Do not tag by
+  hand (see `COMMIT_RULES.md`).
 - Never commit or push directly to `main`; only the release PR updates it.
 - Run the full gate before every commit to `Beta`, and never push a red tree.
 - Every issue carries a native type (Bug/Feature/Task), a `PREFIX-n` title ID
@@ -125,7 +134,7 @@ Prefix every subject with a type flag so history is scannable:
 
 Keep commits small and single-purpose. Do not mix a release commit with
 feature work, and do not leave a completed feature uncommitted. The release
-commit is the only one tagged `vX.Y.Z`.
+commit is the only one tagged `vX.Y.Z`, and the release workflow tags it.
 
 
 ## Module map (AI-friendly)
@@ -145,7 +154,7 @@ All platform code lives in `src/platform.rs`; all OS branches are there.
 - `src/i18n.rs` — 79-language registry + `t()` + auto-detect.
 - `src/security/` — one mechanism per file (validation, rate_limit, encryption, audit, session, signing, mfa, password).
 - `src/patterns/` — Repository (InMemory + Postgres), Strategy, Command, State, Observer, Factory, Decorator, Proxy.
-- `src/server/` — Axum services: `mod.rs` (routers, /health, convergence middleware), `state/` (mod, store facade, users, friendships, locations, sessions, diagnostics), `*_handlers.rs`, `migrations.rs` (v1-22).
+- `src/server/` — Axum services: `mod.rs` (routers, /health, convergence middleware), `state/` (mod, store facade, users, friendships, locations, sessions, diagnostics), `*_handlers.rs`, `migrations.rs` (v1-24).
 - `src/bin/` — one binary per deployable (`pinpoint-server`, `auth`, `users`, `locations`, `map`, `diag` 8005, `admin` 8006).
 - `src/webapp/` — portable web clients (admin, kiosk, view-model).
 - `src/mobile/` — platform adapters (android, ios).

@@ -130,6 +130,13 @@ function createMockMap() {
     addControl(control) {
       controls.push(control);
     },
+    // Layer helpers (map-layers.js) also call these; the mock keeps them as no-ops.
+    setLayoutProperty() {
+      return this;
+    },
+    setTerrain() {
+      return this;
+    },
     on() {
       return this;
     },
@@ -219,6 +226,10 @@ export class ScaleControl {
   constructor() {}
 }
 
+export class FullscreenControl {
+  constructor() {}
+}
+
 export class Marker {
   constructor() {}
   setLngLat() {
@@ -301,6 +312,8 @@ mkdirSync(path.join(STAGE, "vendor"), { recursive: true });
 
 copyFileSync(path.join(WEB_ROOT, "app", "map.js"), path.join(STAGE, "app", "map.js"));
 copyFileSync(path.join(WEB_ROOT, "app", "app.css"), path.join(STAGE, "app", "app.css"));
+// map.js imports its layer helpers from map-layers.js, so the stage needs both.
+copyFileSync(path.join(WEB_ROOT, "app", "map-layers.js"), path.join(STAGE, "app", "map-layers.js"));
 writeFileSync(path.join(STAGE, "map-assets", "map.js"), MOCK_FOUNDATION);
 writeFileSync(path.join(STAGE, "vendor", "maplibre-gl.js"), MOCK_MAPLIBRE);
 writeFileSync(path.join(STAGE, "app", "online-map.html"), TEST_PAGE);

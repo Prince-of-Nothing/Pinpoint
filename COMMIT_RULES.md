@@ -35,8 +35,12 @@ add an AI trailer or footer.
 - Commit straight to `Beta`, one change per commit with its type flag
   (`[FEATURE]`, `[FIX]`, `[SECURITY]`, `[DOCS]`, `[INFRA]`, `[RELEASE]`).
 - No feature branches and no pull request per change.
-- At release, open one pull request from `Beta` to `main` and merge it with a merge
-  commit, not a squash. Then tag the release commit on `main`.
+- At release, bump the version in `Cargo.toml` on `Beta`, then open one pull request
+  from `Beta` to `main` and merge it with a merge commit, not a squash. The version
+  bump drives the release: when a merge to `main` carries a version with no tag yet,
+  `.github/workflows/release.yml` builds every platform, tags that commit `vX.Y.Z` and
+  publishes the release. A version that already has a tag is skipped.
+- Do not tag by hand. A manual tag races the workflow.
 - Never commit or push to `main` directly.
 - Never force-push or rewrite `Beta` or `main` unless the owner asks for it.
 

@@ -1,0 +1,65 @@
+# cargo-deny policy for the locked dependency graph (Cargo.lock).
+#
+# CI runs it in the "cargo-deny" job (.github/workflows/ci.yml). Locally: cargo deny check
+#
+# Advisories are the same set as audit.toml, and tests/audit_policy.rs keeps those two
+# lists equal. The licences allow-list was built from the locked graph's own licence
+# fields (cargo metadata --locked), so each entry is a licence that is really used.
+
+[graph]
+all-features = false
+no-default-features = false
+
+[advisories]
+ignore = [
+  { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek AVX-512 backend bug; selected only on nightly, and the stable images do not select it" },
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; direct dependency kept for RFC 3339 timestamps" },
+  { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained; transitive, no fixed release" },
+  { id = "RUSTSEC-2024-0370", reason = "proc-macro-error is unmaintained; transitive, no fixed release" },
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained; transitive desktop dependency" },
+  { id = "RUSTSEC-2026-0371", reason = "zbus_names is unmaintained; transitive desktop dependency" },
+  { id = "RUSTSEC-2026-0370", reason = "zvariant is unmaintained; transitive desktop dependency" },
+  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive is unmaintained; transitive desktop dependency" },
+  { id = "RUSTSEC-2024-0429", reason = "glib unsoundness; behind the desktop-only map-webview feature, off by default" },
+]
+
+[licenses]
+# Permissive licences only. Copyleft appears in the graph only as an alternative inside
+# an OR expression (for example "MIT OR Apache-2.0 OR LGPL-2.1-or-later"), which is
+# satisfied by the permissive option.
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-1-Clause",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  "MPL-2.0",
+  "OFL-1.1",
+  "Ubuntu-font-1.0",
+  "Unicode-3.0",
+  "Unlicense",
+  "WTFPL",
+  "Zlib",
+]
+confidence-threshold = 0.93
+
+[licenses.private]
+# Our own crates (publish = false) carry no licence field.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

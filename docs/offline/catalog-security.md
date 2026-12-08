@@ -45,9 +45,12 @@ assets share one trust domain.
   release tag in the URL must match the region `version`; refuse
   `PINPOINT_OFFLINE_BASE_URL` outside debug builds or an explicit opt-in (it
   currently redirects catalog *and* assets).
-- **Defer:** signed catalog (Ed25519 manifest over the whole catalog, key
-  pinned in the app) or TUF/`cosign` with root+targets roles. That is the only
-  real defense against repo compromise; accepted residual risk until then.
+- **Signed catalog (SEC-48, issue #706):** a detached Ed25519 signature over the
+  exact `catalog.json` bytes, at `catalog.json.sig`, checked against a public
+  key pinned in the app. Enforced in code, and the owner's key is pinned (see
+  section 8). A remote catalog is accepted only with a signature from that key;
+  an unsigned or foreign-signed catalog is refused and the bundled catalog is used.
+- **Defer:** TUF/`cosign` with root+targets roles. Accepted residual risk.
 - **Not feasible:** TLS pinning to `github.com`/`objects.githubusercontent.com`
   (shared CDN, rotating certs, mobile trust stores). Do not attempt; hashes are
   the integrity control.
@@ -98,8 +101,8 @@ The page is untrusted for all installer inputs.
 
 **Ship:** C-01…C-07, I-01…I-06, §3 pinning + bundled fallback + debug-gated
 override, §4 id-only API, all of §5.
-**Defer:** signed catalog / TUF, I-07 sidecar, delta downloads, mirrors,
-`parts`. **Rejected:** cert pinning.
+**Defer:** TUF, I-07 sidecar, delta downloads, mirrors, `parts`.
+**Done:** signed catalog (section 8). **Rejected:** cert pinning.
 
 **Must fix before v1 ships**
 
@@ -114,3 +117,52 @@ override, §4 id-only API, all of §5.
    preflight before the first byte.
 5. **§4** — download takes a region id only; everything else resolved
    server-side from the cached catalog.
+
+## 8. Signed catalog (SEC-48, issue #706)
+
+**Code:** `src/security/catalog_signature.rs` (verifier, `PINNED_CATALOG_KEY`)
+and `src/region_catalog.rs` (`fetch_catalog`). A remote catalog is downloaded
+together with `<catalog url>.sig`. The signature is checked over the exact
+downloaded bytes before anything is parsed. A missing, malformed or
+non-matching signature refuses the catalog, and the last good catalog (or the
+bundled one) stays in use. With `PINNED_CATALOG_KEY = None`, nothing is fetched
+and every remote catalog is refused.
+
+**Format:** `catalog.json.sig` is the 64-byte Ed25519 signature in standard
+base64, on one line.
+
+**Key ceremony (owner, once).** The private key never goes into the repository
+or into chat.
+
+```bash
+openssl genpkey -algorithm ed25519 -out pinpoint-catalog-signing.pem
+openssl pkey -in pinpoint-catalog-signing.pem -pubout -out pinpoint-catalog-signing.pub.pem
+# 32 raw public-key bytes, as hex, for PINNED_CATALOG_KEY:
+openssl pkey -pubin -in pinpoint-catalog-signing.pub.pem -outform DER | tail -c 32 | od -An -v -tx1
+```
+
+Paste the 32 bytes as `PINNED_CATALOG_KEY = Some([0x.., ...])` in
+`src/security/catalog_signature.rs` and ship that in a release. Store the
+`.pem` private key offline, outside the repository and outside `data/`.
+
+**Signing a release catalog:**
+
+```bash
+openssl pkeyutl -sign -inkey pinpoint-catalog-signing.pem -rawin -in catalog.json -out catalog.sig.bin
+openssl base64 -A -in catalog.sig.bin -out catalog.json.sig
+```
+
+Publish `catalog.json` and `catalog.json.sig` together, at the same URL, in the
+same release. The steps were checked with OpenSSL 3.2 against the verifier
+(`an_openssl_signature_from_the_documented_steps_verifies`).
+
+**Rotation.** The pinned key lives in the binary. Replacing it needs a new app
+release. A catalog signed by the old key stops being accepted once the new
+build ships, so sign with the new key from that release on.
+
+**Key status:** the owner's public key is pinned in `PINNED_CATALOG_KEY`. The
+private key stays in the owner's `pinpoint-signing` folder, outside the repository.
+
+**Still open:** the signing job in the `pinpoint-maps` release process. Until a
+`catalog.json.sig` is published next to `catalog.json` there, no remote catalog
+reaches users.

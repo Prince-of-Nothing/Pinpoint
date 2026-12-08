@@ -61,6 +61,74 @@ fn every_location_sends_hsts() {
     }
 }
 
+/// The text of the `location` block whose header line is `header`, up to its closing brace.
+fn location_block<'a>(config: &'a str, header: &str) -> &'a str {
+    let start = config
+        .find(header)
+        .unwrap_or_else(|| panic!("no location block starts with {header}"));
+    let rest = &config[start..];
+    &rest[..rest.find("\n    }").unwrap_or(rest.len())]
+}
+
+#[test]
+fn live_streams_are_not_buffered_and_have_a_read_timeout() {
+    // ADR 0030: a stream reaches the client as it is sent, and the gateway waits longer than
+    // the server's 20 s keep-alive comment before it gives up on a silent upstream.
+    let streams: [(&str, &str, &[&str]); 2] = [
+        (
+            "http",
+            HTTP,
+            &["/api/v1/messages/stream", "/api/v1/locations/stream"],
+        ),
+        (
+            "https",
+            HTTPS,
+            &["/api/v1/messages/stream", "/api/v1/locations/stream"],
+        ),
+    ];
+    for (name, config, paths) in streams {
+        for path in paths {
+            let block = location_block(config, &format!("location = {path} {{"));
+            assert!(
+                block.contains("proxy_buffering off;"),
+                "{name}: {path} must not buffer"
+            );
+            assert!(
+                block.contains("proxy_http_version 1.1;"),
+                "{name}: {path} needs HTTP/1.1 to stream chunked"
+            );
+            assert!(
+                block.contains("proxy_read_timeout 75s;"),
+                "{name}: {path} needs a read timeout above the 20 s keep-alive"
+            );
+        }
+    }
+}
+
+#[test]
+fn no_gateway_config_names_the_upstream_replica() {
+    // X-Upstream would tell every client which internal replica served the request.
+    for (name, config) in [("http", HTTP), ("https", HTTPS)] {
+        assert!(
+            !config.contains("X-Upstream"),
+            "{name}: the gateway must not send X-Upstream"
+        );
+    }
+}
+
+#[test]
+fn every_gateway_config_routes_the_messages_api() {
+    // The HTTPS profile once lacked these routes, so messages calls fell through to the 404 guard.
+    for (name, config) in [("http", HTTP), ("https", HTTPS)] {
+        for header in [
+            "location = /api/v1/messages/stream {",
+            "location /api/v1/messages {",
+        ] {
+            assert!(config.contains(header), "{name}: no block for `{header}`");
+        }
+    }
+}
+
 #[test]
 fn plain_http_redirect_keeps_the_public_https_port() {
     // Rendered from the template by the nginx image, so the port comes from
@@ -69,4 +137,32 @@ fn plain_http_redirect_keeps_the_public_https_port() {
         HTTPS.contains("return 301 https://$host:${PINPOINT_HTTPS_PORT}$request_uri;"),
         "the HTTP-to-HTTPS redirect must carry the public HTTPS port"
     );
+}
+
+/// The service worker precaches three browser-app files that sit under `/map/`. The map
+/// service does not serve them, so each must reach the web service. Otherwise the precache
+/// fails, the worker never installs, and an offline download waits forever.
+#[test]
+fn browser_app_files_under_map_reach_the_web_service() {
+    for (name, config) in [
+        ("nginx-gateway.conf", HTTP),
+        ("nginx-gateway-https.conf.template", HTTPS),
+    ] {
+        for header in [
+            "location = /map/map.js {",
+            "location = /map/style.json {",
+            "location ^~ /map/fixtures/ {",
+        ] {
+            let block = location_block(config, header);
+            assert!(
+                block.contains("set $web_upstream http://web:8008;")
+                    && block.contains("proxy_pass $web_upstream;"),
+                "{name}: `{header}` must reach the web service"
+            );
+            assert!(
+                block.contains("limit_except GET"),
+                "{name}: `{header}` must accept GET only"
+            );
+        }
+    }
 }

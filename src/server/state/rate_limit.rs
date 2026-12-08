@@ -52,6 +52,14 @@ const USER_LOOKUP_LIMIT: AuthLimit = AuthLimit {
     max: 60,
     window_secs: 60,
 };
+/// Authenticator-code guesses per account, shared by `/auth/mfa/verify` and
+/// `/auth/mfa/disable`. A 6-digit code has a million values, so a stolen session
+/// cookie must not get unlimited tries. Ten attempts per 15 minutes leaves room
+/// for normal typos and still makes a full guess sweep take months per account.
+pub(crate) const MFA_CODE_LIMIT: AuthLimit = AuthLimit {
+    max: 10,
+    window_secs: 900,
+};
 const DIAGNOSTIC_LIMIT: AuthLimit = AuthLimit {
     max: 10,
     window_secs: 3600,
@@ -250,10 +258,14 @@ impl AuthRateLimiter {
         // windows occasionally so the table does not grow forever.
         if rand::random::<u8>() == 0 {
             let cutoff = now - (MAX_WINDOW_SECS as i64 * 2);
-            let _ = sqlx::query("DELETE FROM pinpoint_rate_limits WHERE window_start < $1")
-                .bind(cutoff)
-                .execute(pool)
-                .await;
+            if let Err(error) =
+                sqlx::query("DELETE FROM pinpoint_rate_limits WHERE window_start < $1")
+                    .bind(cutoff)
+                    .execute(pool)
+                    .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
         if count as u32 <= limit.max {
             None
@@ -268,6 +280,19 @@ impl AuthRateLimiter {
         self.allow("write", &format!("user:{user_id}"), WRITE_LIMIT)
     }
 
+    /// Shared-counter keys for one account's per-user limits: the write limit, the
+    /// message-send limit (see `throttle_write` and the messages handler) and the
+    /// authenticator-code limit (see `MFA_CODE_LIMIT`). They are keyed digests, so
+    /// only this limiter can name them; erasure deletes them.
+    pub(crate) fn account_bucket_keys(&self, user_id: i64) -> [String; 3] {
+        let client = format!("user:{user_id}");
+        [
+            self.digest("write", &client),
+            self.digest("message_send", &client),
+            self.digest("mfa-code", &client),
+        ]
+    }
+
     fn digest(&self, bucket: &str, client: &str) -> String {
         type HmacSha256 = Hmac<Sha256>;
         let mut mac = HmacSha256::new_from_slice(&self.key).expect("HMAC accepts any key length");
@@ -279,6 +304,52 @@ impl AuthRateLimiter {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect()
+    }
+}
+
+/// Per-account message sends. Shared like the other account and client limits.
+pub(crate) const MESSAGE_SEND_LIMIT: AuthLimit = AuthLimit {
+    max: 60,
+    window_secs: 60,
+};
+
+impl super::AppState {
+    /// Record one attempt against a bucket and return the seconds to wait when it
+    /// is over `limit`. With Postgres the counter is shared, so replicas cannot
+    /// each grant the full allowance; without it the local window applies. Every
+    /// per-client and per-account limit goes through here, so none is per replica.
+    pub async fn throttle_shared(
+        &self,
+        bucket: &str,
+        client: &str,
+        limit: AuthLimit,
+    ) -> Option<u64> {
+        match &self.pg {
+            Some(pool) => {
+                self.auth_rate
+                    .allow_shared(pool, bucket, client, limit)
+                    .await
+            }
+            None => self.auth_rate.allow(bucket, client, limit),
+        }
+    }
+
+    /// Record one authenticated write for an account. Same counter key as the
+    /// local `allow_write`, so the two paths agree on the window.
+    pub async fn throttle_write(&self, user_id: i64) -> Option<u64> {
+        self.throttle_shared("write", &format!("user:{user_id}"), WRITE_LIMIT)
+            .await
+    }
+
+    /// Record one attempt against an auth bucket. See [`Self::throttle_shared`].
+    pub async fn throttle_auth(&self, bucket: &str, client: &str, limit: AuthLimit) -> Option<u64> {
+        self.throttle_shared(bucket, client, limit).await
+    }
+
+    /// Shared-counter keys for one account's per-user limits. Account deletion
+    /// removes the rows under these keys; see [`AuthRateLimiter::account_bucket_keys`].
+    pub fn account_rate_keys(&self, user_id: i64) -> [String; 3] {
+        self.auth_rate.account_bucket_keys(user_id)
     }
 }
 

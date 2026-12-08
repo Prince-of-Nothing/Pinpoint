@@ -20,9 +20,17 @@ pub mod app;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod app_lock;
 pub mod backend;
+pub mod battery_policy;
 pub mod bookmarks;
+pub mod contours;
 pub mod crash;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod dem;
+pub mod gpx;
 pub mod i18n;
+pub mod kml;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod live;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod local_route;
 pub mod logging;
@@ -33,11 +41,15 @@ pub mod map_search;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mobile;
 pub mod models;
+pub mod nicknames;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod offline_install;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod offline_search;
 pub mod osm;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod patterns;
+pub mod place_alerts;
 pub mod platform;
 pub mod prefs;
 #[cfg(not(target_arch = "wasm32"))]
@@ -45,6 +57,7 @@ pub mod region_catalog;
 pub mod security;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod server;
+pub mod tracks;
 pub mod update;
 pub mod webapp;
 // The GUI modules depend on native-only crates (tokio runtime, `which`),

@@ -377,6 +377,19 @@ pub fn ensure_background_location_permission() -> LocationPermission {
     LocationPermission::Granted
 }
 
+/// The system font size as a scale, where 1.0 is the default size. Android has
+/// the setting; desktop text is always the default size.
+#[cfg(target_os = "android")]
+pub fn system_text_scale() -> f32 {
+    android_intent::font_scale_percent().map_or(1.0, |percent| percent as f32 / 100.0)
+}
+
+/// See the Android version. Desktop has no system font size, so the scale is 1.0.
+#[cfg(not(target_os = "android"))]
+pub fn system_text_scale() -> f32 {
+    1.0
+}
+
 /// Wrap `plain` with the Android Keystore key (SEC-47, #705). The result is what
 /// may be written to disk. It opens again only with that Keystore key, on this
 /// device.
@@ -1178,6 +1191,27 @@ mod android_intent {
                 .map_err(|error| anyhow!("keystore reply bytes: {error}"))
         })
         .map_err(|error| format!("Android Keystore: {error}"))
+    }
+
+    /// The system font size as a percentage of normal, from
+    /// `PinpointActivity.fontScalePercent()`. `None` when the call cannot be made.
+    pub(super) fn font_scale_percent() -> Option<i32> {
+        with_activity(|env, activity| -> anyhow::Result<i32> {
+            let activity_obj: &JObject = activity.as_ref();
+            let runtime = jni::signature::RuntimeMethodSignature::from_str("()I")?;
+            let signature = jni::signature::MethodSignature::from(&runtime);
+            let percent = env
+                .call_method(
+                    activity_obj,
+                    jni::strings::JNIString::from("fontScalePercent"),
+                    signature,
+                    &[],
+                )
+                .map_err(|error| anyhow!("fontScalePercent: {error}"))?
+                .i()?;
+            Ok(percent)
+        })
+        .ok()
     }
     use jni::JValue;
     use std::sync::Mutex;

@@ -209,7 +209,20 @@ pub fn apply(ctx: &egui::Context) {
     ]
     .into();
 
+    // The Android font size setting zooms the whole interface, so text and
+    // touch targets grow together. The default size leaves the zoom at 1.0.
+    ctx.set_zoom_factor(zoom_for_text_scale(crate::platform::system_text_scale()));
     ctx.set_style(style);
+}
+
+/// The zoom that follows the system font size. It is capped at 1.5 so the
+/// phone layouts still fit their width, and a non-finite value keeps 1.0.
+pub(crate) fn zoom_for_text_scale(scale: f32) -> f32 {
+    if scale.is_finite() {
+        scale.clamp(1.0, 1.5)
+    } else {
+        1.0
+    }
 }
 
 /// Elevation for a card on the page: a soft, low shadow, so a card lifts off
@@ -440,6 +453,15 @@ mod tests {
     #[test]
     fn light_palette_matches_the_web_light_theme() {
         assert_palette_matches_web(":root {", LIGHT);
+    }
+
+    #[test]
+    fn the_system_font_size_zooms_within_limits() {
+        assert_eq!(zoom_for_text_scale(1.0), 1.0);
+        assert_eq!(zoom_for_text_scale(0.85), 1.0);
+        assert_eq!(zoom_for_text_scale(1.3), 1.3);
+        assert_eq!(zoom_for_text_scale(2.0), 1.5);
+        assert_eq!(zoom_for_text_scale(f32::NAN), 1.0);
     }
 
     #[test]

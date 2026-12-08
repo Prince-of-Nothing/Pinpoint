@@ -768,37 +768,26 @@ impl super::PinpointAppUI {
         };
         area.show(ctx, |ui| {
             ui.set_width(if compact { width - 24.0 } else { 360.0 });
-            egui::Frame::new()
-                .fill(panel)
-                .stroke(egui::Stroke::new(1.0_f32, border))
-                .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
-                .inner_margin(egui::Margin::same(12))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new("Route")
-                                .size(crate::ui::tokens::type_scale::BODY_LG)
-                                .strong(),
-                        );
-                        ui.label(
-                            RichText::new(plan.mode_label())
-                                .size(crate::ui::tokens::type_scale::CAPTION)
-                                .color(accent),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let close_button = ui.button("×");
-                            if close_button.clicked() {
-                                close = true;
-                            }
-                            close_id = Some(close_button.id);
-                            ui.memory_mut(|memory| {
-                                memory.interested_in_focus(close_button.id, close_button.layer_id);
-                            });
-                            if focus_close {
-                                close_button.request_focus();
-                            }
-                        });
-                    });
+            // The title reads the plan before the body takes it mutably.
+            let mode_label = plan.mode_label().to_string();
+            let close_button = theme::sheet_frame(
+                ui,
+                theme::sheet_corners(),
+                panel,
+                border,
+                |ui| {
+                    ui.label(
+                        RichText::new("Route")
+                            .size(crate::ui::tokens::type_scale::BODY_LG)
+                            .strong(),
+                    );
+                    ui.label(
+                        RichText::new(mode_label.as_str())
+                            .size(crate::ui::tokens::type_scale::CAPTION)
+                            .color(accent),
+                    );
+                },
+                |ui| {
                     let screenshot_scroll = if std::env::var("PINPOINT_SCREENSHOT_ROUTE").is_ok() {
                         330.0
                     } else {
@@ -1033,7 +1022,18 @@ impl super::PinpointAppUI {
                                     .color(muted),
                             );
                         });
-                });
+                },
+            );
+            if close_button.clicked() {
+                close = true;
+            }
+            close_id = Some(close_button.id);
+            ui.memory_mut(|memory| {
+                memory.interested_in_focus(close_button.id, close_button.layer_id);
+            });
+            if focus_close {
+                close_button.request_focus();
+            }
         });
 
         RouteSheetOutcome {

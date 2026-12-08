@@ -71,9 +71,7 @@ impl PinpointAppUI {
                 data.unread_messages,
             )
         };
-        let frame = egui::Frame::NONE
-            .fill(theme::PANEL)
-            .inner_margin(egui::Margin::symmetric(12, 6));
+        let frame = egui::Frame::NONE;
         let mut draw = |ui: &mut egui::Ui| {
             if compact {
                 let (handle, _) =
@@ -81,168 +79,185 @@ impl PinpointAppUI {
                 ui.painter().rect_filled(handle, 2.0, theme::BORDER);
                 ui.add_space(6.0);
             }
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("More")
-                        .size(crate::ui::tokens::type_scale::TITLE)
-                        .strong(),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("×").clicked() {
-                        chosen = Some(current.clone());
-                    }
-                });
-            });
-            theme::caption(
+            let close_button = theme::sheet_frame(
                 ui,
-                if compact {
-                    "Places, saved pins and settings. The tabs stay at the bottom."
-                } else {
-                    "Places, saved pins and settings."
+                theme::sheet_corners(),
+                theme::PANEL,
+                theme::BORDER,
+                |ui| {
+                    ui.label(
+                        RichText::new("More")
+                            .size(crate::ui::tokens::type_scale::TITLE)
+                            .strong(),
+                    );
                 },
-            );
-            ui.add_space(8.0);
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                let tile_width = (ui.available_width() - 8.0) / 2.0;
-                ui.horizontal(|ui| {
-                    for (label, icon, primary, requested) in [
-                        ("Publish", "+", true, &mut publish_requested),
-                        ("Refresh", "↻", false, &mut refresh_requested),
-                    ] {
-                        let ink = if primary {
-                            theme::ACCENT_INK
+                |ui| {
+                    theme::caption(
+                        ui,
+                        if compact {
+                            "Places, saved pins and settings. The tabs stay at the bottom."
                         } else {
-                            theme::TEXT
-                        };
-                        let button = egui::Button::new(
-                            RichText::new(format!("{icon}\n{label}"))
-                                .size(crate::ui::tokens::type_scale::LABEL)
-                                .strong()
-                                .color(ink),
-                        )
-                        .fill(if primary {
-                            theme::ACCENT
-                        } else {
-                            theme::PANEL_2
-                        })
-                        .stroke(egui::Stroke::new(
-                            1.0_f32,
-                            if primary {
-                                theme::ACCENT
-                            } else {
-                                theme::BORDER
-                            },
-                        ))
-                        .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
-                        .min_size(egui::vec2(tile_width, 64.0));
-                        if ui.add(button).clicked() {
-                            *requested = true;
-                        }
-                    }
-                });
-                ui.add_space(8.0);
-                let mut tools: Vec<(CurrentScreen, &str, &str)> = vec![
-                    (CurrentScreen::Messages, "Messages", "M"),
-                    (CurrentScreen::Places, "Places", "P"),
-                    (CurrentScreen::Bookmarks, "Saved", "B"),
-                    (CurrentScreen::Trips, "Trips", "T"),
-                    (CurrentScreen::Emergency, "SOS", "!"),
-                    (CurrentScreen::Profile, "Profile", "U"),
-                    (
-                        CurrentScreen::About,
-                        if update_available {
-                            "Update!"
-                        } else {
-                            "Updates"
+                            "Places, saved pins and settings."
                         },
-                        "U",
-                    ),
-                    (CurrentScreen::Admin, "Admin", "A"),
-                    (CurrentScreen::Kiosk, "Kiosk", "K"),
-                    (CurrentScreen::ChangePassword, "Password", "PW"),
-                ];
-                if !is_admin {
-                    tools.retain(|(screen, _, _)| *screen != CurrentScreen::Admin);
-                }
-                if compact {
-                    // Chats is a tab on the phone, so the menu does not repeat it.
-                    tools.retain(|(screen, _, _)| *screen != CurrentScreen::Messages);
-                }
-                egui::Grid::new("mobile_tools_grid")
-                    .num_columns(2)
-                    .spacing([8.0, 8.0])
-                    .show(ui, |ui| {
-                        for (index, (screen, label, icon)) in tools.iter().enumerate() {
-                            let selected = current == *screen;
-                            let tile_label =
-                                if *screen == CurrentScreen::Messages && unread_messages > 0 {
-                                    format!("{icon}\n{label} ({unread_messages})")
+                    );
+                    ui.add_space(8.0);
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        let tile_width = (ui.available_width() - 8.0) / 2.0;
+                        ui.horizontal(|ui| {
+                            for (label, icon, primary, requested) in [
+                                ("Publish", "+", true, &mut publish_requested),
+                                ("Refresh", "↻", false, &mut refresh_requested),
+                            ] {
+                                let ink = if primary {
+                                    theme::ACCENT_INK
                                 } else {
-                                    format!("{icon}\n{label}")
+                                    theme::TEXT
                                 };
-                            let button = egui::Button::new(
-                                RichText::new(tile_label)
-                                    .size(crate::ui::tokens::type_scale::LABEL)
-                                    .strong()
-                                    .color(if selected {
-                                        theme::ACCENT_INK
-                                    } else {
-                                        theme::TEXT
-                                    }),
-                            )
-                            .fill(if selected {
-                                theme::ACCENT
-                            } else {
-                                theme::PANEL_2
-                            })
-                            .stroke(egui::Stroke::new(
-                                1.0_f32,
-                                if selected {
+                                let button = egui::Button::new(
+                                    RichText::new(format!("{icon}\n{label}"))
+                                        .size(crate::ui::tokens::type_scale::LABEL)
+                                        .strong()
+                                        .color(ink),
+                                )
+                                .fill(if primary {
                                     theme::ACCENT
                                 } else {
-                                    theme::BORDER
-                                },
-                            ))
-                            .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
-                            .min_size(egui::vec2(tile_width, 66.0));
-                            if ui.add(button).clicked() {
-                                chosen = Some(screen.clone());
-                            }
-                            if index % 2 == 1 {
-                                ui.end_row();
-                            }
-                        }
-                    });
-                ui.add_space(8.0);
-                if signed_in {
-                    // Sign out sits apart from the tools, in the danger colour,
-                    // so it is not hit by accident while reaching for a tile.
-                    let sign_out_button = egui::Button::new(
-                        RichText::new(i18n::t(lang, key::SIGN_OUT)).color(theme::DANGER),
-                    )
-                    .fill(theme::PANEL_2)
-                    .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
-                    .min_size(egui::vec2(ui.available_width(), 44.0));
-                    if ui.add(sign_out_button).clicked() {
-                        sign_out_requested = true;
-                    }
-                }
-                ui.separator();
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("Language").size(crate::ui::tokens::type_scale::CAPTION),
-                    );
-                    egui::ComboBox::from_id_salt("mobile_lang")
-                        .selected_text(lang.native_name())
-                        .show_ui(ui, |ui| {
-                            for l in Lang::all() {
-                                if ui.selectable_label(lang == *l, l.native_name()).clicked() {
-                                    chosen_lang = Some(*l);
+                                    theme::PANEL_2
+                                })
+                                .stroke(egui::Stroke::new(
+                                    1.0_f32,
+                                    if primary {
+                                        theme::ACCENT
+                                    } else {
+                                        theme::BORDER
+                                    },
+                                ))
+                                .corner_radius(egui::CornerRadius::same(
+                                    crate::ui::tokens::radius::LG,
+                                ))
+                                .min_size(egui::vec2(tile_width, 64.0));
+                                if ui.add(button).clicked() {
+                                    *requested = true;
                                 }
                             }
                         });
-                });
-            });
+                        ui.add_space(8.0);
+                        let mut tools: Vec<(CurrentScreen, &str, &str)> = vec![
+                            (CurrentScreen::Messages, "Messages", "M"),
+                            (CurrentScreen::Places, "Places", "P"),
+                            (CurrentScreen::Bookmarks, "Saved", "B"),
+                            (CurrentScreen::Trips, "Trips", "T"),
+                            (CurrentScreen::Emergency, "SOS", "!"),
+                            (CurrentScreen::Profile, "Profile", "U"),
+                            (
+                                CurrentScreen::About,
+                                if update_available {
+                                    "Update!"
+                                } else {
+                                    "Updates"
+                                },
+                                "U",
+                            ),
+                            (CurrentScreen::Admin, "Admin", "A"),
+                            (CurrentScreen::Kiosk, "Kiosk", "K"),
+                            (CurrentScreen::ChangePassword, "Password", "PW"),
+                        ];
+                        if !is_admin {
+                            tools.retain(|(screen, _, _)| *screen != CurrentScreen::Admin);
+                        }
+                        if compact {
+                            // Chats is a tab on the phone, so the menu does not repeat it.
+                            tools.retain(|(screen, _, _)| *screen != CurrentScreen::Messages);
+                        }
+                        egui::Grid::new("mobile_tools_grid")
+                            .num_columns(2)
+                            .spacing([8.0, 8.0])
+                            .show(ui, |ui| {
+                                for (index, (screen, label, icon)) in tools.iter().enumerate() {
+                                    let selected = current == *screen;
+                                    let tile_label = if *screen == CurrentScreen::Messages
+                                        && unread_messages > 0
+                                    {
+                                        format!("{icon}\n{label} ({unread_messages})")
+                                    } else {
+                                        format!("{icon}\n{label}")
+                                    };
+                                    let button = egui::Button::new(
+                                        RichText::new(tile_label)
+                                            .size(crate::ui::tokens::type_scale::LABEL)
+                                            .strong()
+                                            .color(if selected {
+                                                theme::ACCENT_INK
+                                            } else {
+                                                theme::TEXT
+                                            }),
+                                    )
+                                    .fill(if selected {
+                                        theme::ACCENT
+                                    } else {
+                                        theme::PANEL_2
+                                    })
+                                    .stroke(egui::Stroke::new(
+                                        1.0_f32,
+                                        if selected {
+                                            theme::ACCENT
+                                        } else {
+                                            theme::BORDER
+                                        },
+                                    ))
+                                    .corner_radius(egui::CornerRadius::same(
+                                        crate::ui::tokens::radius::LG,
+                                    ))
+                                    .min_size(egui::vec2(tile_width, 66.0));
+                                    if ui.add(button).clicked() {
+                                        chosen = Some(screen.clone());
+                                    }
+                                    if index % 2 == 1 {
+                                        ui.end_row();
+                                    }
+                                }
+                            });
+                        ui.add_space(8.0);
+                        if signed_in {
+                            // Sign out sits apart from the tools, in the danger colour,
+                            // so it is not hit by accident while reaching for a tile.
+                            ui.vertical_centered_justified(|ui| {
+                                if theme::button(
+                                    ui,
+                                    i18n::t(lang, key::SIGN_OUT),
+                                    theme::ButtonVariant::Danger,
+                                )
+                                .clicked()
+                                {
+                                    sign_out_requested = true;
+                                }
+                            });
+                        }
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Language")
+                                    .size(crate::ui::tokens::type_scale::CAPTION),
+                            );
+                            egui::ComboBox::from_id_salt("mobile_lang")
+                                .selected_text(lang.native_name())
+                                .show_ui(ui, |ui| {
+                                    for l in Lang::all() {
+                                        if ui
+                                            .selectable_label(lang == *l, l.native_name())
+                                            .clicked()
+                                        {
+                                            chosen_lang = Some(*l);
+                                        }
+                                    }
+                                });
+                        });
+                    });
+                },
+            );
+            if close_button.clicked() {
+                chosen = Some(current.clone());
+            }
         };
         if compact {
             egui::TopBottomPanel::bottom("mobile_nav")

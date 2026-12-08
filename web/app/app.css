@@ -665,6 +665,19 @@ body:has(#app-panel:not(.hidden)) #session-bar {
   z-index: 900;
 }
 
+/* The floating sheet and the bottom drawer share one base: surface, border, sheet radius,
+   shadow, the padding token and the scroll contract. Position, size and the drawer's own
+   shadow stay with each. */
+.drawer,
+.sheet {
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow);
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
 .sheet {
   position: relative;
   max-height: calc(100dvh - 10rem);

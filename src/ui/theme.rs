@@ -392,6 +392,45 @@ pub fn primary_button(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Respo
     button(ui, text, ButtonVariant::Primary)
 }
 
+/// The corner radius of a floating sheet: the radius-lg token.
+pub(crate) const SHEET_RADIUS: u8 = tokens::radius::LG;
+/// The inner padding of a sheet: the space-4 token.
+pub(crate) const SHEET_PADDING: f32 = tokens::space::SPACE_4;
+
+/// The corners of a floating sheet: all four at the sheet radius.
+pub(crate) fn sheet_corners() -> CornerRadius {
+    CornerRadius::same(SHEET_RADIUS)
+}
+
+/// The frame of a sheet: a surface, a border, the sheet corners and space-4 padding. The first
+/// row holds `add_title` on the left and the close control on the right; `add_body` draws below
+/// it. Scrolling stays with the body, because each sheet's height differs.
+pub(crate) fn sheet_frame(
+    ui: &mut egui::Ui,
+    corners: CornerRadius,
+    panel: Color32,
+    border: Color32,
+    add_title: impl FnOnce(&mut egui::Ui),
+    add_body: impl FnOnce(&mut egui::Ui),
+) -> egui::Response {
+    let mut close = None;
+    egui::Frame::new()
+        .fill(panel)
+        .stroke(Stroke::new(1.0_f32, border))
+        .corner_radius(corners)
+        .inner_margin(Margin::same(SHEET_PADDING as i8))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                add_title(ui);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    close = Some(button(ui, "×", ButtonVariant::Icon));
+                });
+            });
+            add_body(ui)
+        });
+    close.expect("the sheet frame always draws its close control")
+}
+
 /// The wordmark: eframe ships no serif face, so a larger semibold sans.
 pub fn wordmark(ui: &mut egui::Ui) {
     ui.label(
@@ -590,5 +629,15 @@ mod tests {
                 "{name} ghost text on the panel"
             );
         }
+    }
+
+    #[test]
+    fn sheet_frame_carries_the_radius_and_padding_tokens() {
+        assert_eq!(SHEET_RADIUS, tokens::radius::LG);
+        assert_eq!(SHEET_PADDING, tokens::space::SPACE_4);
+        assert_eq!(
+            sheet_corners(),
+            egui::CornerRadius::same(tokens::radius::LG)
+        );
     }
 }

@@ -15,6 +15,9 @@ The per-item flagged list for this release is in
 ### Added
 - [FEATURE] Desktop: `pinpoint-desktop --version` (or `-V`) prints the version and exits; `--help` lists it.
 
+### Changed
+- [INFRA] CI: the web-tests job runs every browser-free file in `web/app/test`. It used to be 23 hand-written steps plus a guard that failed on an unlisted file. A new test file now runs without an edit to `ci.yml`; `route-ui.mjs` and `search-ui.mjs` still need a browser and run nowhere yet.
+
 ### Fixed
 - [FIX] Server: an unknown path or a wrong method gets the same JSON error as every other failure (`not_found` or `method_not_allowed`), not an empty 404 or 405. The request ID is echoed on those answers too, on every service.
 - [INFRA] Tests: the Markdown link check reads the files git tracks, so an untracked scratch folder in the checkout no longer fails the gate. The folder walk stays as the fallback without git.

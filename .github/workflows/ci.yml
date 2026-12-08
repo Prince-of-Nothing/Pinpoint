@@ -112,65 +112,21 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Sharing UI checks
-        run: node web/app/test/sharing-ui.mjs
-      - name: Admin UI checks
-        run: node web/app/test/admin-ui.mjs
-      - name: Message poll checks
-        run: node web/app/test/messages-poll.mjs
-      - name: Friends/sharing poll checks
-        run: node web/app/test/social-poll.mjs
-      - name: SOS UI checks
-        run: node web/app/test/sos-ui.mjs
-      - name: DOM sink checks
-        run: node web/app/test/dom-sinks.mjs
-      - name: SOS flow checks
-        run: node web/app/test/sos-flow.mjs
-      - name: Recovery dialog checks
-        run: node web/app/test/recovery-dialog.mjs
-      - name: Voice guidance checks
-        run: node web/app/test/voice-guidance.mjs
-      - name: Map layer checks
-        run: node web/app/test/map-layers.mjs
-      - name: Search feedback checks
-        run: node web/app/test/search-feedback.mjs
-      - name: Server address checks
-        run: node web/app/test/server-address.mjs
-      - name: Map services checks
-        run: node web/app/test/services.mjs
-      - name: Password length checks
-        run: node web/app/test/password-length.mjs
-      - name: Navigation checks
-        run: node web/app/test/navigation-ui.mjs
-      - name: Route guidance checks
-        run: node web/app/test/guidance.mjs
-      - name: Drawer dismissal checks
-        run: node web/app/test/drawer-dismiss.mjs
-      - name: Search shortcut checks
-        run: node web/app/test/search-shortcut.mjs
-      - name: OAuth UI checks
-        run: node web/app/test/oauth-ui.mjs
-      - name: Map adapter checks (static)
-        run: node web/app/test/map-adapter.mjs
-      - name: Offline search mapping checks
-        run: node web/app/test/offline-search.mjs
-      - name: Offline pack checks (static)
-        run: node web/app/test/offline-smoke.mjs
-      - name: Online map checks (static)
-        run: node web/app/test/online-map.mjs
-      - name: Every web test file is run here or declared browser-only
+      - name: Run every web test file that needs no browser
         run: |
-          # These two need Puppeteer, which this job does not install; they are not
-          # run by any job yet (see docs/TESTING.md).
-          browser_only="route-ui.mjs search-ui.mjs"
+          # route-ui.mjs and search-ui.mjs need Puppeteer, which this job does not install,
+          # and no other job runs them yet (see docs/TESTING.md). Every other file in the
+          # folder runs here, so a new test file needs no edit to this workflow.
+          browser_only=" route-ui.mjs search-ui.mjs "
           status=0
           for file in web/app/test/*.mjs; do
             name="$(basename "$file")"
-            case " $browser_only " in *" $name "*) continue ;; esac
-            if ! grep -q "web/app/test/$name" .github/workflows/ci.yml; then
-              echo "::error file=$file::$name is not run by the web-tests job"
-              status=1
-            fi
+            case "$browser_only" in
+              *" $name "*) echo "skip (needs a browser): $name"; continue ;;
+            esac
+            echo "::group::$name"
+            node "$file" || status=1
+            echo "::endgroup::"
           done
           exit $status
 

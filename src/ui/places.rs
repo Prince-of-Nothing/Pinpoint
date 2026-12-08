@@ -27,7 +27,7 @@ impl PinpointAppUI {
                 if self.route_planner.plan.origin.is_none() {
                     let (lat, lon, name) = {
                         let d = self.app.data();
-                        let d = d.lock().unwrap();
+                        let d = d.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                         d.my_location
                             .as_ref()
                             .map(|l| (l.latitude, l.longitude, "My location".to_string()))
@@ -98,7 +98,14 @@ impl PinpointAppUI {
         });
 
         // Nearby POI results (name, hours, phone, website, save, OSM link)
-        let pois = { self.app.data().lock().unwrap().poi_results.clone() };
+        let pois = {
+            self.app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .poi_results
+                .clone()
+        };
         if !pois.is_empty() {
             ui.add_space(8.0);
             theme::card(ui, |ui| {
@@ -139,7 +146,14 @@ impl PinpointAppUI {
         }
 
         // Route results (summary, steps, GPX export)
-        let route = { self.app.data().lock().unwrap().last_route.clone() };
+        let route = {
+            self.app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .last_route
+                .clone()
+        };
         if let Some(route) = route {
             ui.add_space(8.0);
             theme::card(ui, |ui| {

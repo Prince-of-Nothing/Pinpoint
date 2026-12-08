@@ -141,12 +141,23 @@ impl PinpointAppUI {
 
     /// One-time recovery-code panel shown after anonymous sign-in/recovery.
     pub(crate) fn draw_recovery_code(&mut self, ctx: &egui::Context) {
-        let Some(code) = self.app.data().lock().unwrap().recovery_code.clone() else {
+        let Some(code) = self
+            .app
+            .data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .recovery_code
+            .clone()
+        else {
             return;
         };
         let blocked = self.updates.dialog_open || self.crash.dialog.is_some();
         if super::escape_dismisses(ctx.input(|i| i.key_pressed(egui::Key::Escape)), blocked) {
-            self.app.data().lock().unwrap().recovery_code = None;
+            self.app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .recovery_code = None;
             self.auth.show_recover_form = false;
             return;
         }
@@ -189,7 +200,11 @@ impl PinpointAppUI {
             ctx.copy_text(code);
         }
         if dismiss {
-            self.app.data().lock().unwrap().recovery_code = None;
+            self.app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .recovery_code = None;
             self.auth.show_recover_form = false;
         }
     }

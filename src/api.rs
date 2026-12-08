@@ -175,15 +175,24 @@ impl ApiClient {
     /// state) is held locally. Cleared only after a confirmed logout or a
     /// password change that revokes server-side sessions.
     pub fn session_active(&self) -> bool {
-        self.session.lock().unwrap().is_some()
+        self.session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some()
     }
 
     fn store_session(&self, session: Option<Session>) {
-        *self.session.lock().unwrap() = session;
+        *self
+            .session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = session;
     }
 
     fn session_snapshot(&self) -> Option<Session> {
-        self.session.lock().unwrap().clone()
+        self.session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Export opaque session material for keychain persistence.

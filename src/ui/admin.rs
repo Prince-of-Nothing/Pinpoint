@@ -16,7 +16,9 @@ impl PinpointAppUI {
 
         let (is_admin, my_id) = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let is_admin = data
                 .user
                 .as_ref()
@@ -74,7 +76,9 @@ impl PinpointAppUI {
     fn draw_admin_overview(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let overview = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.admin_overview.clone()
         };
         ui.horizontal(|ui| {
@@ -127,7 +131,9 @@ impl PinpointAppUI {
     fn draw_admin_users(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, my_id: Option<i64>) {
         let users = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.admin_users.clone()
         };
         egui::CollapsingHeader::new("Create user")
@@ -358,7 +364,9 @@ impl PinpointAppUI {
     fn draw_admin_audit(&mut self, ui: &mut egui::Ui) {
         let entries = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.admin_audit.clone()
         };
         ui.label(RichText::new(format!("Audit events ({})", entries.len())).strong());
@@ -388,7 +396,9 @@ impl PinpointAppUI {
     fn draw_admin_diagnostics(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let (reports, open, total) = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (
                 data.admin_reports.clone(),
                 data.admin_report_open,
@@ -487,7 +497,9 @@ impl PinpointAppUI {
     pub fn draw_change_password_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let (forced, admin_reset) = {
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (
                 data.must_change_password,
                 data.user.as_ref().is_some_and(|u| u.admin_reset_pending),

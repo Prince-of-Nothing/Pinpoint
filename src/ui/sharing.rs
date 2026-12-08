@@ -59,7 +59,9 @@ impl PinpointAppUI {
         theme::caption(ui, "Choose who sees your location, and how precisely");
         let visible = {
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let accepted: Vec<i64> = data
                 .friendships
                 .iter()
@@ -80,7 +82,9 @@ impl PinpointAppUI {
 
             let accepted: Vec<(i64, String)> = {
                 let binding = self.app.data();
-                let data = binding.lock().unwrap();
+                let data = binding
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 data.friendships
                     .iter()
                     .filter(|f| f.status == "accepted")
@@ -192,7 +196,9 @@ impl PinpointAppUI {
             ui.add_space(4.0);
 
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if data.shares.is_empty() {
                 ui.label("No active location sharing permissions");
             } else {

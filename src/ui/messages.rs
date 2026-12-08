@@ -10,7 +10,12 @@ use eframe::egui::{self, RichText};
 
 impl PinpointAppUI {
     pub fn draw_messages_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let pending = self.messages.draft_restore.lock().unwrap().take();
+        let pending = self
+            .messages
+            .draft_restore
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         restore_message_draft(&mut self.messages.draft, pending);
         if !self.messages.loaded {
             self.messages.loaded = true;
@@ -48,7 +53,9 @@ impl PinpointAppUI {
 
         let (conversations, peer, messages, unread) = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (
                 data.message_conversations.clone(),
                 data.message_peer.clone(),
@@ -173,7 +180,12 @@ impl PinpointAppUI {
         }
         let my_id = {
             let data = self.app.data();
-            let id = data.lock().unwrap().user.as_ref().map(|user| user.id);
+            let id = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .user
+                .as_ref()
+                .map(|user| user.id);
             id
         };
         let my_bundle = self.app.message_public_bundle();
@@ -186,7 +198,9 @@ impl PinpointAppUI {
             if let Some(safety) = safety {
                 let state = {
                     let data = self.app.data();
-                    let data = data.lock().unwrap();
+                    let data = data
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     data.safety_state(peer.user_id, &safety)
                 };
                 // The number lives behind the "i" button, so the thread keeps
@@ -366,14 +380,21 @@ impl PinpointAppUI {
     fn peer_safety_state(&self, peer: &MessagePeer) -> Option<SafetyState> {
         let my_id = {
             let data = self.app.data();
-            let id = data.lock().unwrap().user.as_ref().map(|user| user.id);
+            let id = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .user
+                .as_ref()
+                .map(|user| user.id);
             id
         };
         let mine = self.app.message_public_bundle()?;
         let theirs = peer.key.as_ref()?;
         let safety = safety_number(&mine, my_id?, theirs, peer.user_id)?;
         let data = self.app.data();
-        let data = data.lock().unwrap();
+        let data = data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Some(data.safety_state(peer.user_id, &safety))
     }
 
@@ -383,7 +404,9 @@ impl PinpointAppUI {
         self.messages.focus_composer = true;
         {
             let data = self.app.data();
-            let mut data = data.lock().unwrap();
+            let mut data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.message_peer = None;
             data.message_messages.clear();
         }

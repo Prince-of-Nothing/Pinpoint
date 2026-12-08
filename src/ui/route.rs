@@ -459,7 +459,9 @@ impl super::PinpointAppUI {
         };
         self.route_planner.nav_gps_warned = false;
         let data = self.app.data();
-        let mut d = data.lock().unwrap();
+        let mut d = data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (user_id, user_name) = d
             .user
             .as_ref()
@@ -508,7 +510,14 @@ impl super::PinpointAppUI {
     /// Consume one map tap: set B when the route sheet is open, otherwise
     /// reverse-geocode it into the place sheet.
     pub(crate) fn handle_map_click(&mut self, ctx: &egui::Context) {
-        let bookmark = { self.app.data().lock().unwrap().map_bookmark_click.take() };
+        let bookmark = {
+            self.app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .map_bookmark_click
+                .take()
+        };
         if let Some((name, latitude, longitude)) = bookmark {
             let place = crate::osm::SearchPlace {
                 display_name: name.clone(),
@@ -519,14 +528,25 @@ impl super::PinpointAppUI {
                 place_type: "bookmark".to_string(),
                 distance_m: None,
             };
-            self.app.data().lock().unwrap().selected_place = Some(place.clone());
+            self.app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .selected_place = Some(place.clone());
             self.shell.selected_place = Some(place);
             self.shell.place_focus = true;
             self.center_map_at(latitude, longitude);
             tracing::info!("bookmark tapped");
             return;
         }
-        let click = { self.app.data().lock().unwrap().map_click.take() };
+        let click = {
+            self.app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .map_click
+                .take()
+        };
         if let Some((lat, lon)) = click {
             if self.route_planner.plan.open {
                 self.route_planner.plan.destination = Some(RoutePoint::new(lat, lon, "Map tap"));
@@ -541,7 +561,9 @@ impl super::PinpointAppUI {
     pub(crate) fn sync_route_results(&mut self) {
         let (seq, routes, error) = {
             let data = self.app.data();
-            let d = data.lock().unwrap();
+            let d = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (
                 d.route_result_seq,
                 d.route_results.clone(),
@@ -564,7 +586,9 @@ impl super::PinpointAppUI {
         self.route_planner.plan.nav_distance_m = None;
         self.route_planner.plan.error = error;
         let app_data = self.app.data();
-        let mut data = app_data.lock().unwrap();
+        let mut data = app_data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.route_planner.plan.apply_selected(&mut data);
         self.route_planner.plan.show();
     }
@@ -594,7 +618,9 @@ impl super::PinpointAppUI {
         }
         let (map_center, my_location) = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (
                 (data.map_center_lat, data.map_center_lon),
                 data.my_location
@@ -624,14 +650,25 @@ impl super::PinpointAppUI {
         }
         if outcome.clear {
             plan.clear_route();
-            self.app.data().lock().unwrap().last_route = None;
+            self.app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .last_route = None;
         }
         if outcome.remove_stop.is_some() || outcome.add_stop {
             if let Some(index) = outcome.remove_stop {
                 plan.remove_stop(index);
             }
             if outcome.add_stop {
-                if let Some(place) = self.app.data().lock().unwrap().selected_place.clone() {
+                if let Some(place) = self
+                    .app
+                    .data()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .selected_place
+                    .clone()
+                {
                     plan.add_stop(RoutePoint::from_place(&place));
                 } else {
                     plan.error = Some("Select a place first to add it as a stop.".into());
@@ -674,7 +711,9 @@ impl super::PinpointAppUI {
         }
         self.route_planner.plan = plan;
         let app_data = self.app.data();
-        let mut data = app_data.lock().unwrap();
+        let mut data = app_data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.route_planner.plan.apply_selected(&mut data);
     }
 
@@ -1016,7 +1055,12 @@ impl super::PinpointAppUI {
     }
 
     pub(crate) fn selected_place(&self) -> Option<SearchPlace> {
-        self.app.data().lock().unwrap().selected_place.clone()
+        self.app
+            .data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .selected_place
+            .clone()
     }
 }
 

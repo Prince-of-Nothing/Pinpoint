@@ -154,7 +154,9 @@ fn prefetch_tile(ctx: &egui::Context, backend_url: &str, z: u8, x: u32, y: u32) 
     static PENDING: OnceLock<Mutex<HashSet<(u8, u32, u32)>>> = OnceLock::new();
     let pending = PENDING.get_or_init(|| Mutex::new(HashSet::new()));
     {
-        let mut set = pending.lock().unwrap();
+        let mut set = pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !set.insert((z, x, y)) {
             return;
         }
@@ -173,7 +175,10 @@ fn prefetch_tile(ctx: &egui::Context, backend_url: &str, z: u8, x: u32, y: u32) 
             ));
         }
         let pending = PENDING.get_or_init(|| Mutex::new(HashSet::new()));
-        pending.lock().unwrap().remove(&(z, x, y));
+        pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&(z, x, y));
         ctx.request_repaint();
     });
 }

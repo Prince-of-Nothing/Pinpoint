@@ -58,7 +58,7 @@ impl PinpointAppUI {
             // Privacy: opening About itself never contacts GitHub. The
             // throttled launch check may already have run; the button below
             // forces a fresh check.
-            let status = self.app.data().lock().unwrap().update_status.clone();
+            let status = self.app.data().lock().unwrap_or_else(std::sync::PoisonError::into_inner).update_status.clone();
             theme::card(ui, |ui| {
                 ui.label(RichText::new("Updates").size(17.0).strong());
                 ui.add_space(4.0);

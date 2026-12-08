@@ -11,13 +11,15 @@ pub(super) async fn search_places(app: &PinpointApp, query: String) {
     }
     let (lat, lon) = {
         let d = app.data();
-        let d = d.lock().unwrap();
+        let d = d.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         (d.map_center_lat, d.map_center_lon)
     };
     match app.map_search(&query, Some(lat), Some(lon), 8).await {
         Ok(results) => {
             let data = app.data();
-            let mut d = data.lock().unwrap();
+            let mut d = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             d.search_results = results;
             d.search_error = None;
         }
@@ -30,7 +32,9 @@ pub(super) async fn search_places(app: &PinpointApp, query: String) {
                 Ok(results) if !results.is_empty() => {
                     {
                         let data = app.data();
-                        let mut d = data.lock().unwrap();
+                        let mut d = data
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
                         d.search_results = results;
                         d.search_error = None;
                     }
@@ -40,7 +44,10 @@ pub(super) async fn search_places(app: &PinpointApp, query: String) {
                     ));
                 }
                 _ => {
-                    app.data().lock().unwrap().search_error = Some(e.to_string());
+                    app.data()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .search_error = Some(e.to_string());
                 }
             }
         }
@@ -57,7 +64,10 @@ pub(super) async fn route(app: &PinpointApp, from: (f64, f64), to: (f64, f64), m
                     route.distance_m / 1000.0,
                     mins
                 )));
-                app.data().lock().unwrap().last_route = Some(route);
+                app.data()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .last_route = Some(route);
             }
             None => app.set_error(Some("No route found.".to_string())),
         },
@@ -75,7 +85,9 @@ pub(super) async fn plan_route(
 ) {
     let result = app.map_route(from, to, &mode, &via, &avoid, true).await;
     let data = app.data();
-    let mut d = data.lock().unwrap();
+    let mut d = data
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     match result {
         Ok(routes) => {
             d.route_results = routes;
@@ -93,7 +105,10 @@ pub(super) async fn poi(app: &PinpointApp, lat: f64, lon: f64, category: String)
         match client.pois(lat, lon, &category).await {
             Ok(pois) => {
                 let count = pois.len();
-                app.data().lock().unwrap().poi_results = pois;
+                app.data()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .poi_results = pois;
                 app.set_notice(Some(format!(
                     "Found {} {} place(s) nearby",
                     count, category
@@ -108,14 +123,22 @@ pub(super) async fn reverse(app: &PinpointApp, lat: f64, lon: f64) {
     match app.map_reverse(lat, lon).await {
         Ok(place) => {
             app.set_notice(Some(format!("Address: {}", place.display_name)));
-            app.data().lock().unwrap().selected_place = Some(place);
+            app.data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .selected_place = Some(place);
         }
         Err(e) => app.set_error(Some(e.to_string())),
     }
 }
 
 pub(super) async fn export_gpx(app: &PinpointApp, name: String) {
-    let route = app.data().lock().unwrap().last_route.clone();
+    let route = app
+        .data()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .last_route
+        .clone();
     match route {
         Some(route) => match crate::osm::export_route_gpx(&route, &name) {
             Ok(path) => app.set_notice(Some(format!("GPX exported to {}", path.display()))),

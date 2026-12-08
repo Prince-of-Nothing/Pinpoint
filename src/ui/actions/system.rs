@@ -4,7 +4,10 @@ use crate::app::PinpointApp;
 
 pub(super) async fn check_for_updates(app: &PinpointApp) {
     {
-        app.data().lock().unwrap().update_status = crate::update::UpdateStatus::Checking;
+        app.data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .update_status = crate::update::UpdateStatus::Checking;
     }
     let next = match crate::update::check_latest().await {
         Ok(Some(latest)) => {
@@ -20,7 +23,10 @@ pub(super) async fn check_for_updates(app: &PinpointApp) {
             "Could not reach github.com. Check your connection and try again.".to_string(),
         ),
     };
-    app.data().lock().unwrap().update_status = next;
+    app.data()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .update_status = next;
 }
 
 pub(super) async fn submit_diagnostic(app: &PinpointApp, category: String, message: String) {

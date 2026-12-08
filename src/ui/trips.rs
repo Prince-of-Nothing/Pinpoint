@@ -62,7 +62,9 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             theme::card_title(ui, "Recent check-ins");
             let data = self.app.data();
-            let d = data.lock().unwrap();
+            let d = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if d.check_ins.is_empty() {
                 ui.label("No check-ins yet.");
             }

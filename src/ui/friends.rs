@@ -22,7 +22,9 @@ impl PinpointAppUI {
 
         let (my_id, friendships, shares, locations) = {
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (
                 data.user.as_ref().map(|u| u.id),
                 data.friendships.clone(),

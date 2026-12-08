@@ -18,7 +18,13 @@ impl PinpointAppUI {
     pub fn draw_today_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         // Clear the composer only after the POST succeeds, and only if the
         // user has not typed a new draft in the meantime.
-        if let Some((label, message)) = self.today.saved.lock().unwrap().take() {
+        if let Some((label, message)) = self
+            .today
+            .saved
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
             if self.today.label.trim() == label && self.today.message.trim() == message {
                 self.today.label.clear();
                 self.today.message.clear();
@@ -27,7 +33,9 @@ impl PinpointAppUI {
 
         let (history, notes, center_lat, center_lon) = {
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (
                 data.history.clone(),
                 data.notes.clone(),

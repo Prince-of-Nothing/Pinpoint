@@ -99,7 +99,9 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             theme::card_title(ui, "Alerts");
             let data = self.app.data();
-            let d = data.lock().unwrap();
+            let d = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if d.emergencies.is_empty() {
                 theme::caption(ui, "No alerts.");
             }

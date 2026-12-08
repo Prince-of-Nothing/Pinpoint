@@ -11,7 +11,9 @@ impl PinpointAppUI {
         self.set_offline_mode(false);
         let now = chrono::Utc::now().to_rfc3339();
         let data = self.app.data();
-        let mut data = data.lock().unwrap();
+        let mut data = data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         data.user = Some(crate::models::User {
             id: 1,
             username: "demo-user".into(),

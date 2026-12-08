@@ -154,7 +154,9 @@ impl PinpointAppUI {
         let online = !self.app.is_offline_mode();
         let (zoom, has_pins) = {
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (data.map_zoom, !data.locations.is_empty())
         };
         let mut zoom_delta = 0i8;
@@ -246,7 +248,9 @@ impl PinpointAppUI {
             ui.add_space(6.0);
             let map_height = (ui.available_height() - 34.0).max(170.0);
             let binding = self.app.data();
-            let mut data = binding.lock().unwrap();
+            let mut data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             map::render_map_with(
                 ui,
                 &mut data,
@@ -276,7 +280,9 @@ impl PinpointAppUI {
         });
 
         let binding = self.app.data();
-        let mut data = binding.lock().unwrap();
+        let mut data = binding
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if zoom_delta != 0 {
             data.map_zoom = (data.map_zoom as i8 + zoom_delta).clamp(2, 18) as u8;
         }
@@ -303,7 +309,14 @@ impl PinpointAppUI {
 
     /// Consume one right-click action from the native map menu.
     fn handle_map_menu(&mut self, ctx: &egui::Context) {
-        let action = { self.app.data().lock().unwrap().map_menu_action.take() };
+        let action = {
+            self.app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .map_menu_action
+                .take()
+        };
         let Some(action) = action else {
             return;
         };
@@ -319,7 +332,9 @@ impl PinpointAppUI {
                 if self.route_planner.plan.origin.is_none() {
                     let origin = {
                         let binding = self.app.data();
-                        let data = binding.lock().unwrap();
+                        let data = binding
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
                         data.my_location
                             .as_ref()
                             .map(|loc| RoutePoint::new(loc.latitude, loc.longitude, "My location"))
@@ -340,7 +355,9 @@ impl PinpointAppUI {
             }
             MapMenuAction::MeasureFrom(lat, lon) => {
                 let data = self.app.data();
-                let mut data = data.lock().unwrap();
+                let mut data = data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 data.measure_mode = true;
                 data.measure_points.clear();
                 data.measure_points.push((lat, lon));
@@ -423,7 +440,9 @@ impl PinpointAppUI {
             theme::card_title(ui, i18n::t(lang, key::FRIENDS));
             ui.add_space(2.0);
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if data.friendships.is_empty() {
                 theme::caption(ui, i18n::t(lang, key::NO_FRIENDS));
             } else {
@@ -479,7 +498,9 @@ impl PinpointAppUI {
             theme::card_title(ui, i18n::t(lang, key::LOCATION_SHARING));
             ui.add_space(2.0);
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if data.shares.is_empty() {
                 theme::caption(ui, i18n::t(lang, key::NO_SHARING));
             } else {
@@ -524,7 +545,9 @@ impl PinpointAppUI {
             ui.add_space(2.0);
             let (results, error) = {
                 let binding = self.app.data();
-                let data = binding.lock().unwrap();
+                let data = binding
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 (data.search_results.clone(), data.search_error.clone())
             };
             let search = ui.add(
@@ -574,7 +597,9 @@ impl PinpointAppUI {
                         }
                         if ui.button("Directions").clicked() {
                             let data = self.app.data();
-                            let mut d = data.lock().unwrap();
+                            let mut d = data
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
                             d.selected_place = Some(place.clone());
                             d.map_center_lat = place.latitude;
                             d.map_center_lon = place.longitude;
@@ -612,7 +637,13 @@ impl PinpointAppUI {
         ui.add_space(10.0);
 
         // Navigation to friend locations.
-        let locations: Vec<FriendLocation> = self.app.data().lock().unwrap().locations.clone();
+        let locations: Vec<FriendLocation> = self
+            .app
+            .data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .locations
+            .clone();
         theme::full_card(ui, |ui| {
             theme::card_title(ui, i18n::t(lang, key::NAVIGATE_TO_FRIEND));
             ui.add_space(2.0);
@@ -636,7 +667,7 @@ impl PinpointAppUI {
                         if ui.button(i18n::t(lang, key::NAVIGATE)).clicked() {
                             let (lat, lon, name) = {
                                 let d = self.app.data();
-                                let d = d.lock().unwrap();
+                                let d = d.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                                 d.my_location
                                     .as_ref()
                                     .map(|l| (l.latitude, l.longitude, "My location".to_string()))
@@ -675,7 +706,9 @@ impl PinpointAppUI {
         // Offline tile packs for the current viewport.
         let (center_lat, center_lon, zoom) = {
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (data.map_center_lat, data.map_center_lon, data.map_zoom)
         };
         theme::full_card(ui, |ui| {
@@ -913,7 +946,9 @@ impl PinpointAppUI {
             if let Some((lat, lon)) = crate::platform::take_map_webview_click() {
                 self.map_view.webview_click = Some((lat, lon));
                 let binding = self.app.data();
-                let mut data = binding.lock().unwrap();
+                let mut data = binding
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 data.map_center_lat = lat;
                 data.map_center_lon = lon;
             }
@@ -921,7 +956,9 @@ impl PinpointAppUI {
 
         {
             let binding = self.app.data();
-            let mut data = binding.lock().unwrap();
+            let mut data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             crate::map::render_map_with(
                 ui,
                 &mut data,
@@ -978,14 +1015,21 @@ impl PinpointAppUI {
 
         // "Sharing with you" strip above the tab bar. It steps aside for the
         // drawer, the sheets, the route planner and the measure tool.
-        let measuring = self.app.data().lock().unwrap().measure_mode;
+        let measuring = self
+            .app
+            .data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .measure_mode;
         let strip_hidden =
             map_blocked || self.shell.nav_open || self.route_planner.plan.open || measuring;
         let mut strip_height = 0.0;
         if !strip_hidden {
             let entries = {
                 let data = self.app.data();
-                let data = data.lock().unwrap();
+                let data = data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 live_strip::strip_entries(&data.locations, chrono::Utc::now())
             };
             let (target, height) =
@@ -993,7 +1037,9 @@ impl PinpointAppUI {
             strip_height = height;
             if let Some(target) = target {
                 let data = self.app.data();
-                let mut data = data.lock().unwrap();
+                let mut data = data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 data.map_center_lat = target.latitude;
                 data.map_center_lon = target.longitude;
                 data.map_zoom = target.zoom;
@@ -1001,7 +1047,13 @@ impl PinpointAppUI {
         }
 
         // Category chips when there are no results (web `.category-chips`).
-        let results = self.app.data().lock().unwrap().search_results.clone();
+        let results = self
+            .app
+            .data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .search_results
+            .clone();
         if results.is_empty() {
             let mut chip_query: Option<&'static str> = None;
             egui::Area::new(egui::Id::new("mobile_map_chips"))
@@ -1071,7 +1123,9 @@ impl PinpointAppUI {
                 });
             if let Some(place) = chosen {
                 let binding = self.app.data();
-                let mut data = binding.lock().unwrap();
+                let mut data = binding
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 data.map_center_lat = place.latitude;
                 data.map_center_lon = place.longitude;
                 data.map_zoom = 15;
@@ -1092,7 +1146,12 @@ impl PinpointAppUI {
         let mut open_route = false;
         let mut toggle_webview = false;
         let mut share_webview = false;
-        let map_dark = self.app.data().lock().unwrap().map_dark;
+        let map_dark = self
+            .app
+            .data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .map_dark;
         let webview_visible = crate::platform::map_webview_visible();
         // The controls sit bottom right, as on the web, and step aside while a
         // sheet owns the bottom of the map.
@@ -1174,13 +1233,17 @@ impl PinpointAppUI {
         }
         if zoom_delta != 0 {
             let binding = self.app.data();
-            let mut data = binding.lock().unwrap();
+            let mut data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let next = (data.map_zoom as i8 + zoom_delta).clamp(2, 18);
             data.map_zoom = next as u8;
         }
         if toggle_style {
             let binding = self.app.data();
-            let mut data = binding.lock().unwrap();
+            let mut data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.map_dark = !data.map_dark;
         }
         if locate {
@@ -1194,7 +1257,7 @@ impl PinpointAppUI {
             if self.route_planner.plan.origin.is_none() {
                 let (lat, lon, name) = {
                     let d = self.app.data();
-                    let d = d.lock().unwrap();
+                    let d = d.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                     d.my_location
                         .as_ref()
                         .map(|l| (l.latitude, l.longitude, "My location".to_string()))
@@ -1257,7 +1320,7 @@ impl PinpointAppUI {
         } else if let Some(place) = self.shell.selected_place.clone() {
             let distance_m = {
                 let d = self.app.data();
-                let d = d.lock().unwrap();
+                let d = d.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 crate::ui::route::haversine_m(
                     d.map_center_lat,
                     d.map_center_lon,
@@ -1272,7 +1335,11 @@ impl PinpointAppUI {
             if dispatch.close || dispatch.directions || dispatch.set_origin {
                 self.shell.selected_place = None;
                 self.shell.place_focus = false;
-                self.app.data().lock().unwrap().selected_place = None;
+                self.app
+                    .data()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .selected_place = None;
             }
             if dispatch.save_bookmark.is_some() {
                 self.app.refresh_bookmarks();

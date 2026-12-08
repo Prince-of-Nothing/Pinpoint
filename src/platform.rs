@@ -1204,7 +1204,9 @@ mod android_intent {
             // reference before the closure returns.
             let local = unsafe { JObject::from_raw(&*env, raw) };
             let global = env.new_global_ref(&local)?;
-            *ACTIVITY.lock().unwrap() = Some(global);
+            *ACTIVITY
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(global);
             Ok(())
         });
         if let Err(error) = result {

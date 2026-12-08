@@ -17,7 +17,9 @@ impl PinpointAppUI {
     pub(super) fn dismiss_update_banner(&mut self) {
         let tag = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             match &data.update_status {
                 crate::update::UpdateStatus::Available { latest, .. } => latest.tag.clone(),
                 _ => return,
@@ -36,7 +38,9 @@ impl PinpointAppUI {
         }
         let latest = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             crate::update::banner_release(&data.update_status, &self.prefs.dismissed_update_tag)
                 .cloned()
         };
@@ -92,7 +96,9 @@ impl PinpointAppUI {
     pub(super) fn maybe_open_update_dialog(&mut self) {
         let tag = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             crate::update::banner_release(&data.update_status, &self.prefs.dismissed_update_tag)
                 .map(|latest| latest.tag.clone())
         };
@@ -110,7 +116,9 @@ impl PinpointAppUI {
         }
         let latest = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             match &data.update_status {
                 crate::update::UpdateStatus::Available { latest, .. } => Some(latest.clone()),
                 _ => None,

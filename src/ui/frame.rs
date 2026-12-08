@@ -93,7 +93,14 @@ impl PinpointAppUI {
             }
         }
         if Self::is_compact(ctx) && self.shell.selected_place.is_none() {
-            if let Some(place) = self.app.data().lock().unwrap().selected_place.clone() {
+            if let Some(place) = self
+                .app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .selected_place
+                .clone()
+            {
                 self.shell.selected_place = Some(place);
             }
         }
@@ -157,7 +164,12 @@ impl PinpointAppUI {
         if compact && !auth_screen && !self.shell.nav_open {
             // Android 15 draws edge-to-edge; the bar reserves room for the
             // gesture navigation bar below its tabs.
-            let unread = self.app.data().lock().unwrap().unread_messages;
+            let unread = self
+                .app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .unread_messages;
             if let Some(screen) = phone_tabs::draw_tab_bar(ctx, &self.app.current_screen(), unread)
             {
                 self.app.set_screen(screen);
@@ -202,7 +214,12 @@ impl PinpointAppUI {
                 CurrentScreen::Login | CurrentScreen::Register
             );
             let forced_password = self.app.current_screen() == CurrentScreen::ChangePassword
-                && self.app.data().lock().unwrap().must_change_password;
+                && self
+                    .app
+                    .data()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .must_change_password;
             if !auth_screen && !forced_password {
                 self.draw_main_toolbar(ui);
             }

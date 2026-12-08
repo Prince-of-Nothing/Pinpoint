@@ -53,7 +53,9 @@ impl PinpointAppUI {
         let mut sign_out_requested = false;
         let (is_admin, update_available, unread_messages) = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let is_admin = data
                 .user
                 .as_ref()

@@ -2326,11 +2326,19 @@ mod tests {
         let installer =
             OfflineInstaller::with_catalog(Some(dir.path().to_path_buf()), catalog, "gone");
 
-        installer.job.lock().unwrap().running = true;
+        installer
+            .job
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .running = true;
         assert_eq!(installer.remove_region("gone"), RemoveOutcome::Busy);
         assert!(dir.path().join("gone/gone.pmtiles").exists());
 
-        installer.job.lock().unwrap().running = false;
+        installer
+            .job
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .running = false;
         assert_eq!(installer.remove_region("gone"), RemoveOutcome::Removed);
         assert!(!dir.path().join("gone").exists());
     }

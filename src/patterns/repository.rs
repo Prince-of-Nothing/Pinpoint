@@ -856,7 +856,10 @@ mod tests {
         let repo = std::sync::Arc::new(InMemoryRepository::new());
         let poisoner = repo.clone();
         let _ = std::thread::spawn(move || {
-            let _guard = poisoner.users.lock().unwrap();
+            let _guard = poisoner
+                .users
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             panic!("poison the users lock");
         })
         .join();

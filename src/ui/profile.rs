@@ -62,7 +62,9 @@ impl PinpointAppUI {
         ui.heading("Profile & settings");
         ui.add_space(8.0);
         let binding = self.app.data();
-        let data = binding.lock().unwrap();
+        let data = binding
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (email, name, username) = match &data.user {
             Some(u) => (u.email.clone(), u.full_name.clone(), u.username.clone()),
             None => ("—".to_string(), String::new(), String::new()),
@@ -107,12 +109,24 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             theme::card_title(ui, "Units");
             ui.selectable_value(
-                &mut self.app.data().lock().unwrap().settings.metric,
+                &mut self
+                    .app
+                    .data()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .settings
+                    .metric,
                 true,
                 "Metric (km/m)",
             );
             ui.selectable_value(
-                &mut self.app.data().lock().unwrap().settings.metric,
+                &mut self
+                    .app
+                    .data()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .settings
+                    .metric,
                 false,
                 "Imperial (mi/ft)",
             );
@@ -424,7 +438,7 @@ impl PinpointAppUI {
             );
             let (enabled, pending, pending_uri) = {
                 let d = self.app.data();
-                let d = d.lock().unwrap();
+                let d = d.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 (
                     d.mfa_enabled,
                     d.totp_pending_secret.clone(),
@@ -496,7 +510,7 @@ impl PinpointAppUI {
             });
             let sessions = {
                 let d = self.app.data();
-                let d = d.lock().unwrap();
+                let d = d.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 d.sessions.clone()
             };
             if sessions.is_empty() {
@@ -650,7 +664,7 @@ impl PinpointAppUI {
             theme::card_title(ui, "Map appearance");
             let (mut label, mut icon) = {
                 let d = self.app.data();
-                let d = d.lock().unwrap();
+                let d = d.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 (
                     d.map_label_size.unwrap_or(12.0),
                     d.map_icon_size.unwrap_or(26.0),
@@ -660,17 +674,27 @@ impl PinpointAppUI {
                 .add(egui::Slider::new(&mut label, 10.0..=18.0).text("Label size"))
                 .changed()
             {
-                self.app.data().lock().unwrap().map_label_size = Some(label);
+                self.app
+                    .data()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .map_label_size = Some(label);
             }
             if ui
                 .add(egui::Slider::new(&mut icon, 18.0..=40.0).text("Icon size"))
                 .changed()
             {
-                self.app.data().lock().unwrap().map_icon_size = Some(icon);
+                self.app
+                    .data()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .map_icon_size = Some(icon);
             }
             if ui.button("Reset").clicked() {
                 let data = self.app.data();
-                let mut d = data.lock().unwrap();
+                let mut d = data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 d.map_label_size = None;
                 d.map_icon_size = None;
             }

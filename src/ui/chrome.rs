@@ -123,7 +123,13 @@ impl PinpointAppUI {
                     if ui.button(i18n::t(lang, key::SIGN_OUT)).clicked() {
                         self.spawn_action(PendingAction::Logout, ctx);
                     }
-                    if let Some(user) = &self.app.data().lock().unwrap().user {
+                    if let Some(user) = &self
+                        .app
+                        .data()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .user
+                    {
                         egui::Frame::new()
                             .fill(theme::PANEL_2)
                             .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
@@ -189,7 +195,9 @@ impl PinpointAppUI {
         let lang = self.lang;
         let is_admin = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.user
                 .as_ref()
                 .map(|u| {

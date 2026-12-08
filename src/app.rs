@@ -415,7 +415,10 @@ impl PinpointApp {
             .user
             .as_ref()
             .map(|user| (Self::account_storage_key(user), user.id));
-        *self.message_identity.lock().unwrap() = None;
+        *self
+            .message_identity
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         self.message_key_published.store(false, Ordering::Relaxed);
         if let Some((account, id)) = account.filter(|_| delete_secret) {
             self.key_manager
@@ -478,7 +481,10 @@ impl PinpointApp {
             .and_then(|bytes| String::from_utf8(bytes).ok())
             .and_then(|raw| serde_json::from_str(&raw).ok())
             .unwrap_or_default();
-        self.data.lock().unwrap().message_verified = verified;
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .message_verified = verified;
     }
 
     /// Load the public bundles previously seen for each peer. They are public
@@ -500,7 +506,10 @@ impl PinpointApp {
             .and_then(|bytes| String::from_utf8(bytes).ok())
             .and_then(|raw| serde_json::from_str(&raw).ok())
             .unwrap_or_default();
-        self.data.lock().unwrap().message_peer_bundles = bundles;
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .message_peer_bundles = bundles;
     }
 
     /// Remember a peer bundle (public key only) if it is new. Persists the
@@ -517,7 +526,10 @@ impl PinpointApp {
             return false;
         };
         let raw = {
-            let mut data = self.data.lock().unwrap();
+            let mut data = self
+                .data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let cache = data.message_peer_bundles.entry(friend_id).or_default();
             if !cache_peer_bundle(cache, bundle) {
                 return false;
@@ -546,7 +558,10 @@ impl PinpointApp {
             return;
         };
         let raw = {
-            let mut data = self.data.lock().unwrap();
+            let mut data = self
+                .data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.message_verified.insert(friend_id, safety.to_string());
             serde_json::to_string(&data.message_verified).unwrap_or_default()
         };
@@ -557,11 +572,17 @@ impl PinpointApp {
     }
 
     pub fn set_loading(&self, loading: bool) {
-        *self.is_loading.lock().unwrap() = loading;
+        *self
+            .is_loading
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = loading;
     }
 
     pub fn is_loading(&self) -> bool {
-        *self.is_loading.lock().unwrap()
+        *self
+            .is_loading
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub fn screenshot_path(&self) -> Option<String> {
@@ -573,28 +594,50 @@ impl PinpointApp {
     }
 
     pub fn screenshot_counter(&self) -> i32 {
-        *self.screenshot_counter.lock().unwrap()
+        *self
+            .screenshot_counter
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub fn increment_screenshot_counter(&self) {
-        *self.screenshot_counter.lock().unwrap() += 1;
+        *self
+            .screenshot_counter
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) += 1;
     }
 
     pub fn screenshot_taken(&self) -> bool {
-        *self.screenshot_taken.lock().unwrap()
+        *self
+            .screenshot_taken
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub fn set_screenshot_taken(&self, taken: bool) {
-        *self.screenshot_taken.lock().unwrap() = taken;
+        *self
+            .screenshot_taken
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = taken;
     }
 
     pub fn current_screen(&self) -> CurrentScreen {
-        self.current_screen.lock().unwrap().clone()
+        self.current_screen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     pub fn set_screen(&self, screen: CurrentScreen) {
-        *self.current_screen.lock().unwrap() = screen.clone();
-        let _ = self.state_context.lock().unwrap().set_state(screen);
+        *self
+            .current_screen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = screen.clone();
+        let _ = self
+            .state_context
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .set_state(screen);
     }
 
     pub fn state_context(&self) -> Arc<Mutex<StateContext>> {
@@ -621,8 +664,17 @@ impl PinpointApp {
     /// Load (or generate) the current account's message identity. The keychain
     /// entry is per account key so two accounts on one device never share keys.
     fn ensure_message_identity(&self) -> Option<MessageIdentity> {
-        let account = Self::account_storage_key(self.data.lock().unwrap().user.as_ref()?);
-        let mut slot = self.message_identity.lock().unwrap();
+        let account = Self::account_storage_key(
+            self.data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .user
+                .as_ref()?,
+        );
+        let mut slot = self
+            .message_identity
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((cached, identity)) = slot.as_ref() {
             if *cached == account {
                 return Some(identity.clone());
@@ -673,7 +725,10 @@ impl PinpointApp {
         self.publish_message_key().await?;
         let conversations = self.backend.message_conversations().await?;
         let unread = self.backend.unread_messages().await?;
-        let mut data = self.data.lock().unwrap();
+        let mut data = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         data.message_conversations = conversations;
         data.unread_messages = unread;
         Ok(())
@@ -689,7 +744,10 @@ impl PinpointApp {
             return Ok(());
         };
         let me = {
-            let data = self.data.lock().unwrap();
+            let data = self
+                .data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.user.as_ref().map(|user| user.id).unwrap_or(0)
         };
         let my_public = identity.public_bundle();
@@ -701,7 +759,10 @@ impl PinpointApp {
         // on a new device rotates its Ed25519 key; old messages still verify
         // against the bundle they were signed with.
         let peer_bundles = {
-            let data = self.data.lock().unwrap();
+            let data = self
+                .data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let mut cached = data
                 .message_peer_bundles
                 .get(&friend_id)
@@ -766,7 +827,10 @@ impl PinpointApp {
             })
             .collect();
         {
-            let mut data = self.data.lock().unwrap();
+            let mut data = self
+                .data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.message_peer = Some(thread.peer);
             data.message_messages = messages;
             data.unread_messages = data
@@ -787,14 +851,20 @@ impl PinpointApp {
             return Err(anyhow::anyhow!("Sign in required."));
         };
         let me = {
-            let data = self.data.lock().unwrap();
+            let data = self
+                .data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.user
                 .as_ref()
                 .map(|user| user.id)
                 .ok_or_else(|| anyhow::anyhow!("Sign in required."))?
         };
         let cached = {
-            let data = self.data.lock().unwrap();
+            let data = self
+                .data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.message_peer
                 .as_ref()
                 .filter(|peer| peer.user_id == friend_id)
@@ -816,30 +886,49 @@ impl PinpointApp {
     }
 
     pub fn is_signed_in(&self) -> bool {
-        self.data.lock().unwrap().user.is_some()
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .user
+            .is_some()
     }
 
     pub fn is_offline_mode(&self) -> bool {
-        *self.offline_mode.lock().unwrap()
+        *self
+            .offline_mode
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub fn set_offline_mode(&self, offline: bool) {
-        *self.offline_mode.lock().unwrap() = offline;
+        *self
+            .offline_mode
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = offline;
     }
 
     /// A release fallback with no configured backend. Do not auto-restore
     /// sessions or accept credentials through the shared loopback endpoint.
     pub fn is_backend_unavailable(&self) -> bool {
-        *self.backend_unavailable.lock().unwrap()
+        *self
+            .backend_unavailable
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub fn set_backend_unavailable(&self, unavailable: bool) {
-        *self.backend_unavailable.lock().unwrap() = unavailable;
+        *self
+            .backend_unavailable
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = unavailable;
     }
 
     /// Returns the number of pending (unsynced) mutations.
     pub fn pending_mutation_count(&self) -> usize {
-        self.pending_mutations.lock().unwrap().len()
+        self.pending_mutations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
     }
 
     /// Returns descriptions of all pending mutations (for UI display).
@@ -854,7 +943,10 @@ impl PinpointApp {
 
     /// Queue a mutation for later replay when a backend becomes available.
     fn queue_mutation(&self, mutation: PendingMutation) {
-        self.pending_mutations.lock().unwrap().push(mutation);
+        self.pending_mutations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(mutation);
         self.set_offline_mode(true);
     }
 
@@ -862,7 +954,10 @@ impl PinpointApp {
     /// Returns the number of mutations still pending after the sync attempt.
     pub async fn sync_pending_mutations(&self) -> usize {
         let pending = {
-            let mut guard = self.pending_mutations.lock().unwrap();
+            let mut guard = self
+                .pending_mutations
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let count = guard.len();
             if count == 0 {
                 return 0;
@@ -884,7 +979,10 @@ impl PinpointApp {
 
         let remaining = still_pending.len();
         if remaining > 0 {
-            let mut guard = self.pending_mutations.lock().unwrap();
+            let mut guard = self
+                .pending_mutations
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.extend(still_pending);
         }
 
@@ -1019,25 +1117,43 @@ impl PinpointApp {
     }
 
     pub fn error_message(&self) -> Option<String> {
-        self.error_message.lock().unwrap().clone()
+        self.error_message
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     pub fn set_error(&self, msg: Option<String>) {
         if msg.is_some() {
-            *self.notice_message.lock().unwrap() = None;
+            *self
+                .notice_message
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         }
-        *self.error_message.lock().unwrap() = msg;
+        *self
+            .error_message
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = msg;
     }
 
     pub fn notice_message(&self) -> Option<String> {
-        self.notice_message.lock().unwrap().clone()
+        self.notice_message
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     pub fn set_notice(&self, msg: Option<String>) {
         if msg.is_some() {
-            *self.error_message.lock().unwrap() = None;
+            *self
+                .error_message
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         }
-        *self.notice_message.lock().unwrap() = msg;
+        *self
+            .notice_message
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = msg;
     }
 
     /// Applies a successful login/register: records the user, chooses the
@@ -1047,7 +1163,10 @@ impl PinpointApp {
         self.clear_message_session(false);
         let forced_change = user.must_change_password;
         {
-            let mut data = self.data.lock().unwrap();
+            let mut data = self
+                .data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.state = if user.role == "admin" {
                 AppState::Admin
             } else {
@@ -1201,7 +1320,10 @@ impl PinpointApp {
         self.clear_message_session(false);
         self.clear_persisted_session();
         let fresh = Self::fresh_data();
-        *self.data.lock().unwrap() = fresh;
+        *self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = fresh;
     }
 
     pub fn has_persisted_session(&self) -> bool {
@@ -1309,7 +1431,10 @@ impl PinpointApp {
 
     pub async fn refresh_sessions(&self) -> anyhow::Result<()> {
         let sessions = self.backend.list_sessions().await?;
-        self.data.lock().unwrap().sessions = sessions;
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .sessions = sessions;
         Ok(())
     }
 
@@ -1353,11 +1478,17 @@ impl PinpointApp {
         self.clear_message_session(true);
         self.clear_persisted_session();
         {
-            let mut data = self.data.lock().unwrap();
+            let mut data = self
+                .data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.user = None;
             data.sessions.clear();
         }
-        self.pending_mutations.lock().unwrap().clear();
+        self.pending_mutations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
         self.set_screen(CurrentScreen::Login);
         self.set_offline_mode(true);
         self.set_notice(Some("Account deleted.".to_string()));
@@ -1403,7 +1534,10 @@ impl PinpointApp {
                 if sessions_revoked {
                     self.clear_persisted_session();
                     let fresh = Self::fresh_data();
-                    *self.data.lock().unwrap() = fresh;
+                    *self
+                        .data
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = fresh;
                     // The server revoked every session, including this one;
                     // return to the login screen instead of an empty map.
                     self.set_screen(CurrentScreen::Login);
@@ -1414,7 +1548,10 @@ impl PinpointApp {
                     ));
                 } else {
                     {
-                        let mut data = self.data.lock().unwrap();
+                        let mut data = self
+                            .data
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
                         data.must_change_password = false;
                     }
                     self.set_screen(CurrentScreen::Map);
@@ -1439,7 +1576,11 @@ impl PinpointApp {
     }
 
     pub async fn refresh_all(&self) {
-        let screen = self.current_screen.lock().unwrap().clone();
+        let screen = self
+            .current_screen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         if screen == CurrentScreen::Login || screen == CurrentScreen::Register {
             return;
         }
@@ -1473,14 +1614,20 @@ impl PinpointApp {
 
     pub async fn refresh_friendships(&self) -> anyhow::Result<()> {
         let friendships = self.backend.get_friendships().await?;
-        let mut data = self.data.lock().unwrap();
+        let mut data = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         data.friendships = friendships;
         Ok(())
     }
 
     pub async fn refresh_shares(&self) -> anyhow::Result<()> {
         let shares = self.backend.get_location_shares().await?;
-        let mut data = self.data.lock().unwrap();
+        let mut data = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         data.shares = shares;
         Ok(())
     }
@@ -1488,7 +1635,10 @@ impl PinpointApp {
     pub async fn refresh_friend_locations(&self) -> anyhow::Result<()> {
         let locations = self.backend.get_friend_locations().await?;
         crate::map_friends::publish(&locations);
-        let mut data = self.data.lock().unwrap();
+        let mut data = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         data.locations = locations;
         Ok(())
     }
@@ -1503,10 +1653,19 @@ impl PinpointApp {
 
     /// Owner-only trail and private notes for the Today screen.
     pub async fn refresh_today(&self) -> anyhow::Result<()> {
-        let user_id = self.data.lock().unwrap().user.as_ref().map(|u| u.id);
+        let user_id = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .user
+            .as_ref()
+            .map(|u| u.id);
         let history = self.backend.get_location_history().await;
         let notes = self.backend.get_place_notes().await;
-        let mut data = self.data.lock().unwrap();
+        let mut data = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         // A logout or account switch while these were in flight must not write
         // the previous account's private lists into the new session.
         if data.user.as_ref().map(|u| u.id) != user_id {
@@ -1752,7 +1911,9 @@ impl PinpointApp {
             return LocateOutcome::NoFix;
         };
         let data = self.data();
-        let mut d = data.lock().unwrap();
+        let mut d = data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (user_id, user_name) = d
             .user
             .as_ref()
@@ -1854,19 +2015,28 @@ impl PinpointApp {
     // ---- Maximum-feature additions ----
     pub async fn refresh_users(&self) -> anyhow::Result<()> {
         let users = self.backend.list_users().await?;
-        self.data.lock().unwrap().users = users;
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .users = users;
         Ok(())
     }
 
     pub async fn admin_load_overview(&self) -> anyhow::Result<()> {
         let overview = self.backend.admin_overview().await?;
-        self.data.lock().unwrap().admin_overview = Some(overview);
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .admin_overview = Some(overview);
         Ok(())
     }
 
     pub async fn admin_load_users(&self) -> anyhow::Result<()> {
         let users = self.backend.admin_users().await?;
-        self.data.lock().unwrap().admin_users = users;
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .admin_users = users;
         Ok(())
     }
 
@@ -1910,7 +2080,9 @@ impl PinpointApp {
     pub async fn admin_load_diagnostics(&self, status: Option<String>) -> anyhow::Result<()> {
         let (reports, total, open) = self.backend.admin_diagnostics(status.as_deref()).await?;
         let data = self.data();
-        let mut d = data.lock().unwrap();
+        let mut d = data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         d.admin_reports = reports;
         d.admin_report_total = total;
         d.admin_report_open = open;
@@ -1924,14 +2096,20 @@ impl PinpointApp {
 
     pub async fn admin_load_audit(&self) -> anyhow::Result<()> {
         let entries = self.backend.admin_audit().await?;
-        self.data.lock().unwrap().admin_audit = entries;
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .admin_audit = entries;
         Ok(())
     }
 
     pub async fn refresh_my_location(&self) -> anyhow::Result<()> {
         match self.backend.get_my_location().await {
             Ok(loc) => {
-                self.data.lock().unwrap().my_location = Some(loc);
+                self.data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .my_location = Some(loc);
                 Ok(())
             }
             Err(_) => Ok(()), // 404 when never published — not an error
@@ -1971,12 +2149,18 @@ impl PinpointApp {
     }
 
     pub async fn refresh_check_ins(&self) -> anyhow::Result<()> {
-        self.data.lock().unwrap().check_ins = self.backend.list_check_ins().await?;
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .check_ins = self.backend.list_check_ins().await?;
         Ok(())
     }
 
     pub async fn refresh_emergencies(&self) -> anyhow::Result<()> {
-        self.data.lock().unwrap().emergencies = self.backend.list_emergencies().await?;
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .emergencies = self.backend.list_emergencies().await?;
         Ok(())
     }
 
@@ -2113,7 +2297,13 @@ impl PinpointApp {
             self.set_error(Some(v.errors.join("; ")));
             return Err(anyhow::anyhow!(v.errors.join("; ")));
         }
-        let my_id = self.data.lock().unwrap().user.as_ref().map(|u| u.id);
+        let my_id = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .user
+            .as_ref()
+            .map(|u| u.id);
         let Some(id) = my_id else {
             self.set_error(Some("Sign in required".to_string()));
             return Err(anyhow::anyhow!("Sign in required"));
@@ -2139,7 +2329,10 @@ impl PinpointApp {
         let result = self.backend.mfa_enroll().await;
         match result {
             Ok((key, uri)) => {
-                let mut data = self.data.lock().unwrap();
+                let mut data = self
+                    .data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 data.totp_pending_secret = Some(key);
                 data.totp_pending_uri = Some(uri);
                 Ok(())
@@ -2155,7 +2348,10 @@ impl PinpointApp {
         let result = self.backend.mfa_verify(code.trim()).await;
         match result {
             Ok(()) => {
-                let mut data = self.data.lock().unwrap();
+                let mut data = self
+                    .data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 data.mfa_enabled = true;
                 data.totp_pending_secret = None;
                 data.totp_pending_uri = None;
@@ -2176,7 +2372,10 @@ impl PinpointApp {
         let result = self.backend.mfa_disable(code.trim()).await;
         match result {
             Ok(()) => {
-                let mut data = self.data.lock().unwrap();
+                let mut data = self
+                    .data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 data.mfa_enabled = false;
                 data.totp_pending_secret = None;
                 data.totp_pending_uri = None;
@@ -2196,7 +2395,10 @@ impl PinpointApp {
     pub async fn refresh_mfa_status(&self) -> anyhow::Result<()> {
         match self.backend.mfa_status().await {
             Ok(enabled) => {
-                self.data.lock().unwrap().mfa_enabled = enabled;
+                self.data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .mfa_enabled = enabled;
                 Ok(())
             }
             Err(e) => {

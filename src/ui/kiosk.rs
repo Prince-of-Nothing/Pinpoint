@@ -59,7 +59,13 @@ impl PinpointAppUI {
 
         ui.add_space(12.0);
 
-        let resolved = self.app.data().lock().unwrap().kiosk_resolved.clone();
+        let resolved = self
+            .app
+            .data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .kiosk_resolved
+            .clone();
 
         if let Some(resolved) = resolved {
             theme::card(ui, |ui| {

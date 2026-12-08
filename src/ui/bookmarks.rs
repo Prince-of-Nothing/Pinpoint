@@ -33,7 +33,11 @@ impl PinpointAppUI {
         ui.add_space(8.0);
         let store = crate::bookmarks::BookmarkStore::default_location();
         let list = store.list();
-        self.app.data().lock().unwrap().bookmarks_count = list.len();
+        self.app
+            .data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .bookmarks_count = list.len();
         theme::card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(format!("{} saved", list.len()));

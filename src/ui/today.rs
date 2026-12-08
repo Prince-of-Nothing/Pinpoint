@@ -69,6 +69,9 @@ impl PinpointAppUI {
                             ui,
                             "No points yet. Publish your location on the Map screen to add one.",
                         );
+                        if theme::primary_button(ui, "Go to Map").clicked() {
+                            self.app.set_screen(crate::app::CurrentScreen::Map);
+                        }
                     } else {
                         theme::caption(
                             ui,
@@ -136,7 +139,8 @@ impl PinpointAppUI {
                                 );
                             }
                         }
-                        theme::caption(ui, format!("Map centre: {center_lat:.5}, {center_lon:.5}"));
+                        // Three decimals (about 110 m) for the label; the note saves the exact centre.
+                        theme::caption(ui, format!("Map centre: {center_lat:.3}, {center_lon:.3}"));
                     });
                 });
 

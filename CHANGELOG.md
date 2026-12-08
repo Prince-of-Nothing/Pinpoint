@@ -41,6 +41,7 @@ The per-item flagged list for this release is in
 - [SECURITY] Auth: guesses at the current password in the password change and the email change share one limit per account: ten per 15 minutes, counted before any guess is checked. A refused request learns nothing about the password it sent. Audit M4.
 
 ### Fixed
+- [FIX] Desktop: the Today screen's map-centre label shows three decimals instead of five, and an empty trail offers a Go to Map button. The note still saves the exact centre. Accessibility review I-14 and I-15.
 - [FIX] Desktop: the 15 text labels that were 11 pt are 12 pt, the floor the accessibility review asked for. Layouts may shift by a pixel or two.
 - [FIX] Web: the search box and the route start and destination fields have accessible names. They had only placeholder text.
 - [FIX] Web: "Stop sharing" on the share sheet and the Revoke button on a sharing row ask before they stop a share, as saving a wider share already does. The map's SOS button is announced as "SOS, emergency alert", so the visible word is part of its name. The service worker cache moves to v15 so open clients load the change.

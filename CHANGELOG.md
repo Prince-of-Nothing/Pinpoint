@@ -41,6 +41,7 @@ The per-item flagged list for this release is in
 - [SECURITY] Auth: guesses at the current password in the password change and the email change share one limit per account: ten per 15 minutes, counted before any guess is checked. A refused request learns nothing about the password it sent. Audit M4.
 
 ### Fixed
+- [FIX] Web: stopping a share from its row can be undone for five seconds. The undo starts the share again with the same friend, direction, precision, label and pause state. A share that had already run out is not offered an undo. The service worker cache moves to v17. Accessibility review I-2.
 - [FIX] Desktop: the Today screen's map-centre label shows three decimals instead of five, and an empty trail offers a Go to Map button. The note still saves the exact centre. Accessibility review I-14 and I-15.
 - [FIX] Desktop: the 15 text labels that were 11 pt are 12 pt, the floor the accessibility review asked for. Layouts may shift by a pixel or two.
 - [FIX] Web: the search box and the route start and destination fields have accessible names. They had only placeholder text.

@@ -117,6 +117,7 @@ pub(crate) fn append_clear_cookies(resp: &mut axum::response::Response) {
 /// A server-made token as a header value. Tokens and cookies are ASCII by
 /// construction, so a failure is a server bug: the handler answers 500 instead
 /// of panicking, and hands out no session.
+#[allow(clippy::result_large_err)] // axum::Response is the error type by design
 pub(super) fn token_header(value: &str) -> Result<HeaderValue, axum::response::Response> {
     HeaderValue::from_str(value).map_err(|_| {
         error_with_status(
@@ -128,6 +129,7 @@ pub(super) fn token_header(value: &str) -> Result<HeaderValue, axum::response::R
 }
 
 /// The CSRF header and the `Set-Cookie` header of a session response.
+#[allow(clippy::result_large_err)] // axum::Response is the error type by design
 fn session_headers(
     csrf: &str,
     cookie: &str,

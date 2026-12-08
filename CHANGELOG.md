@@ -12,6 +12,8 @@ The per-item flagged list for this release is in
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-08
+
 ### Added
 - [FEATURE] Live updates: messages and friends' locations arrive as server-sent events (`/api/v1/messages/stream`, `/api/v1/locations/stream`), so the web and native apps no longer poll every 5 to 30 seconds. The timers remain as a fallback while a stream is down. See ADR 0030.
 - [FEATURE] Sharing: while any share is active, the Sharing screen and the web "Who can see me" card say how many people can see your location now. The line is hidden when nobody can.

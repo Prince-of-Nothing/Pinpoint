@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Pinpoint API",
-    "version": "3.1.1",
+    "version": "4.0.0",
     "description": "The HTTP API of the Pinpoint server, generated from the routes the server registers. Signed-in calls use the session cookie (`session_id`, or `__Host-pinpoint_session` over HTTPS). Requests that change data also send the `X-CSRF-Token` header that the sign-in response returned. Every error uses the envelope `{\"error\": {\"code\": ..., \"message\": ...}}`; a body over 1 MiB is refused with 413 and a request over 30 seconds with 408 in that envelope. Response bodies are described only as JSON objects: the handler is the reference for their fields."
   },
   "paths": {

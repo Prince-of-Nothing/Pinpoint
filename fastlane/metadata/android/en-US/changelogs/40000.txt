@@ -1,0 +1,5 @@
+Version 4.0.0
+* An admin password reset is flagged until you choose your own password.
+* Signing out, changing your password and revoking a session stay revoked after a reload.
+* Friend requests and account changes are saved before they are shown as done.
+* Dependency security fix in the JSON parser.

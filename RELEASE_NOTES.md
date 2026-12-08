@@ -1,3 +1,27 @@
+# Pinpoint 4.0.0 - Release Notes
+
+**Version:** `4.0.0` (from `3.1.1`) - **Status:** Major release for publishing. It hardens
+accounts, sessions and friend requests, and it moves the sign-in and admin code to
+checked, fail-closed paths.
+
+**Database:** this release adds migrations 23 and 24. Run `pinpoint-migrate` with the
+`pinpoint_migrator` role before the services start. A service refuses to start on a
+schema that is behind.
+
+**Highlights**
+- An administrator's temporary password is flagged on the account until the person
+  chooses their own. The desktop, Android and web apps say so, and the admin list shows it.
+- Revoking a session removes its database row first. A revoked session stays revoked on
+  the next reload. Sign-out, password change, session revoke and admin reset answer 503
+  when the database refuses, instead of reporting success.
+- Admin account changes, password resets and friend requests save before memory changes.
+  A change that was not saved is not shown as done.
+- A server panic no longer leaves a broken lock behind. Later requests keep working.
+- The web client's `innerHTML` sites are reviewed and tested against unescaped input.
+- Dependency fix: `serde_json` 1.0.157 (two RustSec advisories).
+
+The full list is in the `4.0.0` section of [CHANGELOG.md](./CHANGELOG.md).
+
 # Pinpoint 3.1.1 - Release Notes
 
 **Version:** `3.1.1` (from `3.1.0`) - **Status:** Patch release. It fixes sign-in on

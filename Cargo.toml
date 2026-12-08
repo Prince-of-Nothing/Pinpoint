@@ -1,6 +1,6 @@
 [package]
 name = "pinpoint-desktop"
-version = "3.1.1"
+version = "4.0.0"
 edition = "2021"
 description = "Privacy-first location-sharing platform in pure Rust: multiplatform client + API server (desktop + Android + iOS, OSM maps)"
 publish = false
@@ -92,7 +92,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json"] }
 url = "2.5"
 regex = "1"
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 # GPX and KML import/export for tracks. The parser reads elements and the five
 # predefined entities only: DTD entity declarations are never expanded.
 quick-xml = "0.41"
@@ -232,7 +232,7 @@ getrandom04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
 [dev-dependencies]
 tokio = { version = "1.0", features = ["macros", "rt-multi-thread"] }
 tempfile = "3.6"
-tower = { version = "0.4", features = ["util"] }
+tower = { version = "0.5", features = ["util"] }
 
 # Multiplatform targets (see the wiki SDLC-06 technical requirements page):
 # - Desktop: `cargo build --locked` (Windows/Linux/macOS)

@@ -20,8 +20,10 @@ The per-item flagged list for this release is in
 - [INFRA] CI: the web-tests job runs every browser-free file in `web/app/test`. It used to be 23 hand-written steps plus a guard that failed on an unlisted file. A new test file now runs without an edit to `ci.yml`; `route-ui.mjs` and `search-ui.mjs` still need a browser and run nowhere yet.
 - [DOCS] Testing and security: `docs/TESTING.md` lists the newer checks and says that no CI job runs the Postgres tests, which skip themselves without `PINPOINT_TEST_PG_ADMIN_URL`. The threat model's session timeout (F-13) and the deployment checklist now match the 30-minute compose default, and `DEPLOYMENT.md` says what a malformed setting does.
 - [DOCS] README: the privacy bullet lists the outside requests the app makes (map tiles, search, routing and the opt-out release check), as `web/privacy.html` does, instead of saying the release check is the only one.
+- [DOCS] Quick start: `QUICKSTART.md` describes the Rust stack. It used to describe a Go backend on port 8000, an nginx client, a Python profile and a 1.0.0 release, and it told friends to open the server over plain HTTP, which the apps refuse.
 
 ### Fixed
+- [FIX] Build: with several binaries in the package, a bare `cargo run` stopped with "could not determine which binary to run", so `cargo run -- --backend <URL>` (in the README and QUICKSTART) failed. `default-run` now names `pinpoint-desktop`.
 - [INFRA] Tests: the ignored live API test targets the Rust server and the demo seed from `scripts/demo.ps1`. It used to target a Go backend that is no longer in the repo, with accounts that no longer exist. It passes against the demo server.
 - [FIX] Server: an unknown path or a wrong method gets the same JSON error as every other failure (`not_found` or `method_not_allowed`), not an empty 404 or 405. The request ID is echoed on those answers too, on every service.
 - [INFRA] Tests: the Markdown link check reads the files git tracks, so an untracked scratch folder in the checkout no longer fails the gate. The folder walk stays as the fallback without git.

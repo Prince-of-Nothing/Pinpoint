@@ -4,6 +4,9 @@ version = "4.0.0"
 edition = "2021"
 description = "Privacy-first location-sharing platform in pure Rust: multiplatform client + API server (desktop + Android + iOS, OSM maps)"
 publish = false
+# With several binaries in the package, a bare `cargo run` needs this key. The desktop
+# client is the one the docs run that way (`cargo run -- --backend <URL>`).
+default-run = "pinpoint-desktop"
 
 [lib]
 name = "pinpoint_desktop"

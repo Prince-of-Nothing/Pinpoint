@@ -9,7 +9,7 @@
 pub async fn shutdown_signal() {
     let ctrl_c = async {
         if let Err(error) = tokio::signal::ctrl_c().await {
-            eprintln!("could not listen for Ctrl-C: {error}");
+            tracing::error!(%error, "could not listen for Ctrl-C");
             std::future::pending::<()>().await;
         }
     };
@@ -22,7 +22,7 @@ pub async fn shutdown_signal() {
                 stream.recv().await;
             }
             Err(error) => {
-                eprintln!("could not listen for SIGTERM: {error}");
+                tracing::error!(%error, "could not listen for SIGTERM");
                 std::future::pending::<()>().await;
             }
         }
@@ -34,5 +34,5 @@ pub async fn shutdown_signal() {
         () = ctrl_c => {}
         () = terminate => {}
     }
-    eprintln!("shutdown requested: finishing requests already in flight");
+    tracing::info!("shutdown requested: finishing requests already in flight");
 }

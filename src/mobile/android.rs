@@ -80,6 +80,5 @@ pub extern "C" fn android_main(app_handle: winit::platform::android::activity::A
     if let Err(e) = launch_android_ui(app_handle) {
         crate::crash::capture_startup_error(&format!("Android launch failed: {e}"));
         tracing::error!(error = %e, "Android launch failed");
-        eprintln!("Android launch failed: {e}");
     }
 }

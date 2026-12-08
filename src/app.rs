@@ -243,7 +243,9 @@ impl PinpointApp {
             pending_mutations: Arc::new(Mutex::new(Vec::new())),
             state_context: Arc::new(Mutex::new(StateContext::new())),
             rate_limiter: Arc::new(Mutex::new(RateLimiter::with_defaults())),
-            audit_logger: Arc::new(AuditLogger::with_console()),
+            // No console sink: the desktop app's audit events name the signed-in account by
+            // email, and a console or log line would copy that address out of the app.
+            audit_logger: Arc::new(AuditLogger::new()),
             key_manager: Arc::new(key_manager),
             keychain_passphrase_dir,
             message_identity: Arc::new(Mutex::new(None)),

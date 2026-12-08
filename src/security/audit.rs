@@ -168,7 +168,9 @@ impl AuditLogger {
         }
         for sink in &self.sinks {
             if let Err(e) = sink.write(event) {
-                eprintln!("[AUDIT] Failed to write audit event: {e}");
+                // The event itself is not repeated here: it names the account, and this line
+                // may end up in a log file.
+                tracing::warn!(error = %e, "failed to write an audit event");
             }
         }
     }

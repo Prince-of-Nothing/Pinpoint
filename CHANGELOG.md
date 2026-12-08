@@ -15,6 +15,7 @@ The per-item flagged list for this release is in
 ### Added
 - [FEATURE] Desktop: `pinpoint-desktop --version` (or `-V`) prints the version and exits; `--help` lists it.
 - [INFRA] Server: `PINPOINT_DB_MAX_CONNECTIONS`, `PINPOINT_DB_ACQUIRE_TIMEOUT_SECS` and `PINPOINT_DB_STATEMENT_TIMEOUT_MS` set the database pool size, the wait for a free connection and a statement limit. The defaults are the old ones (10 connections, 5 seconds, no statement limit), and a malformed value stops the start.
+- [INFRA] Tests: `tests/csrf_routes.rs` sends every state-changing `/api/` route a write with a valid session and no CSRF token, and expects a refusal. The routes are read from the source, so a new write route is covered without an edit to the test. The route reader moved to `tests/support/routes.rs`, which the API reference test also uses.
 
 ### Changed
 - [INFRA] Server and mobile: the shutdown messages, the audit-write failure and the Android launch error go through the logging module instead of stderr. The Android error was printed twice.

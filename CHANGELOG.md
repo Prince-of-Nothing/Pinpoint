@@ -20,6 +20,7 @@ The per-item flagged list for this release is in
 ### Changed
 - [INFRA] Lints: the QR code module no longer allows every clippy lint. Its three small style findings are fixed, and only the two index-loop lints remain, each with its reason. The unexplained allows elsewhere now carry a reason, and the unused `PgRepository::from_pool` is removed.
 - [DOCS] Security and deployment: the hardening checklist in `docs/SECURITY.md` names the evidence for each ticked item and is the one list; `DEPLOYMENT.md` section 4 points to it and keeps the operator steps.
+- [DOCS] Setup and troubleshooting: removed advice for things this repository does not have (the `WEBGPU_BACKEND` variable, `get_msvc.py`, the Podman and mock-API setups, and links to `USER_GUIDE.md` and `END_OF_SERVICE.md`). The lock-file advice no longer suggests `cargo update`. `SETUP.md` describes the desktop build and points Android and iOS to their own docs. The section numbers are fixed.
 - [DOCS] Release: `DEPLOYMENT.md` has a release checklist. It names the version metadata check, the release workflow and its tagging rule, and the Postgres tests that are run by hand.
 - [INFRA] Tests: `tests/changelog_flags.rs` fails when a bullet under `[Unreleased]` has no type flag.
 - [INFRA] Server and mobile: the shutdown messages, the audit-write failure and the Android launch error go through the logging module instead of stderr. The Android error was printed twice.

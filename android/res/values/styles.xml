@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      GameActivity extends AppCompatActivity, and AppCompatActivity refuses a
+      theme that is not AppCompat-based, so the window theme is AppCompat here.
+    -->
+    <style name="Theme.Pinpoint" parent="Theme.AppCompat.NoActionBar" />
+</resources>

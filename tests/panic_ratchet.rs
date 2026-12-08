@@ -23,8 +23,6 @@ const ALLOWED: &[(&str, usize)] = &[
     ("src/security/password.rs", 3),
     // HMAC key setup, infallible for any key length.
     ("src/security/signing.rs", 1),
-    // Cookie values built from server-made session ids (to be made fallible).
-    ("src/server/oauth_handlers.rs", 2),
     // Startup fail-fast on bad encryption configuration, and a fixed-length key check.
     ("src/server/state/mod.rs", 5),
     // HMAC key setup, infallible for any key length.

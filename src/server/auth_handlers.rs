@@ -117,7 +117,7 @@ pub(crate) fn append_clear_cookies(resp: &mut axum::response::Response) {
 /// A server-made token as a header value. Tokens and cookies are ASCII by
 /// construction, so a failure is a server bug: the handler answers 500 instead
 /// of panicking, and hands out no session.
-fn token_header(value: &str) -> Result<HeaderValue, axum::response::Response> {
+pub(super) fn token_header(value: &str) -> Result<HeaderValue, axum::response::Response> {
     HeaderValue::from_str(value).map_err(|_| {
         error_with_status(
             StatusCode::INTERNAL_SERVER_ERROR,

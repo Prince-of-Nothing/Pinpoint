@@ -41,11 +41,12 @@ pub async fn start(
         return oauth_error("provider_unknown");
     };
     let secure = request_is_secure(&headers, &uri);
+    let cookie = match super::auth_handlers::token_header(&state_cookie(&token, secure)) {
+        Ok(value) => value,
+        Err(failure) => return failure,
+    };
     let mut resp = Redirect::to(&url).into_response();
-    resp.headers_mut().append(
-        header::SET_COOKIE,
-        state_cookie(&token, secure).parse().unwrap(),
-    );
+    resp.headers_mut().append(header::SET_COOKIE, cookie);
     resp
 }
 
@@ -352,11 +353,12 @@ async fn github_identity(
 }
 
 fn signed_in(session_id: &str, secure: bool) -> Response {
+    let cookie = match super::auth_handlers::token_header(&session_cookie(session_id, secure)) {
+        Ok(value) => value,
+        Err(failure) => return failure,
+    };
     let mut resp = Redirect::to("/").into_response();
-    resp.headers_mut().append(
-        header::SET_COOKIE,
-        session_cookie(session_id, secure).parse().unwrap(),
-    );
+    resp.headers_mut().append(header::SET_COOKIE, cookie);
     resp.headers_mut().append(
         header::SET_COOKIE,
         HeaderValue::from_static(clear_state_cookie()),

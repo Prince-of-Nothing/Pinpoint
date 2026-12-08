@@ -60,7 +60,10 @@ function New-VerifyFixture {
     $tileDir = Join-Path $Dir "valhalla_tiles/0/000/000"
     New-Item -ItemType Directory -Force -Path $tileDir | Out-Null
     Set-Content -Path (Join-Path $tileDir "000.gph") -Value "gph" -NoNewline
-    & tar -cf $tar -C $Dir "valhalla_tiles"
+    # Run tar from inside the folder with a plain name: GNU tar (first on PATH with Git for
+    # Windows) reads a "C:" in an argument as a remote host and fails on an absolute path.
+    Push-Location $Dir
+    try { & tar -cf "moldova-valhalla.tar" "valhalla_tiles" } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw "fixture tar failed" }
 
     $graph = Join-Path $Dir "moldova.graph.bin"

@@ -125,7 +125,9 @@ if (-not $valhalla) {
     Write-Host "routing: skipped"
 } else {
     $valhallaPath = Join-Path $PackDir $valhalla.name
-    $entries = & tar -tf $valhallaPath 2>&1
+    # Listed from its own folder by plain name: GNU tar reads a "C:" in an argument as a remote host.
+    Push-Location (Split-Path -Parent $valhallaPath)
+    try { $entries = & tar -tf (Split-Path -Leaf $valhallaPath) 2>&1 } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw "routing tar unreadable: $entries" }
     if (-not ($entries | Where-Object { $_ -match '\.gph$' })) { throw "routing tar has no .gph tiles" }
     Write-Host "routing: ok"

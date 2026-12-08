@@ -72,6 +72,35 @@ function Invoke-Cargo {
     }
 }
 
+# Deletes the Pinpoint package's own build outputs from the gate's target directory, so the
+# tests link a fresh build. Cargo once kept linking an older build of this package (the sign-in
+# limit tests then ran pre-M3 code), and the failures looked like real regressions. Only the
+# package's artifacts go; external crates stay cached, so the rebuild is just this package.
+# Refuses to run while cargo or rustc is active, since a removed file could be in use.
+function Clear-StalePinpointBuilds {
+    if (Get-Process -Name cargo, rustc -ErrorAction SilentlyContinue) {
+        throw "cargo or rustc is running; stop it before the gate clears stale Pinpoint builds"
+    }
+    $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root "target" }
+    foreach ($buildProfile in @("debug", "release")) {
+        $base = Join-Path $target $buildProfile
+        if (-not (Test-Path $base)) { continue }
+        $removed = 0
+        foreach ($folder in @("deps", ".fingerprint", "incremental", "build")) {
+            $dir = Join-Path $base $folder
+            if (-not (Test-Path $dir)) { continue }
+            Get-ChildItem -LiteralPath $dir -Filter "*pinpoint*" -Force -ErrorAction SilentlyContinue |
+                ForEach-Object {
+                    Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction Stop
+                    $removed++
+                }
+        }
+        Write-Host "cleared $removed Pinpoint build entries from $base"
+    }
+    # Clear any exit code left by an earlier native command, so the step is judged on its own.
+    $global:LASTEXITCODE = 0
+}
+
 function Assert-TestFile([string]$RelativePath) {
     $path = Join-Path $root $RelativePath
     if (-not (Test-Path $path)) {
@@ -98,6 +127,10 @@ if (-not $env:NODE_PATH) {
 }
 
 if (-not $SkipRust) {
+    # Four parallel jobs, not one per core: on the owner's 12-core PC a full parallel build exhausted
+    # the paging file mid-link (os error 1455), and rustc then reported false type errors.
+    if (-not $env:CARGO_BUILD_JOBS) { $env:CARGO_BUILD_JOBS = "4" }
+    Invoke-GateStep "Clear stale Pinpoint builds" { Clear-StalePinpointBuilds }
     Invoke-GateStep "Rust format" { Invoke-Cargo $root @("fmt", "--all", "--", "--check") }
     Invoke-GateStep "Rust clippy" { Invoke-Cargo $root @("clippy", "--all-targets", "--", "-D", "warnings") }
     Invoke-GateStep "Rust build" { Invoke-Cargo $root @("build", "--locked") }

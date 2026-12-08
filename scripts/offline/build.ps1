@@ -315,7 +315,8 @@ try {
         }
         $code = Invoke-NativeCommand { & docker run --rm --entrypoint valhalla_build_tiles -v "${workDir}:/data" $cfg.images.valhalla -c "/data/$Region-valhalla.json" "/data/$Region.osm.pbf" }
         if ($code -ne 0) { throw "valhalla_build_tiles failed" }
-        $code = Invoke-NativeCommand { & tar -C $workDir -cf $valhalla "valhalla_tiles" }
+        # Run from the work folder with plain names: GNU tar reads a "C:" in an argument as a remote host.
+        $code = Invoke-NativeCommand { Push-Location $workDir; try { & tar -cf (Split-Path -Leaf $valhalla) "valhalla_tiles" } finally { Pop-Location } }
         if ($code -ne 0) { throw "valhalla tar failed" }
     }
 

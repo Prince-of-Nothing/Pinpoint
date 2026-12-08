@@ -635,10 +635,7 @@ impl PinpointAppUI {
                         .desired_width(220.0),
                 );
             }
-            if ui
-                .button(RichText::new("Delete my account").color(theme::DANGER))
-                .clicked()
-            {
+            if theme::button(ui, "Delete my account", theme::ButtonVariant::Danger).clicked() {
                 let confirm = self.account.delete_confirm.trim().to_string();
                 if confirm != "DELETE" {
                     self.app

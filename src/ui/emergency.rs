@@ -51,20 +51,14 @@ impl PinpointAppUI {
                 });
             });
             ui.add_space(4.0);
-            let alert = egui::Button::new(
-                RichText::new("Send emergency alert")
-                    .strong()
-                    .color(theme::ACCENT_INK),
-            )
-            .fill(theme::DANGER)
-            .stroke(egui::Stroke::NONE);
             // The first tap only asks for confirmation. An alert goes to the
             // friends you share with and publishes your location, so it must not
             // fire on a single accidental tap.
             let confirm_id = egui::Id::new("emergency_confirming");
             let confirming = ui.data(|d| d.get_temp::<bool>(confirm_id).unwrap_or(false));
             if !confirming {
-                if ui.add(alert).clicked() {
+                if theme::button(ui, "Send emergency alert", theme::ButtonVariant::Danger).clicked()
+                {
                     ui.data_mut(|d| d.insert_temp(confirm_id, true));
                 }
             } else {
@@ -77,7 +71,9 @@ impl PinpointAppUI {
                 );
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    if ui.add(alert).clicked() {
+                    if theme::button(ui, "Send emergency alert", theme::ButtonVariant::Danger)
+                        .clicked()
+                    {
                         ui.data_mut(|d| d.insert_temp(confirm_id, false));
                         if let (Ok(lat), Ok(lon)) = (
                             self.emergency.lat.trim().parse::<f64>(),

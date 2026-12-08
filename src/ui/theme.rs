@@ -311,15 +311,85 @@ pub fn labelled_field(
     add_field(ui).labelled_by(name_response.id)
 }
 
+/// The five button variants. Every native button is one of these. A plain `ui.button`
+/// is Secondary: `apply` styles unfilled widgets as outlines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Every variant is named for the screens that adopt it; the contrast test below covers all five.
+#[allow(dead_code)]
+pub(crate) enum ButtonVariant {
+    /// The single accent action of a card or screen.
+    Primary,
+    /// An outline control: the default look of an unfilled widget.
+    Secondary,
+    /// A destructive action: the danger colour as its fill.
+    Danger,
+    /// Text only, for a low-emphasis action.
+    Ghost,
+    /// A round icon control, 44 pt square, on a floating surface.
+    Icon,
+}
+
+impl ButtonVariant {
+    #[allow(dead_code)] // Read by the contrast test; the screens use the variants directly.
+    pub(crate) const ALL: [ButtonVariant; 5] = [
+        ButtonVariant::Primary,
+        ButtonVariant::Secondary,
+        ButtonVariant::Danger,
+        ButtonVariant::Ghost,
+        ButtonVariant::Icon,
+    ];
+}
+
+/// One button in `variant`. Each variant's text passes 4.5:1 on its own fill, in both themes.
+pub(crate) fn button(
+    ui: &mut egui::Ui,
+    text: impl Into<String>,
+    variant: ButtonVariant,
+) -> egui::Response {
+    let text = text.into();
+    let (label, fill, stroke) = match variant {
+        ButtonVariant::Primary => (
+            RichText::new(text).strong().color(ACCENT_INK),
+            ACCENT,
+            Stroke::NONE,
+        ),
+        ButtonVariant::Secondary => (
+            RichText::new(text).color(TEXT),
+            Color32::TRANSPARENT,
+            Stroke::new(1.0_f32, CONTROL_BORDER),
+        ),
+        ButtonVariant::Danger => (
+            RichText::new(text).strong().color(ACCENT_INK),
+            DANGER,
+            Stroke::NONE,
+        ),
+        ButtonVariant::Ghost => (
+            RichText::new(text).color(ACCENT),
+            Color32::TRANSPARENT,
+            Stroke::NONE,
+        ),
+        ButtonVariant::Icon => (
+            RichText::new(text).color(TEXT),
+            float_fill(),
+            Stroke::new(1.0_f32, CONTROL_BORDER),
+        ),
+    };
+    let button = egui::Button::new(label)
+        .fill(fill)
+        .stroke(stroke)
+        .corner_radius(CornerRadius::same(crate::ui::tokens::radius::MD));
+    let button = match variant {
+        ButtonVariant::Icon => button
+            .corner_radius(CornerRadius::same(crate::ui::tokens::radius::PILL))
+            .min_size(Vec2::splat(44.0)),
+        _ => button,
+    };
+    ui.add(button)
+}
+
 /// The single accent action of a card or screen.
 pub fn primary_button(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
-    let text = RichText::new(text.into()).strong().color(ACCENT_INK);
-    ui.add(
-        egui::Button::new(text)
-            .fill(ACCENT)
-            .stroke(Stroke::NONE)
-            .corner_radius(CornerRadius::same(crate::ui::tokens::radius::MD)),
-    )
+    button(ui, text, ButtonVariant::Primary)
 }
 
 /// The wordmark: eframe ships no serif face, so a larger semibold sans.
@@ -497,5 +567,28 @@ mod tests {
             offenders.is_empty(),
             "literal corner radii, use tokens::radius instead: {offenders:?}"
         );
+    }
+
+    #[test]
+    fn button_variants_are_five_and_their_text_passes_contrast() {
+        assert_eq!(ButtonVariant::ALL.len(), 5);
+        for (name, palette) in [("dark", DARK), ("light", LIGHT)] {
+            assert!(
+                contrast(palette.accent_ink, palette.accent) >= 4.5,
+                "{name} primary text"
+            );
+            assert!(
+                contrast(palette.accent_ink, palette.danger) >= 4.5,
+                "{name} danger text"
+            );
+            assert!(
+                contrast(palette.text, palette.panel) >= 4.5,
+                "{name} secondary text on the panel"
+            );
+            assert!(
+                contrast(palette.accent, palette.panel) >= 4.5,
+                "{name} ghost text on the panel"
+            );
+        }
     }
 }

@@ -86,15 +86,22 @@ input:focus {
   outline: none;
 }
 
-button {
+/* Buttons: one base for every button, then five variants (primary, secondary, danger,
+   ghost, icon). Legacy classes join a variant's selector list below, so a button looks
+   the same whichever class it carries. Layout classes keep their own rules. */
+button,
+.btn {
+  min-height: 44px;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   border: 1px solid transparent;
   background: var(--accent);
   color: var(--accent-ink);
   font-weight: 650;
   cursor: pointer;
 }
+.btn--primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.btn--ghost { background: transparent; color: var(--accent); border-color: transparent; }
 
 button:focus-visible,
 input:focus-visible,
@@ -103,7 +110,8 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
-button.secondary { background: transparent; color: var(--text); border-color: var(--border); }
+button.secondary,
+.btn--secondary { background: transparent; color: var(--text); border-color: var(--control-border); }
 button:hover { filter: brightness(1.05); }
 
 .row { display: flex; gap: var(--space-2); flex-wrap: wrap; }
@@ -383,7 +391,9 @@ button:hover { filter: brightness(1.05); }
 
 .danger-zone p { margin: var(--space-2) 0; }
 
-button.danger {
+button.danger,
+.sos-button,
+.btn--danger {
   background: var(--danger);
   border-color: var(--danger);
   color: var(--accent-ink);
@@ -550,7 +560,8 @@ body:has(#app-panel:not(.hidden)) #session-bar {
 }
 .search-form input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.icon-btn {
+.icon-btn,
+.btn--icon {
   width: 44px;
   height: 44px;
   display: grid;

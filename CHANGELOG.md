@@ -13,6 +13,7 @@ The per-item flagged list for this release is in
 ## [Unreleased]
 
 ### Added
+- [FEATURE] UI: one button system with five variants (primary, secondary, danger, ghost, icon), on the web and natively. Legacy web button classes share the variant styles, the focus ring is a 2 px accent ring, and the danger actions (emergency alert, delete account) use the danger fill.
 - [FEATURE] Desktop: `pinpoint-desktop --version` (or `-V`) prints the version and exits; `--help` lists it.
 - [INFRA] Server: `PINPOINT_DB_MAX_CONNECTIONS`, `PINPOINT_DB_ACQUIRE_TIMEOUT_SECS` and `PINPOINT_DB_STATEMENT_TIMEOUT_MS` set the database pool size, the wait for a free connection and a statement limit. The defaults are the old ones (10 connections, 5 seconds, no statement limit), and a malformed value stops the start.
 - [INFRA] Tests: `tests/csrf_routes.rs` sends every state-changing `/api/` route a write with a valid session and no CSRF token, and expects a refusal. The routes are read from the source, so a new write route is covered without an edit to the test. The route reader moved to `tests/support/routes.rs`, which the API reference test also uses.

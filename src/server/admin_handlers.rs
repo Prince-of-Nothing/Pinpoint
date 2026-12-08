@@ -303,24 +303,16 @@ pub async fn reset_password(
         password,
         crate::security::password::DEFAULT_ITERS,
     );
+    // Save first, then change memory: a reset that failed to save must not leave the
+    // new password working in memory only.
     let handle = {
-        let mut store = state
+        let store = state
             .store
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(user) = store.users.iter_mut().find(|u| u.id == id) else {
+        let Some(user) = store.users.iter().find(|u| u.id == id) else {
             return error_envelope("USER_NOT_FOUND", "User not found.");
         };
-        user.password_hash = Some(hash.clone());
-        user.must_change_password = true;
-        user.admin_reset_pending = true;
-        user.failed_login_attempts = 0;
-        user.locked_until = None;
-        if reset_mfa {
-            user.totp_secret = None;
-            user.mfa_enabled = false;
-            user.mfa_last_step = 0;
-        }
         super::usernames::effective(user)
     };
     if !state.sql_reset_user_auth(id, &hash, reset_mfa).await {
@@ -328,6 +320,24 @@ pub async fn reset_password(
             "STORAGE_UNAVAILABLE",
             "Password could not be reset. Try again.",
         );
+    }
+    {
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(user) = store.users.iter_mut().find(|u| u.id == id) {
+            user.password_hash = Some(hash.clone());
+            user.must_change_password = true;
+            user.admin_reset_pending = true;
+            user.failed_login_attempts = 0;
+            user.locked_until = None;
+            if reset_mfa {
+                user.totp_secret = None;
+                user.mfa_enabled = false;
+                user.mfa_last_step = 0;
+            }
+        }
     }
     // The old sessions must not outlive the reset: if they cannot be revoked, say so.
     if !state.delete_user_sessions(id).await {

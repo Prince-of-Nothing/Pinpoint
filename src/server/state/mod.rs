@@ -260,12 +260,96 @@ pub fn validate_security_env(get: impl Fn(&str) -> Option<String>) -> Result<(),
     sessions::parse_max_days(get("PINPOINT_SESSION_MAX_DAYS").as_deref())?;
     parse_trust_proxy(get("TRUST_PROXY").as_deref())?;
     parse_data_key(get("DATA_ENCRYPTION_KEY").as_deref())?;
+    parse_pool_settings(&get)?;
     Ok(())
+}
+
+/// Database pool settings for the server. The defaults are sqlx's own limit of ten
+/// connections, a five-second wait for a free one, and no statement limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PoolSettings {
+    pub max_connections: u32,
+    pub acquire_timeout_secs: u64,
+    /// Longest a statement may run, in milliseconds. Zero means no limit.
+    pub statement_timeout_ms: u64,
+}
+
+/// Read the `PINPOINT_DB_*` pool settings. A malformed value stops the start, as the other
+/// startup settings do, so a typo cannot quietly change the pool size or the timeouts.
+pub fn parse_pool_settings(get: impl Fn(&str) -> Option<String>) -> Result<PoolSettings, String> {
+    let max_connections = whole_number(
+        get("PINPOINT_DB_MAX_CONNECTIONS").as_deref(),
+        "PINPOINT_DB_MAX_CONNECTIONS",
+        "connections",
+        1,
+        200,
+        10,
+    )?;
+    let acquire_timeout_secs = whole_number(
+        get("PINPOINT_DB_ACQUIRE_TIMEOUT_SECS").as_deref(),
+        "PINPOINT_DB_ACQUIRE_TIMEOUT_SECS",
+        "seconds",
+        1,
+        300,
+        5,
+    )?;
+    let statement_timeout_ms = whole_number(
+        get("PINPOINT_DB_STATEMENT_TIMEOUT_MS").as_deref(),
+        "PINPOINT_DB_STATEMENT_TIMEOUT_MS",
+        "milliseconds",
+        0,
+        3_600_000,
+        0,
+    )?;
+    Ok(PoolSettings {
+        max_connections: max_connections as u32,
+        acquire_timeout_secs: acquire_timeout_secs as u64,
+        statement_timeout_ms: statement_timeout_ms as u64,
+    })
+}
+
+fn whole_number(
+    raw: Option<&str>,
+    name: &str,
+    unit: &str,
+    min: i64,
+    max: i64,
+    default: i64,
+) -> Result<i64, String> {
+    let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(default);
+    };
+    match raw.parse::<i64>() {
+        Ok(number) if (min..=max).contains(&number) => Ok(number),
+        _ => Err(format!(
+            "{name} must be a whole number of {unit} from {min} to {max}, got {raw:?}. Unset it to use the default of {default}."
+        )),
+    }
+}
+
+/// Pool options for the server's database. Each new connection runs the statement timeout
+/// when one is set, so a runaway query ends with an error instead of holding a connection.
+fn pool_options(settings: PoolSettings) -> sqlx::postgres::PgPoolOptions {
+    let statement_timeout_ms = settings.statement_timeout_ms;
+    sqlx::postgres::PgPoolOptions::new()
+        .max_connections(settings.max_connections)
+        .acquire_timeout(std::time::Duration::from_secs(
+            settings.acquire_timeout_secs,
+        ))
+        .after_connect(move |conn, _meta| {
+            Box::pin(async move {
+                if statement_timeout_ms > 0 {
+                    let statement = format!("SET statement_timeout = {statement_timeout_ms}");
+                    sqlx::query(&statement).execute(conn).await?;
+                }
+                Ok(())
+            })
+        })
 }
 
 #[cfg(test)]
 mod startup_settings_tests {
-    use super::{parse_trust_proxy, validate_security_env};
+    use super::{parse_pool_settings, parse_trust_proxy, validate_security_env, PoolSettings};
     use std::collections::HashMap;
 
     /// A stand-in for the process environment, built from name/value pairs.
@@ -308,12 +392,35 @@ mod startup_settings_tests {
             ("TRUST_PROXY", "on"),
             ("DATA_ENCRYPTION_KEY", "not base64 at all!"),
             ("DATA_ENCRYPTION_KEY", "AAAA"),
+            ("PINPOINT_DB_MAX_CONNECTIONS", "0"),
+            ("PINPOINT_DB_ACQUIRE_TIMEOUT_SECS", "301"),
+            ("PINPOINT_DB_STATEMENT_TIMEOUT_MS", "-1"),
         ];
         for (name, value) in bad_values {
             let error = validate_security_env(env(&[(name, value.to_string())]))
                 .expect_err("a malformed setting must stop the start");
             assert!(error.contains(name), "{error}");
         }
+    }
+
+    #[test]
+    fn pool_settings_default_when_unset_and_take_tuned_values() {
+        assert_eq!(
+            parse_pool_settings(env(&[])),
+            Ok(PoolSettings {
+                max_connections: 10,
+                acquire_timeout_secs: 5,
+                statement_timeout_ms: 0,
+            })
+        );
+        let tuned = parse_pool_settings(env(&[
+            ("PINPOINT_DB_MAX_CONNECTIONS", "25".to_string()),
+            ("PINPOINT_DB_STATEMENT_TIMEOUT_MS", "5000".to_string()),
+        ]))
+        .expect("valid pool settings");
+        assert_eq!(tuned.max_connections, 25);
+        assert_eq!(tuned.acquire_timeout_secs, 5);
+        assert_eq!(tuned.statement_timeout_ms, 5000);
     }
 
     #[test]
@@ -363,11 +470,10 @@ const DATABASE_CONNECT_ATTEMPTS: u32 = 5;
 /// When it still cannot connect, the process stops. Running in memory instead would
 /// accept writes, lose them at the next restart, and show every user a success. Unsetting
 /// `DATABASE_URL` is the deliberate way to run without persistence.
-async fn connect_or_refuse(database_url: &str) -> sqlx::PgPool {
+async fn connect_or_refuse(database_url: &str, settings: PoolSettings) -> sqlx::PgPool {
     let mut attempt = 1;
     loop {
-        let options =
-            sqlx::postgres::PgPoolOptions::new().acquire_timeout(std::time::Duration::from_secs(5));
+        let options = pool_options(settings);
         match options.connect(database_url).await {
             Ok(pool) => return pool,
             Err(error) if attempt < DATABASE_CONNECT_ATTEMPTS => {
@@ -561,7 +667,8 @@ impl AppState {
         if let Err(message) = check_data_key(std::env::var("DATA_ENCRYPTION_KEY").ok().as_deref()) {
             panic!("{message}");
         }
-        let pool = connect_or_refuse(&database_url).await;
+        let settings = refuse_to_start_on(parse_pool_settings(|name| std::env::var(name).ok()));
+        let pool = connect_or_refuse(&database_url, settings).await;
         let (oauth_clients, oauth_secrets, provider_endpoints) = default_oauth_clients();
         let app = AppState {
             store: Arc::new(Mutex::new(Store::new())),

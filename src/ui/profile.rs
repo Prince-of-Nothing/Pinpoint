@@ -42,7 +42,7 @@ impl PinpointAppUI {
             RichText::new(
                 "HTTPS is required for any server except localhost. Changing the server signs you out.",
             )
-            .size(12.0)
+            .size(crate::ui::tokens::type_scale::CAPTION)
             .color(theme::MUTED),
         );
     }
@@ -175,7 +175,7 @@ impl PinpointAppUI {
                     "At most once a day. Only GitHub's public releases feed is requested; no \
                      account, location or friend data is sent.",
                 )
-                .size(12.0)
+                .size(crate::ui::tokens::type_scale::CAPTION)
                 .color(theme::MUTED),
             );
         });
@@ -289,7 +289,7 @@ impl PinpointAppUI {
                         "Only while signed in. Latest location is overwritten; your private trail stays on your account. \
                          Android may stop the service when the app is force-stopped.",
                     )
-                    .size(12.0)
+                    .size(crate::ui::tokens::type_scale::CAPTION)
                     .color(theme::MUTED),
                 );
             });
@@ -306,7 +306,7 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             ui.label(
                 RichText::new("App lock (on-device PIN)")
-                    .size(14.0)
+                    .size(crate::ui::tokens::type_scale::LABEL)
                     .strong(),
             );
             if self.pin.enabled {
@@ -385,7 +385,7 @@ impl PinpointAppUI {
             }
             ui.label(
                 RichText::new("The PIN is stored only as an Argon2id hash on this device.")
-                    .size(12.0)
+                    .size(crate::ui::tokens::type_scale::CAPTION)
                     .color(theme::MUTED),
             );
             ui.label(
@@ -393,7 +393,7 @@ impl PinpointAppUI {
                     "Casual privacy lock only: it does not encrypt app data. The retry delay \
                      is persisted on this device, so force-stopping the app does not clear it.",
                 )
-                .size(12.0)
+                .size(crate::ui::tokens::type_scale::CAPTION)
                 .color(theme::MUTED),
             );
             #[cfg(target_os = "android")]
@@ -417,13 +417,13 @@ impl PinpointAppUI {
                         RichText::new(
                             "Fingerprint or face can unlock the app; the PIN remains the fallback.",
                         )
-                        .size(12.0)
+                        .size(crate::ui::tokens::type_scale::CAPTION)
                         .color(theme::MUTED),
                     );
                 } else {
                     ui.label(
                         RichText::new("No enrolled biometrics are available on this device.")
-                            .size(12.0)
+                            .size(crate::ui::tokens::type_scale::CAPTION)
                             .color(theme::MUTED),
                     );
                 }
@@ -433,7 +433,7 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             ui.label(
                 RichText::new("Two-factor authentication (TOTP)")
-                    .size(14.0)
+                    .size(crate::ui::tokens::type_scale::LABEL)
                     .strong(),
             );
             let (enabled, pending, pending_uri) = {
@@ -595,7 +595,7 @@ impl PinpointAppUI {
                 RichText::new(
                     "Send report uses the backend; Email report opens your mail app and works without a server.",
                 )
-                .size(12.0),
+                .size(crate::ui::tokens::type_scale::CAPTION),
             );
         });
         ui.add_space(8.0);
@@ -603,7 +603,7 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             ui.label(
                 RichText::new("Danger zone")
-                    .size(14.0)
+                    .size(crate::ui::tokens::type_scale::LABEL)
                     .strong()
                     .color(theme::DANGER),
             );

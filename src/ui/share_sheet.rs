@@ -212,7 +212,7 @@ impl super::PinpointAppUI {
                         ui.horizontal(|ui| {
                             ui.label(
                                 RichText::new(format!("Share with {}", sheet.friend_name))
-                                    .size(17.0)
+                                    .size(crate::ui::tokens::type_scale::BODY_LG)
                                     .strong(),
                             );
                             ui.with_layout(
@@ -234,7 +234,7 @@ impl super::PinpointAppUI {
                         });
                         ui.label(
                             RichText::new("Only what you allow below is shared with this friend.")
-                                .size(12.0)
+                                .size(crate::ui::tokens::type_scale::CAPTION)
                                 .color(muted),
                         );
                         ui.add_space(6.0);
@@ -301,7 +301,11 @@ impl super::PinpointAppUI {
                             }
                         });
                         ui.add_space(6.0);
-                        ui.label(RichText::new(&sheet.incoming).size(12.0).color(muted));
+                        ui.label(
+                            RichText::new(&sheet.incoming)
+                                .size(crate::ui::tokens::type_scale::CAPTION)
+                                .color(muted),
+                        );
                         ui.add_space(6.0);
                         ui.horizontal_wrapped(|ui| {
                             let save_button = ui.button("Save sharing");
@@ -326,7 +330,7 @@ impl super::PinpointAppUI {
                                 "Currently: {}",
                                 if sheet.enabled { "sharing" } else { "paused" }
                             ))
-                            .size(12.0)
+                            .size(crate::ui::tokens::type_scale::CAPTION)
                             .color(accent),
                         );
                     });

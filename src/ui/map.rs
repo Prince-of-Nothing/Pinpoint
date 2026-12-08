@@ -202,7 +202,11 @@ impl PinpointAppUI {
         theme::full_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(RichText::new(i18n::t(lang, key::MAP)).size(18.0).strong());
+                ui.label(
+                    RichText::new(i18n::t(lang, key::MAP))
+                        .size(crate::ui::tokens::type_scale::BODY_LG)
+                        .strong(),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if crate::platform::map_webview_supported() {
                         let visible = crate::platform::map_webview_visible();
@@ -237,7 +241,7 @@ impl PinpointAppUI {
                     }
                     ui.label(
                         RichText::new(format!("z{zoom}"))
-                            .size(12.0)
+                            .size(crate::ui::tokens::type_scale::CAPTION)
                             .color(theme::MUTED),
                     );
                     if ui.button("−").on_hover_text("Zoom out (-)").clicked() {
@@ -265,7 +269,7 @@ impl PinpointAppUI {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
                         RichText::new(crate::models::measure_label(&data.measure_points))
-                            .size(12.0)
+                            .size(crate::ui::tokens::type_scale::CAPTION)
                             .strong(),
                     );
                     if ui.button("Undo").clicked() {
@@ -1065,11 +1069,13 @@ impl PinpointAppUI {
                     ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                     ui.horizontal_wrapped(|ui| {
                         for (label, query) in CATEGORY_CHIPS {
-                            let button = egui::Button::new(RichText::new(label).size(13.0))
-                                .fill(theme::float_fill())
-                                .stroke(egui::Stroke::new(1.0_f32, border))
-                                .corner_radius(egui::CornerRadius::same(20))
-                                .min_size(egui::vec2(0.0, 40.0));
+                            let button = egui::Button::new(
+                                RichText::new(label).size(crate::ui::tokens::type_scale::LABEL),
+                            )
+                            .fill(theme::float_fill())
+                            .stroke(egui::Stroke::new(1.0_f32, border))
+                            .corner_radius(egui::CornerRadius::same(20))
+                            .min_size(egui::vec2(0.0, 40.0));
                             if ui.add(button).clicked() {
                                 chip_query = Some(query);
                             }
@@ -1410,7 +1416,9 @@ pub(crate) fn draw_mobile_map_search(
                             egui::TextEdit::singleline(query)
                                 .id(egui::Id::new(SEARCH_INPUT_ID))
                                 .hint_text("Search places…")
-                                .font(egui::FontId::proportional(15.0))
+                                .font(egui::FontId::proportional(
+                                    crate::ui::tokens::type_scale::BODY,
+                                ))
                                 .frame(false)
                                 .char_limit(120)
                                 .desired_width((ui.available_width() - 52.0).max(100.0)),
@@ -1489,7 +1497,7 @@ pub(crate) fn draw_publish_sheet_view(
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(i18n::t(lang, key::PUBLISH_MY_LOCATION))
-                                .size(16.0)
+                                .size(crate::ui::tokens::type_scale::BODY_LG)
                                 .strong(),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1575,7 +1583,11 @@ pub(crate) fn draw_place_sheet_view(
                 .inner_margin(egui::Margin::same(12))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(&place.short_name).size(18.0).strong());
+                        ui.label(
+                            RichText::new(&place.short_name)
+                                .size(crate::ui::tokens::type_scale::BODY_LG)
+                                .strong(),
+                        );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let close_button = ui.button("×");
                             if close_button.clicked() {
@@ -1592,7 +1604,7 @@ pub(crate) fn draw_place_sheet_view(
                     });
                     ui.label(
                         RichText::new(&place.display_name)
-                            .size(12.0)
+                            .size(crate::ui::tokens::type_scale::CAPTION)
                             .color(theme::MUTED),
                     );
                     ui.label(
@@ -1600,7 +1612,7 @@ pub(crate) fn draw_place_sheet_view(
                             "{} from map centre",
                             crate::ui::route::format_distance(distance_m)
                         ))
-                        .size(12.0)
+                        .size(crate::ui::tokens::type_scale::CAPTION)
                         .color(theme::MUTED),
                     );
                     ui.add_space(6.0);

@@ -65,7 +65,7 @@ impl PinpointAppUI {
                 // Compact wordmark: the desktop one is too tall for a phone row.
                 ui.label(
                     RichText::new("Pinpoint")
-                        .size(18.0)
+                        .size(crate::ui::tokens::type_scale::BODY_LG)
                         .strong()
                         .color(theme::TEXT),
                 );
@@ -97,7 +97,7 @@ impl PinpointAppUI {
             if self.app.is_offline_mode() {
                 ui.label(
                     RichText::new(i18n::t(lang, key::OFFLINE_MODE))
-                        .size(12.0)
+                        .size(crate::ui::tokens::type_scale::CAPTION)
                         .strong()
                         .color(theme::ACCENT),
                 );
@@ -136,7 +136,11 @@ impl PinpointAppUI {
                             .corner_radius(egui::CornerRadius::same(18))
                             .inner_margin(egui::Margin::symmetric(12, 6))
                             .show(ui, |ui| {
-                                ui.label(RichText::new(&user.email).size(12.0).color(theme::MUTED));
+                                ui.label(
+                                    RichText::new(&user.email)
+                                        .size(crate::ui::tokens::type_scale::CAPTION)
+                                        .color(theme::MUTED),
+                                );
                             });
                     }
                 } else {
@@ -145,7 +149,7 @@ impl PinpointAppUI {
                     }
                     ui.label(
                         RichText::new("Private location sharing for trusted friends")
-                            .size(12.0)
+                            .size(crate::ui::tokens::type_scale::CAPTION)
                             .color(theme::MUTED),
                     );
                 }
@@ -176,7 +180,7 @@ impl PinpointAppUI {
                 if offline {
                     ui.label(
                         RichText::new(i18n::t(lang, key::OFFLINE_MODE))
-                            .size(12.0)
+                            .size(crate::ui::tokens::type_scale::CAPTION)
                             .strong()
                             .color(theme::ACCENT),
                     );
@@ -242,7 +246,8 @@ impl PinpointAppUI {
                                     if ui
                                         .add(egui::Button::selectable(
                                             selected,
-                                            RichText::new(i18n::t(lang, key_str)).size(14.0),
+                                            RichText::new(i18n::t(lang, key_str))
+                                                .size(crate::ui::tokens::type_scale::LABEL),
                                         ))
                                         .clicked()
                                     {
@@ -256,7 +261,7 @@ impl PinpointAppUI {
             if ui
                 .add(egui::Button::selectable(
                     self.shell.nav_open,
-                    RichText::new("More ☰").size(14.0),
+                    RichText::new("More ☰").size(crate::ui::tokens::type_scale::LABEL),
                 ))
                 .clicked()
             {

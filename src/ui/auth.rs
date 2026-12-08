@@ -176,7 +176,7 @@ impl PinpointAppUI {
                     .show(ui, |ui| {
                         ui.label(
                             egui::RichText::new("Save your recovery code")
-                                .size(18.0)
+                                .size(crate::ui::tokens::type_scale::BODY_LG)
                                 .strong(),
                         );
                         ui.label(

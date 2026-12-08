@@ -239,7 +239,7 @@ fn avatar(ui: &mut egui::Ui, name: &str, friend_id: i64) {
         rect.center(),
         egui::Align2::CENTER_CENTER,
         crate::nicknames::initials(name),
-        egui::FontId::proportional(12.0),
+        egui::FontId::proportional(crate::ui::tokens::type_scale::CAPTION),
         egui::Color32::WHITE,
     );
 }

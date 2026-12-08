@@ -39,6 +39,7 @@ The per-item flagged list for this release is in
 - [SECURITY] Auth: guesses at the current password in the password change and the email change share one limit per account: ten per 15 minutes, counted before any guess is checked. A refused request learns nothing about the password it sent. Audit M4.
 
 ### Fixed
+- [FIX] UI: text sizes snap to one six-step type scale (12, 14, 15, 17, 20 and 26 pt or px), so nothing is below 12. Native sizes 11 pt and below become 12, and the web's odd rem sizes move to the nearest step.
 - [FIX] Web: the product stylesheets take every colour from the tokens. Amber becomes the `status-warning` token, sky and teal become the accent, and the route and search screens follow the app theme. A test fails on any colour literal outside `tokens.css` and the basemap illustration.
 - [FIX] Desktop: the 15 text labels that were 11 pt are 12 pt, the floor the accessibility review asked for. Layouts may shift by a pixel or two.
 - [FIX] Web: the search box and the route start and destination fields have accessible names. They had only placeholder text.

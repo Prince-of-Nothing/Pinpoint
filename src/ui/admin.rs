@@ -113,10 +113,13 @@ impl PinpointAppUI {
                                 ui.vertical(|ui| {
                                     ui.label(
                                         RichText::new(value[key].as_i64().unwrap_or(0).to_string())
-                                            .size(22.0)
+                                            .size(crate::ui::tokens::type_scale::TITLE)
                                             .strong(),
                                     );
-                                    ui.label(RichText::new(label).size(12.0));
+                                    ui.label(
+                                        RichText::new(label)
+                                            .size(crate::ui::tokens::type_scale::CAPTION),
+                                    );
                                 });
                             });
                     }
@@ -199,7 +202,7 @@ impl PinpointAppUI {
                 }
                 ui.label(
                     RichText::new("The user must change this temporary password at first sign-in.")
-                        .size(12.0)
+                        .size(crate::ui::tokens::type_scale::CAPTION)
                         .color(theme::MUTED),
                 );
             });
@@ -231,7 +234,7 @@ impl PinpointAppUI {
             RichText::new(
                 "A reset revokes the account's sessions and forces a password change at next sign-in.",
             )
-            .size(12.0)
+            .size(crate::ui::tokens::type_scale::CAPTION)
             .color(theme::MUTED),
         );
         ui.add_space(4.0);
@@ -271,17 +274,22 @@ impl PinpointAppUI {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(format!("#{id} {name}"));
                         ui.label(
-                            RichText::new(format!("{email} · @{username} · {auth}")).size(12.0),
+                            RichText::new(format!("{email} · @{username} · {auth}"))
+                                .size(crate::ui::tokens::type_scale::CAPTION),
                         );
                         if user["must_change_password"].as_bool().unwrap_or(false) {
                             ui.label(
                                 RichText::new("must change password")
-                                    .size(12.0)
+                                    .size(crate::ui::tokens::type_scale::CAPTION)
                                     .color(theme::ACCENT),
                             );
                         }
                         if user["mfa_enabled"].as_bool().unwrap_or(false) {
-                            ui.label(RichText::new("MFA").size(12.0).color(theme::SUCCESS));
+                            ui.label(
+                                RichText::new("MFA")
+                                    .size(crate::ui::tokens::type_scale::CAPTION)
+                                    .color(theme::SUCCESS),
+                            );
                         }
                         egui::ComboBox::from_id_salt(("admin_role", id))
                             .selected_text(&role)
@@ -384,9 +392,14 @@ impl PinpointAppUI {
                             entry.id, entry.actor_username, entry.action, entry.target
                         ));
                         if let Some(detail) = &entry.detail {
-                            ui.label(RichText::new(detail).size(12.0));
+                            ui.label(
+                                RichText::new(detail).size(crate::ui::tokens::type_scale::CAPTION),
+                            );
                         }
-                        ui.label(RichText::new(&entry.created_at).size(12.0));
+                        ui.label(
+                            RichText::new(&entry.created_at)
+                                .size(crate::ui::tokens::type_scale::CAPTION),
+                        );
                     });
                     ui.separator();
                 }
@@ -488,7 +501,9 @@ impl PinpointAppUI {
                             );
                         }
                     });
-                    ui.label(RichText::new(&report.message).size(12.0));
+                    ui.label(
+                        RichText::new(&report.message).size(crate::ui::tokens::type_scale::CAPTION),
+                    );
                     ui.separator();
                 }
             });

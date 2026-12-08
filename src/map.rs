@@ -273,7 +273,11 @@ pub fn render_map_with(
         if !minimal {
             ui.horizontal_wrapped(|ui| {
                 if !compact {
-                    ui.label(RichText::new("Map").size(18.0).strong());
+                    ui.label(
+                        RichText::new("Map")
+                            .size(crate::ui::tokens::type_scale::BODY_LG)
+                            .strong(),
+                    );
                     ui.add_space(8.0);
                 }
                 if ui.button("−").clicked() && state.map_zoom > 2 {
@@ -282,7 +286,7 @@ pub fn render_map_with(
                 ui.label(
                     RichText::new(format!("z{}", state.map_zoom))
                         .monospace()
-                        .size(12.0),
+                        .size(crate::ui::tokens::type_scale::CAPTION),
                 );
                 if ui.button("+").clicked() && state.map_zoom < 18 {
                     state.map_zoom += 1;
@@ -357,7 +361,7 @@ pub fn render_map_with(
             };
             ui.label(
                 RichText::new(format!("{lat:.5}, {lon:.5}"))
-                    .size(12.0)
+                    .size(crate::ui::tokens::type_scale::CAPTION)
                     .color(theme::MUTED),
             );
             if ui.button("Directions from here").clicked() {
@@ -531,7 +535,7 @@ pub fn render_map_with(
                     p,
                     egui::Align2::CENTER_CENTER,
                     label,
-                    egui::FontId::proportional(11.0),
+                    egui::FontId::proportional(crate::ui::tokens::type_scale::CAPTION),
                     theme::ACCENT_INK,
                 );
             }
@@ -688,7 +692,7 @@ pub fn render_map_with(
                     *point,
                     egui::Align2::CENTER_CENTER,
                     (index + 1).to_string(),
-                    egui::FontId::proportional(10.0),
+                    egui::FontId::proportional(crate::ui::tokens::type_scale::CAPTION),
                     theme::BG,
                 );
             }
@@ -721,7 +725,7 @@ pub fn render_map_with(
                 Pos2::new(x0, y - 6.0),
                 egui::Align2::LEFT_BOTTOM,
                 format_scale_meters(meters),
-                egui::FontId::proportional(10.0),
+                egui::FontId::proportional(crate::ui::tokens::type_scale::CAPTION),
                 ink,
             );
         }
@@ -739,20 +743,36 @@ pub fn render_map_with(
             // Legend
             ui.horizontal_wrapped(|ui| {
                 if !compact {
-                    ui.label(RichText::new("Legend:").size(12.0).strong());
+                    ui.label(
+                        RichText::new("Legend:")
+                            .size(crate::ui::tokens::type_scale::CAPTION)
+                            .strong(),
+                    );
                 }
-                ui.label(RichText::new("● Exact").size(12.0).color(theme::SUCCESS));
+                ui.label(
+                    RichText::new("● Exact")
+                        .size(crate::ui::tokens::type_scale::CAPTION)
+                        .color(theme::SUCCESS),
+                );
                 ui.label(
                     RichText::new("● Approximate")
-                        .size(12.0)
+                        .size(crate::ui::tokens::type_scale::CAPTION)
                         .color(theme::ACCENT),
                 );
-                ui.label(RichText::new("● City-only").size(12.0).color(theme::DANGER));
-                ui.label(RichText::new("● Saved").size(12.0).color(theme::MUTED));
+                ui.label(
+                    RichText::new("● City-only")
+                        .size(crate::ui::tokens::type_scale::CAPTION)
+                        .color(theme::DANGER),
+                );
+                ui.label(
+                    RichText::new("● Saved")
+                        .size(crate::ui::tokens::type_scale::CAPTION)
+                        .color(theme::MUTED),
+                );
                 if !compact {
                     ui.label(
                         RichText::new("Drag to pan, scroll to zoom")
-                            .size(11.0)
+                            .size(crate::ui::tokens::type_scale::CAPTION)
                             .color(theme::MUTED),
                     );
                 }
@@ -764,11 +784,11 @@ pub fn render_map_with(
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new("Map data © OpenStreetMap contributors (ODbL)")
-                    .size(12.0)
+                    .size(crate::ui::tokens::type_scale::CAPTION)
                     .color(theme::MUTED),
             );
             ui.hyperlink_to(
-                RichText::new(OSM_COPYRIGHT_URL).size(12.0),
+                RichText::new(OSM_COPYRIGHT_URL).size(crate::ui::tokens::type_scale::CAPTION),
                 OSM_COPYRIGHT_URL,
             );
         });
@@ -779,7 +799,10 @@ pub fn render_map_with(
     if !minimal {
         if all_locations.is_empty() {
             crate::ui::theme::card(ui, |ui| {
-                ui.label(RichText::new("No friend locations shared yet").size(14.0));
+                ui.label(
+                    RichText::new("No friend locations shared yet")
+                        .size(crate::ui::tokens::type_scale::LABEL),
+                );
             });
         } else if compact {
             egui::ScrollArea::vertical()
@@ -860,7 +883,10 @@ fn draw_location_list(
     bookmark_pins: &mut Vec<(String, f64, f64)>,
 ) {
     crate::ui::theme::card(ui, |ui| {
-        ui.label(RichText::new(format!("Locations: {}", locations.len())).size(14.0));
+        ui.label(
+            RichText::new(format!("Locations: {}", locations.len()))
+                .size(crate::ui::tokens::type_scale::LABEL),
+        );
 
         for loc in locations {
             let precision_color = match loc.precision_level.as_str() {
@@ -870,15 +896,16 @@ fn draw_location_list(
             };
 
             ui.horizontal(|ui| {
-                ui.label(RichText::new(&loc.user_name).size(13.0));
+                ui.label(RichText::new(&loc.user_name).size(crate::ui::tokens::type_scale::LABEL));
                 ui.add_space(50.0);
                 ui.label(
-                    RichText::new(format!("{:.4}, {:.4}", loc.latitude, loc.longitude)).size(12.0),
+                    RichText::new(format!("{:.4}, {:.4}", loc.latitude, loc.longitude))
+                        .size(crate::ui::tokens::type_scale::CAPTION),
                 );
                 ui.add_space(20.0);
                 ui.label(
                     RichText::new(&loc.precision_level)
-                        .size(12.0)
+                        .size(crate::ui::tokens::type_scale::CAPTION)
                         .color(precision_color),
                 );
             });
@@ -904,10 +931,14 @@ fn draw_location_list(
                         crate::models::compass_label(b),
                         loc.updated_at
                     ))
-                    .size(12.0)
+                    .size(crate::ui::tokens::type_scale::CAPTION)
                     .color(theme::MUTED),
                 );
-                ui.colored_label(fresh_color, RichText::new(format!("● {fresh}")).size(12.0));
+                ui.colored_label(
+                    fresh_color,
+                    RichText::new(format!("● {fresh}"))
+                        .size(crate::ui::tokens::type_scale::CAPTION),
+                );
                 if ui.button("★ Save").clicked() {
                     let store = crate::bookmarks::BookmarkStore::default_location();
                     store.add(&loc.user_name, loc.latitude, loc.longitude);

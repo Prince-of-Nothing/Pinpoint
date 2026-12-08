@@ -21,7 +21,7 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             ui.label(
                 RichText::new("Share Link / Check-In Token")
-                    .size(14.0)
+                    .size(crate::ui::tokens::type_scale::LABEL)
                     .strong(),
             );
             ui.add_space(4.0);
@@ -47,10 +47,14 @@ impl PinpointAppUI {
         if !qr_token.is_empty() {
             ui.add_space(8.0);
             theme::card(ui, |ui| {
-                ui.label(RichText::new("Scan to open this kiosk").size(12.0).strong());
+                ui.label(
+                    RichText::new("Scan to open this kiosk")
+                        .size(crate::ui::tokens::type_scale::CAPTION)
+                        .strong(),
+                );
                 let link = format!("pinpoint://kiosk?token={qr_token}");
                 super::qr::draw_qr(ui, &link, 180.0);
-                ui.label(RichText::new(link).size(12.0));
+                ui.label(RichText::new(link).size(crate::ui::tokens::type_scale::CAPTION));
                 if ui.button("Share link").clicked() {
                     self.share_text(ctx, &format!("pinpoint://kiosk?token={qr_token}"));
                 }

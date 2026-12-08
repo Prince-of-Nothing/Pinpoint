@@ -30,7 +30,7 @@
   border-radius: 0.75rem;
   background: var(--pr-bg);
   color: var(--pr-text);
-  font: 0.95rem/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: var(--type-body)/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 .pinpoint-route *,
@@ -71,7 +71,7 @@
   border-radius: 50%;
   background: var(--pr-panel);
   color: var(--pr-muted);
-  font-size: 0.75rem;
+  font-size: var(--type-caption);
   font-weight: 700;
 }
 
@@ -84,7 +84,7 @@
   display: block;
   margin: 0 0 0.2rem;
   color: var(--pr-muted);
-  font-size: 0.78rem;
+  font-size: var(--type-caption);
   font-weight: 600;
   letter-spacing: 0.02em;
 }
@@ -99,7 +99,7 @@
   background: var(--pr-panel);
   color: var(--pr-text);
   font: inherit;
-  font-size: 0.95rem;
+  font-size: var(--type-body);
 }
 
 .pinpoint-route__input::placeholder {
@@ -114,7 +114,7 @@
 .pinpoint-route__hint {
   margin: 0.2rem 0 0;
   color: var(--pr-muted);
-  font-size: 0.7rem;
+  font-size: var(--type-caption);
 }
 
 /* --- Profiles ------------------------------------------------------------- */
@@ -130,7 +130,7 @@
   padding: 0;
   margin-bottom: 0.3rem;
   color: var(--pr-muted);
-  font-size: 0.78rem;
+  font-size: var(--type-caption);
   font-weight: 600;
   letter-spacing: 0.02em;
 }
@@ -149,7 +149,7 @@
   background: transparent;
   color: var(--pr-muted);
   font: inherit;
-  font-size: 0.85rem;
+  font-size: var(--type-label);
   font-weight: 600;
   cursor: pointer;
 }
@@ -187,7 +187,7 @@
   background: var(--pr-accent);
   color: var(--pr-accent-ink);
   font: inherit;
-  font-size: 0.9rem;
+  font-size: var(--type-label);
   font-weight: 650;
   cursor: pointer;
 }
@@ -239,13 +239,13 @@
   border-radius: var(--pr-radius);
   background: var(--pr-danger-soft);
   color: var(--pr-danger);
-  font-size: 0.85rem;
+  font-size: var(--type-label);
 }
 
 .pinpoint-route__summary {
   margin: 0;
   color: var(--pr-text);
-  font-size: 0.92rem;
+  font-size: var(--type-body);
   font-weight: 650;
   letter-spacing: 0.01em;
 }
@@ -265,7 +265,7 @@
 
 .pinpoint-route__banner-kicker {
   color: var(--pr-accent);
-  font-size: 0.68rem;
+  font-size: var(--type-caption);
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -273,14 +273,14 @@
 
 .pinpoint-route__banner-text {
   color: var(--pr-text);
-  font-size: 1rem;
+  font-size: var(--type-body-lg);
   font-weight: 650;
   line-height: 1.35;
 }
 
 .pinpoint-route__banner-meta {
   color: var(--pr-muted);
-  font-size: 0.78rem;
+  font-size: var(--type-caption);
 }
 
 /* --- Turn-by-turn list ---------------------------------------------------- */
@@ -288,7 +288,7 @@
 .pinpoint-route__directions-title {
   margin: 0 0 0.35rem;
   color: var(--pr-muted);
-  font-size: 0.72rem;
+  font-size: var(--type-caption);
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -301,7 +301,7 @@
   overflow: auto;
   list-style: none;
   counter-reset: pinpoint-step;
-  font-size: 0.85rem;
+  font-size: var(--type-label);
 }
 
 .pinpoint-route__step {
@@ -324,7 +324,7 @@
   border-radius: 50%;
   background: var(--pr-panel);
   color: var(--pr-muted);
-  font-size: 0.68rem;
+  font-size: var(--type-caption);
   font-weight: 700;
 }
 
@@ -334,7 +334,7 @@
 
 .pinpoint-route__step-meta {
   color: var(--pr-muted);
-  font-size: 0.75rem;
+  font-size: var(--type-caption);
   white-space: nowrap;
 }
 

@@ -143,7 +143,7 @@ pub(crate) fn draw_tab_bar(
                                 rect.center() + egui::vec2(0.0, 13.0),
                                 egui::Align2::CENTER_CENTER,
                                 tab.label(),
-                                egui::FontId::proportional(14.0),
+                                egui::FontId::proportional(crate::ui::tokens::type_scale::LABEL),
                                 ink,
                             );
                             if let Some(badge) = unread_badge(tab, unread) {
@@ -153,7 +153,9 @@ pub(crate) fn draw_tab_bar(
                                     centre,
                                     egui::Align2::CENTER_CENTER,
                                     badge,
-                                    egui::FontId::proportional(11.0),
+                                    egui::FontId::proportional(
+                                        crate::ui::tokens::type_scale::CAPTION,
+                                    ),
                                     theme::ACCENT_INK,
                                 );
                             }
@@ -255,23 +257,27 @@ pub(crate) fn draw_people_switch(
             } else {
                 theme::TEXT
             };
-            let button =
-                egui::Button::new(RichText::new(label).size(14.0).strong().color(text_color))
-                    .fill(if selected {
-                        theme::ACCENT
-                    } else {
-                        theme::PANEL_2
-                    })
-                    .stroke(egui::Stroke::new(
-                        1.0_f32,
-                        if selected {
-                            theme::ACCENT
-                        } else {
-                            theme::BORDER
-                        },
-                    ))
-                    .min_size(egui::vec2(width, TAB_HEIGHT))
-                    .corner_radius(egui::CornerRadius::same(10));
+            let button = egui::Button::new(
+                RichText::new(label)
+                    .size(crate::ui::tokens::type_scale::LABEL)
+                    .strong()
+                    .color(text_color),
+            )
+            .fill(if selected {
+                theme::ACCENT
+            } else {
+                theme::PANEL_2
+            })
+            .stroke(egui::Stroke::new(
+                1.0_f32,
+                if selected {
+                    theme::ACCENT
+                } else {
+                    theme::BORDER
+                },
+            ))
+            .min_size(egui::vec2(width, TAB_HEIGHT))
+            .corner_radius(egui::CornerRadius::same(10));
             let response = ui.add(button);
             response.widget_info(|| {
                 egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, label)
@@ -291,7 +297,7 @@ pub(crate) fn avatar_button(ui: &mut egui::Ui, full_name: Option<&str>) -> egui:
     let response = ui.add(
         egui::Button::new(
             RichText::new(letter)
-                .size(18.0)
+                .size(crate::ui::tokens::type_scale::BODY_LG)
                 .strong()
                 .color(theme::ACCENT_INK),
         )

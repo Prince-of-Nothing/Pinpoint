@@ -204,11 +204,26 @@ pub fn apply(ctx: &egui::Context) {
     style.spacing.scroll.dormant_handle_opacity = 0.0;
     style.spacing.scroll.dormant_background_opacity = 0.0;
     style.text_styles = [
-        (TextStyle::Heading, FontId::proportional(26.0)),
-        (TextStyle::Body, FontId::proportional(15.0)),
-        (TextStyle::Button, FontId::proportional(15.0)),
-        (TextStyle::Small, FontId::proportional(12.0)),
-        (TextStyle::Monospace, FontId::monospace(13.0)),
+        (
+            TextStyle::Heading,
+            FontId::proportional(crate::ui::tokens::type_scale::DISPLAY),
+        ),
+        (
+            TextStyle::Body,
+            FontId::proportional(crate::ui::tokens::type_scale::BODY),
+        ),
+        (
+            TextStyle::Button,
+            FontId::proportional(crate::ui::tokens::type_scale::BODY),
+        ),
+        (
+            TextStyle::Small,
+            FontId::proportional(crate::ui::tokens::type_scale::CAPTION),
+        ),
+        (
+            TextStyle::Monospace,
+            FontId::monospace(crate::ui::tokens::type_scale::LABEL),
+        ),
     ]
     .into();
 
@@ -263,12 +278,21 @@ pub fn full_card<R>(
 
 /// Card heading: larger and stronger than body, never a raw `ui.label`.
 pub fn card_title(ui: &mut egui::Ui, text: impl Into<String>) {
-    ui.label(RichText::new(text.into()).size(18.0).strong().color(TEXT));
+    ui.label(
+        RichText::new(text.into())
+            .size(crate::ui::tokens::type_scale::BODY_LG)
+            .strong()
+            .color(TEXT),
+    );
 }
 
 /// Muted supporting line under a card heading.
 pub fn caption(ui: &mut egui::Ui, text: impl Into<String>) {
-    ui.label(RichText::new(text.into()).size(12.0).color(MUTED));
+    ui.label(
+        RichText::new(text.into())
+            .size(crate::ui::tokens::type_scale::CAPTION)
+            .color(MUTED),
+    );
 }
 
 /// A visible name above a text field. The placeholder disappears once the user
@@ -279,7 +303,11 @@ pub fn labelled_field(
     name: &str,
     add_field: impl FnOnce(&mut egui::Ui) -> egui::Response,
 ) -> egui::Response {
-    let name_response = ui.label(RichText::new(name).size(13.0).color(MUTED));
+    let name_response = ui.label(
+        RichText::new(name)
+            .size(crate::ui::tokens::type_scale::LABEL)
+            .color(MUTED),
+    );
     add_field(ui).labelled_by(name_response.id)
 }
 
@@ -296,7 +324,12 @@ pub fn primary_button(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Respo
 
 /// The wordmark: eframe ships no serif face, so a larger semibold sans.
 pub fn wordmark(ui: &mut egui::Ui) {
-    ui.label(RichText::new("Pinpoint").size(24.0).strong().color(TEXT));
+    ui.label(
+        RichText::new("Pinpoint")
+            .size(crate::ui::tokens::type_scale::DISPLAY)
+            .strong()
+            .color(TEXT),
+    );
 }
 
 #[cfg(test)]
@@ -391,5 +424,55 @@ mod tests {
         let style = ctx.style();
         assert_eq!(style.text_styles[&TextStyle::Body].size, 15.0);
         assert!(style.spacing.interact_size.y >= 44.0);
+    }
+
+    /// Every `.rs` file under `src/`, except the generated token file itself.
+    fn source_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("src is readable") {
+            let path = entry.expect("directory entry").path();
+            if path.is_dir() {
+                source_files(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "rs")
+                && !path.ends_with("ui/tokens.rs")
+            {
+                out.push(path);
+            }
+        }
+    }
+
+    #[test]
+    fn native_text_sizes_come_from_the_type_steps_not_literals() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        source_files(&src, &mut files);
+        let calls = [".size(", "FontId::proportional(", "FontId::monospace("];
+        let mut offenders = Vec::new();
+        for file in &files {
+            let text = std::fs::read_to_string(file).expect("source is readable");
+            for (number, line) in text.lines().enumerate() {
+                for call in calls {
+                    for (at, _) in line.match_indices(call) {
+                        let rest = line[at + call.len()..].trim_start();
+                        if rest.starts_with(|c: char| c.is_ascii_digit()) {
+                            offenders.push(format!("{}:{}", file.display(), number + 1));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "literal font sizes, use tokens::type_scale instead: {offenders:?}"
+        );
+    }
+
+    #[test]
+    fn text_styles_use_the_six_type_steps() {
+        let ctx = egui::Context::default();
+        apply(&ctx);
+        let steps = [12.0_f32, 14.0, 15.0, 17.0, 20.0, 26.0];
+        for (style, font) in ctx.style().text_styles.iter() {
+            assert!(steps.contains(&font.size), "{style:?} is {} pt", font.size);
+        }
     }
 }

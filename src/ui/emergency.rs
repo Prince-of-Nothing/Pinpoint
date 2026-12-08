@@ -27,7 +27,7 @@ impl PinpointAppUI {
                     "Sends an alert and your location to the friends you share with. \
                      Paused shares stay paused.",
                 )
-                .size(13.0),
+                .size(crate::ui::tokens::type_scale::LABEL),
             );
             theme::caption(
                 ui,
@@ -72,7 +72,7 @@ impl PinpointAppUI {
                     RichText::new(
                         "Send it now? This sends your location to the friends you share with. Paused shares stay paused.",
                     )
-                    .size(13.0)
+                    .size(crate::ui::tokens::type_scale::LABEL)
                     .color(theme::DANGER),
                 );
                 ui.add_space(4.0);

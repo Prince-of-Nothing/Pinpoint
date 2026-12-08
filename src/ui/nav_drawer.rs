@@ -82,7 +82,11 @@ impl PinpointAppUI {
                 ui.add_space(6.0);
             }
             ui.horizontal(|ui| {
-                ui.label(RichText::new("More").size(22.0).strong());
+                ui.label(
+                    RichText::new("More")
+                        .size(crate::ui::tokens::type_scale::TITLE)
+                        .strong(),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("×").clicked() {
                         chosen = Some(current.clone());
@@ -112,7 +116,7 @@ impl PinpointAppUI {
                         };
                         let button = egui::Button::new(
                             RichText::new(format!("{icon}\n{label}"))
-                                .size(14.0)
+                                .size(crate::ui::tokens::type_scale::LABEL)
                                 .strong()
                                 .color(ink),
                         )
@@ -178,7 +182,7 @@ impl PinpointAppUI {
                                 };
                             let button = egui::Button::new(
                                 RichText::new(tile_label)
-                                    .size(13.0)
+                                    .size(crate::ui::tokens::type_scale::LABEL)
                                     .strong()
                                     .color(if selected {
                                         theme::ACCENT_INK
@@ -225,7 +229,9 @@ impl PinpointAppUI {
                 }
                 ui.separator();
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Language").size(12.0));
+                    ui.label(
+                        RichText::new("Language").size(crate::ui::tokens::type_scale::CAPTION),
+                    );
                     egui::ComboBox::from_id_salt("mobile_lang")
                         .selected_text(lang.native_name())
                         .show_ui(ui, |ui| {

@@ -23,7 +23,7 @@ impl PinpointAppUI {
                     self.app.set_screen(CurrentScreen::Profile);
                 }
                 ui.add_space(6.0);
-                ui.label(RichText::new("About Pinpoint").size(24.0).strong());
+                ui.label(RichText::new("About Pinpoint").size(crate::ui::tokens::type_scale::DISPLAY).strong());
             });
             ui.add_space(4.0);
             ui.label(
@@ -32,17 +32,17 @@ impl PinpointAppUI {
                     update::current_version(),
                     crate::platform::build_identity()
                 ))
-                .size(12.0)
+                .size(crate::ui::tokens::type_scale::CAPTION)
                 .color(theme::MUTED),
             );
             ui.add_space(12.0);
 
             if !compact {
                 theme::card(ui, |ui| {
-                    ui.label(RichText::new("Map shortcuts").size(17.0).strong());
+                    ui.label(RichText::new("Map shortcuts").size(crate::ui::tokens::type_scale::BODY_LG).strong());
                     ui.label(
                         RichText::new("When no dialog or text field is focused.")
-                            .size(12.0)
+                            .size(crate::ui::tokens::type_scale::CAPTION)
                             .color(theme::MUTED),
                     );
                     for (keys, action) in crate::ui::map::map_shortcut_rows() {
@@ -60,7 +60,7 @@ impl PinpointAppUI {
             // forces a fresh check.
             let status = self.app.data().lock().unwrap_or_else(std::sync::PoisonError::into_inner).update_status.clone();
             theme::card(ui, |ui| {
-                ui.label(RichText::new("Updates").size(17.0).strong());
+                ui.label(RichText::new("Updates").size(crate::ui::tokens::type_scale::BODY_LG).strong());
                 ui.add_space(4.0);
                 match &status {
                     UpdateStatus::Unknown => {
@@ -88,22 +88,22 @@ impl PinpointAppUI {
                                 "Update available: {} (you have {current}).",
                                 latest.tag
                             ))
-                            .size(15.0)
+                            .size(crate::ui::tokens::type_scale::BODY)
                             .strong(),
                         );
                         if !latest.title.is_empty() {
-                            ui.label(RichText::new(&latest.title).size(12.0).color(theme::MUTED));
+                            ui.label(RichText::new(&latest.title).size(crate::ui::tokens::type_scale::CAPTION).color(theme::MUTED));
                         }
                         if !latest.notes.is_empty() {
                             ui.add_space(4.0);
-                            ui.label(RichText::new("What's new").size(12.0).strong());
+                            ui.label(RichText::new("What's new").size(crate::ui::tokens::type_scale::CAPTION).strong());
                             egui::ScrollArea::vertical()
                                 .id_salt("about_release_notes")
                                 .max_height(220.0)
                                 .show(ui, |ui| {
                                     ui.label(
                                         RichText::new(update::notes_plain(&latest.notes))
-                                            .size(12.0)
+                                            .size(crate::ui::tokens::type_scale::CAPTION)
                                             .color(theme::MUTED),
                                     );
                                 });
@@ -136,7 +136,7 @@ impl PinpointAppUI {
                                             "{name} · {:.1} MB · direct download",
                                             size as f64 / 1_048_576.0
                                         ))
-                                        .size(12.0)
+                                        .size(crate::ui::tokens::type_scale::CAPTION)
                                         .color(theme::MUTED),
                                     );
                                 }
@@ -156,7 +156,7 @@ impl PinpointAppUI {
                         );
                         ui.label(
                             RichText::new("Publish a tagged release on GitHub to enable updates.")
-                                .size(12.0)
+                                .size(crate::ui::tokens::type_scale::CAPTION)
                                 .color(theme::MUTED),
                         );
                     }
@@ -185,14 +185,14 @@ impl PinpointAppUI {
                          launch; turn it off in Profile & settings. No account, location or friend \
                          data is sent.",
                     )
-                    .size(12.0)
+                    .size(crate::ui::tokens::type_scale::CAPTION)
                     .color(theme::MUTED),
                 );
             });
 
             ui.add_space(10.0);
             theme::card(ui, |ui| {
-                ui.label(RichText::new("Project").size(17.0).strong());
+                ui.label(RichText::new("Project").size(crate::ui::tokens::type_scale::BODY_LG).strong());
                 ui.add_space(4.0);
                 ui.label(
                     "Pinpoint is a privacy-first location-sharing app: latest-only locations, \
@@ -224,13 +224,13 @@ impl PinpointAppUI {
 
             ui.add_space(10.0);
             theme::card(ui, |ui| {
-                ui.label(RichText::new("Troubleshooting").size(17.0).strong());
+                ui.label(RichText::new("Troubleshooting").size(crate::ui::tokens::type_scale::BODY_LG).strong());
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(
                         "Crash reports and logs stay on this device until you choose to email them.",
                     )
-                    .size(12.0)
+                    .size(crate::ui::tokens::type_scale::CAPTION)
                     .color(theme::MUTED),
                 );
                 ui.add_space(4.0);
@@ -258,7 +258,7 @@ impl PinpointAppUI {
                         "Pinpoint is not registered as a text-share target until an Android \
                          onNewIntent bridge can handle repeat shares.",
                     )
-                    .size(12.0)
+                    .size(crate::ui::tokens::type_scale::CAPTION)
                     .color(theme::MUTED),
                 );
                 if ui.button("Clear log").clicked() {
@@ -267,21 +267,21 @@ impl PinpointAppUI {
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(format!("Backend: {backend}"))
-                        .size(12.0)
+                        .size(crate::ui::tokens::type_scale::CAPTION)
                         .color(theme::MUTED),
                 );
                 ui.label(
                     RichText::new(format!(
                         "Pending crash reports: {pending_count} (seen reports are kept but not counted)"
                     ))
-                    .size(12.0)
+                    .size(crate::ui::tokens::type_scale::CAPTION)
                     .color(theme::MUTED),
                 );
-                ui.label(RichText::new(device.as_str()).size(12.0).color(theme::MUTED));
+                ui.label(RichText::new(device.as_str()).size(crate::ui::tokens::type_scale::CAPTION).color(theme::MUTED));
                 if let Some(path) = &log_path {
                     ui.label(
                         RichText::new(format!("Log: {}", path.display()))
-                            .size(12.0)
+                            .size(crate::ui::tokens::type_scale::CAPTION)
                             .color(theme::MUTED),
                     );
                 }
@@ -290,7 +290,7 @@ impl PinpointAppUI {
             ui.add_space(10.0);
             ui.label(
                 RichText::new("Map data © OpenStreetMap contributors (ODbL)")
-                    .size(12.0)
+                    .size(crate::ui::tokens::type_scale::CAPTION)
                     .color(theme::MUTED),
             );
             });

@@ -59,7 +59,7 @@ impl PinpointAppUI {
                                 latest.tag,
                                 crate::update::current_version()
                             ))
-                            .size(14.0)
+                            .size(crate::ui::tokens::type_scale::LABEL)
                             .strong()
                             .color(theme::TEXT),
                         );
@@ -148,7 +148,7 @@ impl PinpointAppUI {
                         "You have {}. Here is what changed:",
                         crate::update::current_version()
                     ))
-                    .size(12.0),
+                    .size(crate::ui::tokens::type_scale::CAPTION),
                 );
                 ui.add_space(4.0);
                 egui::ScrollArea::vertical()
@@ -156,7 +156,8 @@ impl PinpointAppUI {
                     .max_height(300.0)
                     .show(ui, |ui| {
                         ui.label(
-                            RichText::new(crate::update::notes_plain(&latest.notes)).size(12.0),
+                            RichText::new(crate::update::notes_plain(&latest.notes))
+                                .size(crate::ui::tokens::type_scale::CAPTION),
                         );
                     });
                 ui.separator();
@@ -188,7 +189,7 @@ impl PinpointAppUI {
                                 "{name} · {:.1} MB · direct download",
                                 size as f64 / 1_048_576.0
                             ))
-                            .size(12.0)
+                            .size(crate::ui::tokens::type_scale::CAPTION)
                             .color(theme::MUTED),
                         );
                     }

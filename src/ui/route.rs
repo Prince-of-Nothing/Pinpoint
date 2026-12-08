@@ -775,8 +775,16 @@ impl super::PinpointAppUI {
                 .inner_margin(egui::Margin::same(12))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Route").size(18.0).strong());
-                        ui.label(RichText::new(plan.mode_label()).size(12.0).color(accent));
+                        ui.label(
+                            RichText::new("Route")
+                                .size(crate::ui::tokens::type_scale::BODY_LG)
+                                .strong(),
+                        );
+                        ui.label(
+                            RichText::new(plan.mode_label())
+                                .size(crate::ui::tokens::type_scale::CAPTION)
+                                .color(accent),
+                        );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let close_button = ui.button("×");
                             if close_button.clicked() {
@@ -811,7 +819,10 @@ impl super::PinpointAppUI {
                                 .map(RoutePoint::label)
                                 .unwrap_or_else(|| "Set origin (map centre or search)".into());
                             ui.label(RichText::new("A").strong().color(accent));
-                            ui.label(RichText::new(origin_label).size(12.0));
+                            ui.label(
+                                RichText::new(origin_label)
+                                    .size(crate::ui::tokens::type_scale::CAPTION),
+                            );
                             ui.horizontal_wrapped(|ui| {
                                 if ui.button("Use map centre").clicked() {
                                     plan.origin = Some(RoutePoint::new(
@@ -836,7 +847,10 @@ impl super::PinpointAppUI {
                                 .map(RoutePoint::label)
                                 .unwrap_or_else(|| "Set destination (search or map tap)".into());
                             ui.label(RichText::new("B").strong().color(accent));
-                            ui.label(RichText::new(destination_label).size(12.0));
+                            ui.label(
+                                RichText::new(destination_label)
+                                    .size(crate::ui::tokens::type_scale::CAPTION),
+                            );
                             if let Some(place) = selected_place {
                                 if ui.button("Use selected place as B").clicked() {
                                     plan.destination = Some(RoutePoint::from_place(place));
@@ -849,7 +863,7 @@ impl super::PinpointAppUI {
                                 ui.horizontal(|ui| {
                                     ui.label(
                                         RichText::new(format!("{}. {}", index + 1, stop.label()))
-                                            .size(12.0),
+                                            .size(crate::ui::tokens::type_scale::CAPTION),
                                     );
                                     if ui.button("×").clicked() {
                                         remove_stop = Some(index);
@@ -933,14 +947,24 @@ impl super::PinpointAppUI {
                                 if let Some(route) = plan.routes.get(plan.selected) {
                                     if !route.summary.is_empty() {
                                         ui.label(
-                                            RichText::new(&route.summary).size(12.0).color(muted),
+                                            RichText::new(&route.summary)
+                                                .size(crate::ui::tokens::type_scale::CAPTION)
+                                                .color(muted),
                                         );
                                     }
                                     if let Some(summary) = plan.summary() {
-                                        ui.label(RichText::new(summary).size(14.0).strong());
+                                        ui.label(
+                                            RichText::new(summary)
+                                                .size(crate::ui::tokens::type_scale::LABEL)
+                                                .strong(),
+                                        );
                                     }
                                     if let Some(status) = navigation_status {
-                                        ui.colored_label(accent, RichText::new(status).size(12.0));
+                                        ui.colored_label(
+                                            accent,
+                                            RichText::new(status)
+                                                .size(crate::ui::tokens::type_scale::CAPTION),
+                                        );
                                     }
                                     for step in &route.steps {
                                         let distance = step
@@ -950,7 +974,7 @@ impl super::PinpointAppUI {
                                             .unwrap_or_default();
                                         ui.label(
                                             RichText::new(format!("• {}{}", step.text, distance))
-                                                .size(12.0),
+                                                .size(crate::ui::tokens::type_scale::CAPTION),
                                         );
                                     }
                                 }
@@ -1005,7 +1029,7 @@ impl super::PinpointAppUI {
                             ui.separator();
                             ui.label(
                                 RichText::new("© OpenStreetMap contributors")
-                                    .size(12.0)
+                                    .size(crate::ui::tokens::type_scale::CAPTION)
                                     .color(muted),
                             );
                         });

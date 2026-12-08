@@ -59,9 +59,17 @@ impl KeychainGate {
                             "It opens the keys Pinpoint keeps on this computer.",
                         )
                     };
-                    ui.label(RichText::new(title).size(24.0).strong());
+                    ui.label(
+                        RichText::new(title)
+                            .size(crate::ui::tokens::type_scale::DISPLAY)
+                            .strong(),
+                    );
                     ui.add_space(8.0);
-                    ui.label(RichText::new(hint).size(13.0).color(theme::MUTED));
+                    ui.label(
+                        RichText::new(hint)
+                            .size(crate::ui::tokens::type_scale::LABEL)
+                            .color(theme::MUTED),
+                    );
                     ui.add_space(20.0);
 
                     let field = theme::labelled_field(ui, "Passphrase", |ui| {
@@ -108,7 +116,11 @@ impl KeychainGate {
                     }
                     if let Some(error) = &self.error {
                         ui.add_space(6.0);
-                        ui.label(RichText::new(error).size(12.0).color(theme::DANGER));
+                        ui.label(
+                            RichText::new(error)
+                                .size(crate::ui::tokens::type_scale::CAPTION)
+                                .color(theme::DANGER),
+                        );
                     }
                 });
             });

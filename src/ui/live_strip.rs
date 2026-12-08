@@ -192,7 +192,9 @@ pub(crate) fn draw_live_strip(
                                         )
                                     };
                                     let chip = egui::Button::new(
-                                        RichText::new(text).size(13.0).color(theme::TEXT),
+                                        RichText::new(text)
+                                            .size(crate::ui::tokens::type_scale::LABEL)
+                                            .color(theme::TEXT),
                                     )
                                     .fill(theme::PANEL_2)
                                     .stroke(egui::Stroke::new(ring_width, ring))

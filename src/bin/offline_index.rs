@@ -14,9 +14,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use osmpbfreader::{OsmObj, OsmPbfReader};
-use pinpoint_desktop::offline_search::{init_schema, insert_places, normalize_name, Place};
 #[cfg(test)]
 use pinpoint_desktop::offline_search::search;
+use pinpoint_desktop::offline_search::{init_schema, insert_places, normalize_name, Place};
 use rusqlite::Connection;
 
 const NAME_KEYS: &[&str] = &[

@@ -34,6 +34,7 @@ fn print_help_and_exit() -> ! {
          \x20                      anything else must be HTTPS.\n\
          \x20  --screenshot <PATH> Headless screenshot mode (CI/test artifact).\n\
          {map_window_help}\
+         \x20  --version           Print the version and exit.\n\
          \x20  --help              Show this help.\n\
          ",
         pinpoint_desktop::platform::build_identity(),
@@ -108,6 +109,10 @@ fn main() {
     while i < args.len() {
         match args[i].as_str() {
             "--help" | "-h" => print_help_and_exit(),
+            "--version" | "-V" => {
+                println!("pinpoint-desktop {}", env!("CARGO_PKG_VERSION"));
+                std::process::exit(0);
+            }
             "--screenshot" => {
                 if i + 1 < args.len() {
                     screenshot_path = Some(args[i + 1].clone());

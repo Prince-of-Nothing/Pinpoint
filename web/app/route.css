@@ -7,19 +7,19 @@
  */
 
 .pinpoint-route {
-  --pr-bg: var(--panel, #0f172a);
-  --pr-panel: var(--panel-2, #111c33);
-  --pr-border: var(--border, #1f2937);
-  --pr-text: var(--text, #e5e7eb);
-  --pr-muted: var(--muted, #9ca3af);
-  --pr-accent: var(--accent, #e3a458);
-  --pr-accent-ink: var(--accent-ink, #241708);
-  --pr-danger: var(--danger, #e06c5a);
-  --pr-accent-soft: rgba(227, 164, 88, 0.14);
-  --pr-accent-line: rgba(227, 164, 88, 0.55);
-  --pr-danger-soft: rgba(248, 113, 113, 0.12);
-  --pr-danger-line: rgba(248, 113, 113, 0.45);
-  --pr-placeholder: #6b7280;
+  --pr-bg: var(--panel);
+  --pr-panel: var(--panel-2);
+  --pr-border: var(--border);
+  --pr-text: var(--text);
+  --pr-muted: var(--muted);
+  --pr-accent: var(--accent);
+  --pr-accent-ink: var(--accent-ink);
+  --pr-danger: var(--danger);
+  --pr-accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --pr-accent-line: color-mix(in srgb, var(--accent) 55%, transparent);
+  --pr-danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
+  --pr-danger-line: color-mix(in srgb, var(--danger) 45%, transparent);
+  --pr-placeholder: var(--muted);
   --pr-radius: 0.6rem;
 
   box-sizing: border-box;
@@ -353,22 +353,6 @@
 }
 
 /* --- Light theme (shared map page sets data-theme) ------------------------ */
-
-[data-theme="light"] .pinpoint-route {
-  --pr-bg: #ffffff;
-  --pr-panel: #f4f1ea;
-  --pr-border: #d6d0c4;
-  --pr-text: #111827;
-  --pr-muted: #667085;
-  --pr-accent: #0f9d6e;
-  --pr-accent-ink: #ffffff;
-  --pr-danger: #b42318;
-  --pr-accent-soft: rgba(15, 157, 110, 0.09);
-  --pr-accent-line: rgba(15, 157, 110, 0.45);
-  --pr-danger-soft: rgba(180, 35, 24, 0.08);
-  --pr-danger-line: rgba(180, 35, 24, 0.4);
-  --pr-placeholder: #98a2b3;
-}
 
 @media (max-width: 460px) {
   .pinpoint-route {

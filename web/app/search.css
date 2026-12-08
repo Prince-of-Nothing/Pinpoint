@@ -9,16 +9,16 @@
  */
 
 .pinpoint-search {
-  --pinpoint-search-bg: var(--panel, #0f172a);
-  --pinpoint-search-bg-raised: var(--panel-2, #111c33);
-  --pinpoint-search-border: var(--border, #1f2937);
-  --pinpoint-search-text: var(--text, #e5e7eb);
-  --pinpoint-search-muted: var(--muted, #9ca3af);
-  --pinpoint-search-accent: var(--accent, #34d399);
-  --pinpoint-search-danger: var(--danger, #f87171);
-  --pinpoint-search-hover: rgba(52, 211, 153, 0.1);
-  --pinpoint-search-focus-ring: rgba(52, 211, 153, 0.24);
-  --pinpoint-search-shadow: 0 18px 40px rgba(0, 0, 0, 0.42);
+  --pinpoint-search-bg: var(--panel);
+  --pinpoint-search-bg-raised: var(--panel-2);
+  --pinpoint-search-border: var(--border);
+  --pinpoint-search-text: var(--text);
+  --pinpoint-search-muted: var(--muted);
+  --pinpoint-search-accent: var(--accent);
+  --pinpoint-search-danger: var(--danger);
+  --pinpoint-search-hover: color-mix(in srgb, var(--accent) 10%, transparent);
+  --pinpoint-search-focus-ring: color-mix(in srgb, var(--accent) 24%, transparent);
+  --pinpoint-search-shadow: 0 18px 40px color-mix(in srgb, var(--scrim) 42%, transparent);
   --pinpoint-search-radius: 0.75rem;
   --pinpoint-search-z: 1000;
   position: relative;
@@ -38,20 +38,6 @@
 }
 
 .pinpoint-search[data-theme="light"],
-[data-theme="light"] .pinpoint-search:not([data-theme="dark"]) {
-  --pinpoint-search-bg: #ffffff;
-  --pinpoint-search-bg-raised: #eef2f7;
-  --pinpoint-search-border: #d5dde8;
-  --pinpoint-search-text: #111827;
-  --pinpoint-search-muted: #5b6576;
-  --pinpoint-search-accent: #0f766e;
-  --pinpoint-search-danger: #b91c1c;
-  --pinpoint-search-hover: rgba(15, 118, 110, 0.09);
-  --pinpoint-search-focus-ring: rgba(15, 118, 110, 0.2);
-  --pinpoint-search-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
-  color-scheme: light;
-}
-
 .pinpoint-search__bar {
   position: relative;
   display: flex;
@@ -63,7 +49,7 @@
   border: 1px solid var(--pinpoint-search-border);
   border-radius: 999px;
   background: var(--pinpoint-search-bg);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--scrim) 18%, transparent);
   transition:
     border-color 140ms ease,
     box-shadow 140ms ease;
@@ -73,7 +59,7 @@
   border-color: var(--pinpoint-search-accent);
   box-shadow:
     0 0 0 3px var(--pinpoint-search-focus-ring),
-    0 10px 24px rgba(0, 0, 0, 0.22);
+    0 10px 24px color-mix(in srgb, var(--scrim) 22%, transparent);
 }
 
 .pinpoint-search__icon {

@@ -391,7 +391,7 @@ impl super::LiveBackend for FailoverBackend {
     fn open_event_stream<'a>(
         &'a self,
         path: &'a str,
-    ) -> super::BackendFuture<'a, reqwest::Response> {
+    ) -> super::BackendFuture<'a, super::EventStream> {
         Box::pin(async move {
             self.try_all("open_event_stream", |b| {
                 let b = b.clone();

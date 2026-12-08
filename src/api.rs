@@ -1402,7 +1402,7 @@ impl crate::backend::LiveBackend for ApiClient {
     fn open_event_stream<'a>(
         &'a self,
         path: &'a str,
-    ) -> crate::backend::BackendFuture<'a, reqwest::Response> {
+    ) -> crate::backend::BackendFuture<'a, crate::backend::EventStream> {
         Box::pin(self.open_stream(path))
     }
 }

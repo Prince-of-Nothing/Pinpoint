@@ -14,6 +14,7 @@
 //! Friend/shared locations are NEVER sent to any of these services.
 
 use serde::{Deserialize, Serialize};
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
 
 /// Public demo endpoints (defaults only). Production must point the

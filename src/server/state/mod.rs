@@ -592,14 +592,18 @@ impl AppState {
         let Some(pool) = &self.pg else { return };
         let mut tx = match pool.begin().await {
             Ok(tx) => tx,
-            Err(_) => return,
+            Err(error) => {
+                tracing::error!(%error, "snapshot not saved: no database transaction");
+                return;
+            }
         };
         if let Err(error) = sqlx::query("SELECT pg_advisory_xact_lock($1)")
             .bind(self.owner.lock_key())
             .execute(&mut *tx)
             .await
         {
-            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            tracing::error!(%error, "snapshot not saved: the write lock could not be taken");
+            return;
         }
         let mut store = self
             .store
@@ -613,75 +617,127 @@ impl AppState {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             strip_deleted_users(&mut store, &deleted);
         }
+        // Each part of the snapshot is written inside its own savepoint. A refused write
+        // rolls back that part only: the other parts still commit, and the failure is logged
+        // by name. Before, one refused statement aborted the whole transaction, and the
+        // commit's own failure was ignored.
         if self.owner.owns_snapshot() {
             let data = serde_json::to_value(&store).unwrap_or_default();
-            if let Err(error) = sqlx::query(
+            savepoint(&mut tx, "snapshot_state").await;
+            let result = sqlx::query(
                 "INSERT INTO pinpoint_state(id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
             )
             .bind(data)
             .execute(&mut *tx)
-            .await {
-            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            .await
+            .map(|_| ());
+            settle(&mut tx, "snapshot_state", result).await;
         }
-        }
-        self.persist_users(&mut tx, &store).await;
-        self.persist_friendships(&mut tx, &store).await;
-        self.persist_locations_domain(&mut tx, &store).await;
-        if self.owner.owns_users() {
-            if let Err(error) =
-                sqlx::query("UPDATE pinpoint_counters SET next_user_id=$1 WHERE id=1")
-                    .bind(store.next_user_id)
-                    .execute(&mut *tx)
-                    .await
-            {
-                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        savepoint(&mut tx, "users").await;
+        let result = self.persist_users(&mut tx, &store).await;
+        settle(&mut tx, "users", result).await;
+
+        savepoint(&mut tx, "friendships").await;
+        let result = self.persist_friendships(&mut tx, &store).await;
+        settle(&mut tx, "friendships", result).await;
+
+        savepoint(&mut tx, "locations").await;
+        let result = self.persist_locations_domain(&mut tx, &store).await;
+        settle(&mut tx, "locations", result).await;
+
+        savepoint(&mut tx, "counters").await;
+        let result = self.persist_counters(&mut tx, &store).await;
+        settle(&mut tx, "counters", result).await;
+
+        match tx.commit().await {
+            Ok(()) => {
+                *self
+                    .last_persist_at
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(SystemTime::now());
             }
+            Err(error) => {
+                tracing::error!(%error, "snapshot not saved: the transaction did not commit");
+            }
+        }
+    }
+
+    /// The id counters this service owns, written with the rest of the snapshot.
+    async fn persist_counters(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        store: &Store,
+    ) -> Result<(), sqlx::Error> {
+        if self.owner.owns_users() {
+            sqlx::query("UPDATE pinpoint_counters SET next_user_id=$1 WHERE id=1")
+                .bind(store.next_user_id)
+                .execute(&mut **tx)
+                .await?;
         }
         if self.owner.owns_friendships() {
-            if let Err(error) =
-                sqlx::query("UPDATE pinpoint_counters SET next_friendship_id=$1 WHERE id=1")
-                    .bind(store.next_friendship_id)
-                    .execute(&mut *tx)
-                    .await
-            {
-                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
-            }
+            sqlx::query("UPDATE pinpoint_counters SET next_friendship_id=$1 WHERE id=1")
+                .bind(store.next_friendship_id)
+                .execute(&mut **tx)
+                .await?;
         }
         if self.owner.owns_shares() {
-            if let Err(error) = sqlx::query("UPDATE pinpoint_counters SET next_share_id=$1, next_checkin_id=$2, next_emergency_id=$3 WHERE id=1")
+            sqlx::query("UPDATE pinpoint_counters SET next_share_id=$1, next_checkin_id=$2, next_emergency_id=$3 WHERE id=1")
                 .bind(store.next_share_id)
                 .bind(store.next_check_in_id)
                 .bind(store.next_emergency_id)
-                .execute(&mut *tx)
-                .await {
-            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
-        }
+                .execute(&mut **tx)
+                .await?;
         }
         if self.owner.owns_reports() {
-            if let Err(error) =
-                sqlx::query("UPDATE pinpoint_counters SET next_report_id=$1 WHERE id=1")
-                    .bind(store.next_report_id)
-                    .execute(&mut *tx)
-                    .await
-            {
-                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
-            }
+            sqlx::query("UPDATE pinpoint_counters SET next_report_id=$1 WHERE id=1")
+                .bind(store.next_report_id)
+                .execute(&mut **tx)
+                .await?;
         }
         if self.owner.owns_audit() {
-            if let Err(error) =
-                sqlx::query("UPDATE pinpoint_counters SET next_audit_id=$1 WHERE id=1")
-                    .bind(store.next_audit_id)
-                    .execute(&mut *tx)
-                    .await
+            sqlx::query("UPDATE pinpoint_counters SET next_audit_id=$1 WHERE id=1")
+                .bind(store.next_audit_id)
+                .execute(&mut **tx)
+                .await?;
+        }
+        Ok(())
+    }
+}
+/// Opens the savepoint that guards one part of a snapshot write.
+async fn savepoint(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, part: &'static str) {
+    if let Err(error) = sqlx::query(&format!("SAVEPOINT {part}"))
+        .execute(&mut **tx)
+        .await
+    {
+        tracing::error!(%error, part, "snapshot save: a savepoint could not be opened");
+    }
+}
+
+/// Keeps one part's writes when they all succeeded. When one was refused, rolls back to
+/// the part's savepoint so only that part is undone and the transaction stays usable.
+async fn settle(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    part: &'static str,
+    result: Result<(), sqlx::Error>,
+) {
+    match result {
+        Ok(()) => {
+            if let Err(error) = sqlx::query(&format!("RELEASE SAVEPOINT {part}"))
+                .execute(&mut **tx)
+                .await
             {
-                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+                tracing::error!(%error, part, "snapshot save: a savepoint could not be released");
             }
         }
-        let _ = tx.commit().await;
-        *self
-            .last_persist_at
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(SystemTime::now());
+        Err(error) => {
+            tracing::error!(%error, part, "snapshot save refused: this part was not saved, the other parts were");
+            if let Err(error) = sqlx::query(&format!("ROLLBACK TO SAVEPOINT {part}"))
+                .execute(&mut **tx)
+                .await
+            {
+                tracing::error!(%error, part, "snapshot save: the rollback to the savepoint failed");
+            }
+        }
     }
 }
 

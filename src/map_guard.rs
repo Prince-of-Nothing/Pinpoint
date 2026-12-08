@@ -88,9 +88,24 @@ fn is_state_changing(method: &Method) -> bool {
     !matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS)
 }
 
-/// Axum middleware: `Host` on every request, then `Origin` and the token on state changes.
+/// Reads that return private data, so they need the token like a state change does. Any app
+/// on the device can reach the loopback port, and `/map/friends` lists friends' names and
+/// coordinates (audit M5). The map page sends the token on these reads too.
+const PRIVATE_READS: &[&str] = &["/map/friends"];
+
+fn is_private_read(method: &Method, path: &str) -> bool {
+    matches!(*method, Method::GET | Method::HEAD) && PRIVATE_READS.contains(&path)
+}
+
+/// Axum middleware: `Host` on every request, then `Origin` and the token on state changes,
+/// and the token on the private reads.
 pub async fn enforce(guard: MapGuard, request: Request<Body>, next: Next) -> Response {
     if !guard.host_allowed(request.headers()) {
+        return forbidden();
+    }
+    if is_private_read(request.method(), request.uri().path())
+        && !guard.token_matches(request.headers())
+    {
         return forbidden();
     }
     if is_state_changing(request.method()) {
@@ -126,6 +141,7 @@ mod tests {
         let guard = MapGuard::new(PORT, TOKEN.to_string());
         Router::new()
             .route("/x", get(|| async { "read" }).post(|| async { "wrote" }))
+            .route("/map/friends", get(|| async { "friends" }))
             .layer(from_fn(move |request, next| {
                 enforce(guard.clone(), request, next)
             }))
@@ -179,6 +195,35 @@ mod tests {
             .headers_mut()
             .insert(TOKEN_HEADER, HeaderValue::from_static(TOKEN));
         assert_eq!(status(with_token).await, StatusCode::OK);
+    }
+
+    fn friends(token: Option<&'static str>) -> HttpRequest<Body> {
+        let mut req = HttpRequest::builder()
+            .method("GET")
+            .uri("/map/friends")
+            .header(header::HOST, format!("127.0.0.1:{PORT}"))
+            .body(Body::empty())
+            .expect("request");
+        if let Some(token) = token {
+            req.headers_mut()
+                .insert(TOKEN_HEADER, HeaderValue::from_static(token));
+        }
+        req
+    }
+
+    #[tokio::test]
+    async fn the_friends_list_needs_the_token_even_to_read() {
+        // Without the token, or with a wrong one, a local process gets nothing (M5).
+        assert_eq!(status(friends(None)).await, StatusCode::FORBIDDEN);
+        assert_eq!(
+            status(friends(Some("guessed"))).await,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(status(friends(Some(TOKEN))).await, StatusCode::OK);
+
+        // Other reads keep working without the token.
+        let host = format!("127.0.0.1:{PORT}");
+        assert_eq!(status(request("GET", &host)).await, StatusCode::OK);
     }
 
     #[tokio::test]

@@ -1039,7 +1039,11 @@
 
     async function refreshFriends() {
       try {
-        const response = await fetch("/map/friends", { cache: "no-store" });
+        // The list names friends and their coordinates, so the read carries the launch token (M5).
+        const response = await fetch("/map/friends", {
+          cache: "no-store",
+          headers: { [MAP_TOKEN_HEADER]: mapToken },
+        });
         if (!response.ok) return;
         const list = await response.json();
         friendList = Array.isArray(list) ? list : [];

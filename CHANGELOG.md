@@ -18,6 +18,8 @@ The per-item flagged list for this release is in
 - [INFRA] Tests: `tests/csrf_routes.rs` sends every state-changing `/api/` route a write with a valid session and no CSRF token, and expects a refusal. The routes are read from the source, so a new write route is covered without an edit to the test. The route reader moved to `tests/support/routes.rs`, which the API reference test also uses.
 
 ### Changed
+- [DOCS] Security and deployment: the hardening checklist in `docs/SECURITY.md` names the evidence for each ticked item and is the one list; `DEPLOYMENT.md` section 4 points to it and keeps the operator steps.
+- [INFRA] Tests: `tests/changelog_flags.rs` fails when a bullet under `[Unreleased]` has no type flag.
 - [INFRA] Server and mobile: the shutdown messages, the audit-write failure and the Android launch error go through the logging module instead of stderr. The Android error was printed twice.
 - [INFRA] CI: the web-tests job runs every browser-free file in `web/app/test`. It used to be 23 hand-written steps plus a guard that failed on an unlisted file. A new test file now runs without an edit to `ci.yml`; `route-ui.mjs` and `search-ui.mjs` still need a browser and run nowhere yet.
 - [DOCS] Testing and security: `docs/TESTING.md` lists the newer checks and says that no CI job runs the Postgres tests, which skip themselves without `PINPOINT_TEST_PG_ADMIN_URL`. The threat model's session timeout (F-13) and the deployment checklist now match the 30-minute compose default, and `DEPLOYMENT.md` says what a malformed setting does.

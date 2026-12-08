@@ -93,6 +93,8 @@ The restore script checks the `PGDMP` archive header and runs `pg_restore --clea
 
 ## 4. Production checklist
 
+The hardening checklist in [`docs/SECURITY.md`](SECURITY.md) is the one list of what must be true before a public deployment. The steps below are the operator's part of it.
+
 - Use the `public` profile above (Caddy terminates TLS and the gateway trusts only its forwarding headers) and enable HSTS at the proxy. HTTPS sessions use `__Host-pinpoint_session` with `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/` and no `Domain`.
 - Set `DATABASE_URL` to a managed Postgres instance; enable backups and monitoring. The server applies migrations.
 - Keep `PINPOINT_SESSION_IDLE_MINUTES=30` for a public host. The compose services already default to it; check `.env` does not raise it. Keep `PINPOINT_SESSION_MAX_DAYS=30`.

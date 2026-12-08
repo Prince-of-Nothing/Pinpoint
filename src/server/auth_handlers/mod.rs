@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::security_events::{self, Signal};
-use super::state::{AppState, PasswordSaved, MFA_CODE_LIMIT};
+use super::state::{AppState, PasswordSaved, MFA_CODE_LIMIT, PASSWORD_CHECK_LIMIT};
 use super::{error_envelope, error_with_status, CurrentUser, IntoResponse};
 
 mod anonymous;
@@ -17,8 +17,30 @@ mod mfa;
 mod password;
 
 pub use anonymous::*;
+pub(crate) use mfa::mfa_code_throttled;
 pub use mfa::*;
 pub use password::*;
+
+/// Refuse a guess at the current password once the account's window is full. Like the
+/// authenticator-code limit it runs before the password is checked, so a refused request
+/// learns nothing about the password it sent. Used by the password change and the email change.
+pub(crate) async fn password_check_throttled(
+    state: &AppState,
+    user_id: i64,
+) -> Option<axum::response::Response> {
+    let wait = state
+        .throttle_shared(
+            "password-check",
+            &format!("user:{user_id}"),
+            PASSWORD_CHECK_LIMIT,
+        )
+        .await?;
+    security_events::record(Signal::RateLimited, Some(user_id), "/api/v1/auth/password");
+    Some(crate::server::rate_limited(
+        wait,
+        "Too many password attempts. Try again later.",
+    ))
+}
 
 /// One valid Argon2id hash used only to equalize login timing for unknown or
 /// inactive accounts. It is never compared for access, so it hashes a random
@@ -544,7 +566,6 @@ pub async fn me(
     }
 }
 
-/// `POST /auth/mfa/enroll` — generate a TOTP secret for the session user.
 /// The TOTP state of a user: `(secret, enabled, last_step)`. Postgres is the
 /// source when it is configured, so every replica sees the same enrolment.
 pub(super) async fn mfa_state(

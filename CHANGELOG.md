@@ -30,6 +30,10 @@ The per-item flagged list for this release is in
 - [DOCS] README: the privacy bullet lists the outside requests the app makes (map tiles, search, routing and the opt-out release check), as `web/privacy.html` does, instead of saying the release check is the only one.
 - [DOCS] Quick start: `QUICKSTART.md` describes the Rust stack. It used to describe a Go backend on port 8000, an nginx client, a Python profile and a 1.0.0 release, and it told friends to open the server over plain HTTP, which the apps refuse.
 
+### Security
+- [SECURITY] Auth: setting up a new authenticator is refused while two-factor sign-in is on (409 `MFA_ENABLED`). A stolen session cookie used to replace the second factor, and that also switched MFA off, so the password alone was enough afterwards. Turning MFA off still needs a current code; a new authenticator after a lost one needs the admin reset. Audit H1.
+- [SECURITY] Auth: guesses at the current password in the password change and the email change share one limit per account: ten per 15 minutes, counted before any guess is checked. A refused request learns nothing about the password it sent. Audit M4.
+
 ### Fixed
 - [FIX] Desktop: the 15 text labels that were 11 pt are 12 pt, the floor the accessibility review asked for. Layouts may shift by a pixel or two.
 - [FIX] Web: the search box and the route start and destination fields have accessible names. They had only placeholder text.

@@ -25,6 +25,7 @@ pub use friendships::FriendshipRemoval;
 pub(crate) use rate_limit::AuthLimit;
 pub(crate) use rate_limit::MESSAGE_SEND_LIMIT;
 pub(crate) use rate_limit::MFA_CODE_LIMIT;
+pub(crate) use rate_limit::PASSWORD_CHECK_LIMIT;
 pub use rate_limit::{auth_limit, client_ip, map_limit, AuthRateLimiter};
 pub use sessions::session_idle_seconds;
 pub use sessions::StoredSession;

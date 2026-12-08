@@ -49,6 +49,10 @@ pub async fn change_password(
     // accounts the server already flagged as must-change and has no current password
     // to check.
     if !verified_must_change {
+        // Guesses at the current password are counted before any is checked (M4).
+        if let Some(refused) = password_check_throttled(&state, cu.user_id).await {
+            return refused;
+        }
         let Some(hash) = verified_hash.as_deref() else {
             return error_envelope("VALIDATION_FAILED", "This account has no password.");
         };

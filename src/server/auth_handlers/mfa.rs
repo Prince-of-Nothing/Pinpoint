@@ -29,6 +29,16 @@ pub async fn mfa_enroll(
     let Some(Extension(cu)) = cu else {
         return unauthenticated();
     };
+    // Enrolment replaces the second factor, so it never runs while one is on: a stolen
+    // session cookie cannot switch MFA off by enrolling. Turning MFA off needs a current code
+    // (`/auth/mfa/disable`), and a new authenticator after a lost one needs the admin reset.
+    if let Some((_, true, _)) = mfa_state(&state, cu.user_id).await {
+        return error_with_status(
+            StatusCode::CONFLICT,
+            "MFA_ENABLED",
+            "Two-factor sign-in is on. Turn it off with a current code before setting up a new authenticator.",
+        );
+    }
     let email = {
         let store = state
             .store
@@ -78,7 +88,10 @@ fn invalid_mfa_code() -> axum::response::Response {
 /// Refuse an authenticator-code guess once the account's window is full. The check
 /// runs before any code is verified, so a refused request learns nothing, not even
 /// whether the code it sent was right.
-async fn mfa_code_throttled(state: &AppState, user_id: i64) -> Option<axum::response::Response> {
+pub(crate) async fn mfa_code_throttled(
+    state: &AppState,
+    user_id: i64,
+) -> Option<axum::response::Response> {
     let wait = state
         .throttle_shared("mfa-code", &format!("user:{user_id}"), MFA_CODE_LIMIT)
         .await?;

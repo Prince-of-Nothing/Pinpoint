@@ -60,6 +60,14 @@ pub(crate) const MFA_CODE_LIMIT: AuthLimit = AuthLimit {
     max: 10,
     window_secs: 900,
 };
+
+/// Current-password guesses per account, for the password change and the email change. A
+/// stolen session cookie must not get unlimited tries at the password it is changing. Ten
+/// attempts per 15 minutes covers typos and still makes a guess sweep take months.
+pub(crate) const PASSWORD_CHECK_LIMIT: AuthLimit = AuthLimit {
+    max: 10,
+    window_secs: 900,
+};
 const DIAGNOSTIC_LIMIT: AuthLimit = AuthLimit {
     max: 10,
     window_secs: 3600,

@@ -19,6 +19,7 @@ The per-item flagged list for this release is in
 
 ### Changed
 - [DOCS] Security and deployment: the hardening checklist in `docs/SECURITY.md` names the evidence for each ticked item and is the one list; `DEPLOYMENT.md` section 4 points to it and keeps the operator steps.
+- [DOCS] Release: `DEPLOYMENT.md` has a release checklist. It names the version metadata check, the release workflow and its tagging rule, and the Postgres tests that are run by hand.
 - [INFRA] Tests: `tests/changelog_flags.rs` fails when a bullet under `[Unreleased]` has no type flag.
 - [INFRA] Server and mobile: the shutdown messages, the audit-write failure and the Android launch error go through the logging module instead of stderr. The Android error was printed twice.
 - [INFRA] CI: the web-tests job runs every browser-free file in `web/app/test`. It used to be 23 hand-written steps plus a guard that failed on an unlisted file. A new test file now runs without an edit to `ci.yml`; `route-ui.mjs` and `search-ui.mjs` still need a browser and run nowhere yet.

@@ -258,10 +258,14 @@ impl AuthRateLimiter {
         // windows occasionally so the table does not grow forever.
         if rand::random::<u8>() == 0 {
             let cutoff = now - (MAX_WINDOW_SECS as i64 * 2);
-            let _ = sqlx::query("DELETE FROM pinpoint_rate_limits WHERE window_start < $1")
-                .bind(cutoff)
-                .execute(pool)
-                .await;
+            if let Err(error) =
+                sqlx::query("DELETE FROM pinpoint_rate_limits WHERE window_start < $1")
+                    .bind(cutoff)
+                    .execute(pool)
+                    .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
         if count as u32 <= limit.max {
             None

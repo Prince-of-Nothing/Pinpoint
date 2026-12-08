@@ -149,7 +149,7 @@ impl AppState {
             last_activity: now,
         };
         if let Some(pool) = &self.pg {
-            let _ = sqlx::query(
+            if let Err(error) = sqlx::query(
                 "INSERT INTO pinpoint_sessions (session_id, user_id, csrf_token, auth_method, mfa_pending) VALUES ($1,$2,$3,$4,$5)",
             )
             .bind(&session.session_id)
@@ -158,7 +158,9 @@ impl AppState {
             .bind(&session.auth_method)
             .bind(session.mfa_pending)
             .execute(pool)
-            .await;
+            .await {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
             // Expired rows are dead credentials. Delete them here so "until
             // expiry" is a real deletion and not only a rejected lookup.
             let cutoff = (Utc::now() - session_ttl()).to_rfc3339();
@@ -339,10 +341,13 @@ impl AppState {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(session_id);
         if let Some(pool) = &self.pg {
-            let _ = sqlx::query("DELETE FROM pinpoint_sessions WHERE session_id=$1")
+            if let Err(error) = sqlx::query("DELETE FROM pinpoint_sessions WHERE session_id=$1")
                 .bind(session_id)
                 .execute(pool)
-                .await;
+                .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
     }
 
@@ -352,10 +357,13 @@ impl AppState {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|_, s| s.user_id != user_id);
         if let Some(pool) = &self.pg {
-            let _ = sqlx::query("DELETE FROM pinpoint_sessions WHERE user_id=$1")
+            if let Err(error) = sqlx::query("DELETE FROM pinpoint_sessions WHERE user_id=$1")
                 .bind(user_id)
                 .execute(pool)
-                .await;
+                .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
     }
 
@@ -377,12 +385,15 @@ impl AppState {
         }
         if now.is_some() {
             if let Some(pool) = &self.pg {
-                let _ = sqlx::query(
+                if let Err(error) = sqlx::query(
                     "UPDATE pinpoint_sessions SET last_activity=now() WHERE session_id=$1",
                 )
                 .bind(session_id)
                 .execute(pool)
-                .await;
+                .await
+                {
+                    tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+                }
             }
         }
     }

@@ -346,10 +346,13 @@ impl AppState {
                     .bind(user_id)
                     .execute(pool)
                     .await;
-            let _ = sqlx::query("DELETE FROM pinpoint_message_keys WHERE user_id=$1")
+            if let Err(error) = sqlx::query("DELETE FROM pinpoint_message_keys WHERE user_id=$1")
                 .bind(user_id)
                 .execute(pool)
-                .await;
+                .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
         let mut store = self
             .store

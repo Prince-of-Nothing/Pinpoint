@@ -594,10 +594,13 @@ impl AppState {
             Ok(tx) => tx,
             Err(_) => return,
         };
-        let _ = sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        if let Err(error) = sqlx::query("SELECT pg_advisory_xact_lock($1)")
             .bind(self.owner.lock_key())
             .execute(&mut *tx)
-            .await;
+            .await
+        {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
         let mut store = self
             .store
             .lock()
@@ -612,47 +615,67 @@ impl AppState {
         }
         if self.owner.owns_snapshot() {
             let data = serde_json::to_value(&store).unwrap_or_default();
-            let _ = sqlx::query(
+            if let Err(error) = sqlx::query(
                 "INSERT INTO pinpoint_state(id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
             )
             .bind(data)
             .execute(&mut *tx)
-            .await;
+            .await {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
         }
         self.persist_users(&mut tx, &store).await;
         self.persist_friendships(&mut tx, &store).await;
         self.persist_locations_domain(&mut tx, &store).await;
         if self.owner.owns_users() {
-            let _ = sqlx::query("UPDATE pinpoint_counters SET next_user_id=$1 WHERE id=1")
-                .bind(store.next_user_id)
-                .execute(&mut *tx)
-                .await;
+            if let Err(error) =
+                sqlx::query("UPDATE pinpoint_counters SET next_user_id=$1 WHERE id=1")
+                    .bind(store.next_user_id)
+                    .execute(&mut *tx)
+                    .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
         if self.owner.owns_friendships() {
-            let _ = sqlx::query("UPDATE pinpoint_counters SET next_friendship_id=$1 WHERE id=1")
-                .bind(store.next_friendship_id)
-                .execute(&mut *tx)
-                .await;
+            if let Err(error) =
+                sqlx::query("UPDATE pinpoint_counters SET next_friendship_id=$1 WHERE id=1")
+                    .bind(store.next_friendship_id)
+                    .execute(&mut *tx)
+                    .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
         if self.owner.owns_shares() {
-            let _ = sqlx::query("UPDATE pinpoint_counters SET next_share_id=$1, next_checkin_id=$2, next_emergency_id=$3 WHERE id=1")
+            if let Err(error) = sqlx::query("UPDATE pinpoint_counters SET next_share_id=$1, next_checkin_id=$2, next_emergency_id=$3 WHERE id=1")
                 .bind(store.next_share_id)
                 .bind(store.next_check_in_id)
                 .bind(store.next_emergency_id)
                 .execute(&mut *tx)
-                .await;
+                .await {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
         }
         if self.owner.owns_reports() {
-            let _ = sqlx::query("UPDATE pinpoint_counters SET next_report_id=$1 WHERE id=1")
-                .bind(store.next_report_id)
-                .execute(&mut *tx)
-                .await;
+            if let Err(error) =
+                sqlx::query("UPDATE pinpoint_counters SET next_report_id=$1 WHERE id=1")
+                    .bind(store.next_report_id)
+                    .execute(&mut *tx)
+                    .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
         if self.owner.owns_audit() {
-            let _ = sqlx::query("UPDATE pinpoint_counters SET next_audit_id=$1 WHERE id=1")
-                .bind(store.next_audit_id)
-                .execute(&mut *tx)
-                .await;
+            if let Err(error) =
+                sqlx::query("UPDATE pinpoint_counters SET next_audit_id=$1 WHERE id=1")
+                    .bind(store.next_audit_id)
+                    .execute(&mut *tx)
+                    .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
         let _ = tx.commit().await;
         *self

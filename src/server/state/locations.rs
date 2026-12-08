@@ -158,16 +158,20 @@ impl AppState {
         // publish (and the location is the table's single row per user).
         if self.owner.owns_checkins() {
             for c in &store.check_ins {
-                let _ = sqlx::query("INSERT INTO pinpoint_checkins (id, user_id, user_name, latitude, longitude, note, kind, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (id) DO UPDATE SET user_id = EXCLUDED.user_id, user_name = EXCLUDED.user_name, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, note = EXCLUDED.note, kind = EXCLUDED.kind, created_at = EXCLUDED.created_at")
+                if let Err(error) = sqlx::query("INSERT INTO pinpoint_checkins (id, user_id, user_name, latitude, longitude, note, kind, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (id) DO UPDATE SET user_id = EXCLUDED.user_id, user_name = EXCLUDED.user_name, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, note = EXCLUDED.note, kind = EXCLUDED.kind, created_at = EXCLUDED.created_at")
                     .bind(c.id).bind(c.user_id).bind(&c.user_name).bind(c.latitude).bind(c.longitude).bind(&c.note).bind(&c.kind).bind(&c.created_at)
-                    .execute(&mut **tx).await;
+                    .execute(&mut **tx).await {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
             }
         }
         if self.owner.owns_emergencies() {
             for e in &store.emergencies {
-                let _ = sqlx::query("INSERT INTO pinpoint_emergencies (id, user_id, user_name, latitude, longitude, created_at, resolved) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO UPDATE SET user_id = EXCLUDED.user_id, user_name = EXCLUDED.user_name, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, created_at = EXCLUDED.created_at, resolved = EXCLUDED.resolved")
+                if let Err(error) = sqlx::query("INSERT INTO pinpoint_emergencies (id, user_id, user_name, latitude, longitude, created_at, resolved) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO UPDATE SET user_id = EXCLUDED.user_id, user_name = EXCLUDED.user_name, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, created_at = EXCLUDED.created_at, resolved = EXCLUDED.resolved")
                     .bind(e.id).bind(e.user_id).bind(&e.user_name).bind(e.latitude).bind(e.longitude).bind(&e.created_at).bind(e.resolved)
-                    .execute(&mut **tx).await;
+                    .execute(&mut **tx).await {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
             }
         }
         // No delete-missing: deletions go through sql_delete_* (explicit)
@@ -177,7 +181,7 @@ impl AppState {
 
     pub async fn sql_upsert_location(&self, location: &FriendLocation) {
         let Some(pool) = &self.pg else { return };
-        let _ = sqlx::query("INSERT INTO pinpoint_locations (user_id, user_name, latitude, longitude, precision_level, updated_at, accuracy) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (user_id) DO UPDATE SET user_name = EXCLUDED.user_name, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, precision_level = EXCLUDED.precision_level, updated_at = EXCLUDED.updated_at, accuracy = EXCLUDED.accuracy")
+        if let Err(error) = sqlx::query("INSERT INTO pinpoint_locations (user_id, user_name, latitude, longitude, precision_level, updated_at, accuracy) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (user_id) DO UPDATE SET user_name = EXCLUDED.user_name, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, precision_level = EXCLUDED.precision_level, updated_at = EXCLUDED.updated_at, accuracy = EXCLUDED.accuracy")
             .bind(location.user_id)
             .bind(&location.user_name)
             .bind(location.latitude)
@@ -186,12 +190,14 @@ impl AppState {
             .bind(&location.updated_at)
             .bind(location.accuracy)
             .execute(pool)
-            .await;
+            .await {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
     }
 
     pub async fn sql_upsert_share(&self, share: &LocationShare) {
         let Some(pool) = &self.pg else { return };
-        let _ = sqlx::query("INSERT INTO pinpoint_shares (id, friendship_id, owner_id, direction, precision_level, is_active, last_location_update_at, expires_at, label) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO UPDATE SET friendship_id = EXCLUDED.friendship_id, owner_id = EXCLUDED.owner_id, direction = EXCLUDED.direction, precision_level = EXCLUDED.precision_level, is_active = EXCLUDED.is_active, last_location_update_at = EXCLUDED.last_location_update_at, expires_at = EXCLUDED.expires_at, label = EXCLUDED.label")
+        if let Err(error) = sqlx::query("INSERT INTO pinpoint_shares (id, friendship_id, owner_id, direction, precision_level, is_active, last_location_update_at, expires_at, label) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO UPDATE SET friendship_id = EXCLUDED.friendship_id, owner_id = EXCLUDED.owner_id, direction = EXCLUDED.direction, precision_level = EXCLUDED.precision_level, is_active = EXCLUDED.is_active, last_location_update_at = EXCLUDED.last_location_update_at, expires_at = EXCLUDED.expires_at, label = EXCLUDED.label")
             .bind(share.id)
             .bind(share.friendship_id)
             .bind(share.owner_id)
@@ -202,7 +208,9 @@ impl AppState {
             .bind(&share.expires_at)
             .bind(&share.label)
             .execute(pool)
-            .await;
+            .await {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
     }
 
     /// Revoke one of the caller's own shares for good. `false` when there is no
@@ -228,10 +236,13 @@ impl AppState {
 
     async fn sql_delete_share(&self, id: i64) {
         let Some(pool) = &self.pg else { return };
-        let _ = sqlx::query("DELETE FROM pinpoint_shares WHERE id=$1")
+        if let Err(error) = sqlx::query("DELETE FROM pinpoint_shares WHERE id=$1")
             .bind(id)
             .execute(pool)
-            .await;
+            .await
+        {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
     }
 
     /// Delete one of the caller's own check-ins. `false` when there is no such
@@ -257,18 +268,24 @@ impl AppState {
 
     async fn sql_delete_check_in(&self, id: i64) {
         let Some(pool) = &self.pg else { return };
-        let _ = sqlx::query("DELETE FROM pinpoint_checkins WHERE id=$1")
+        if let Err(error) = sqlx::query("DELETE FROM pinpoint_checkins WHERE id=$1")
             .bind(id)
             .execute(pool)
-            .await;
+            .await
+        {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
     }
 
     pub async fn sql_delete_emergency(&self, id: i64) {
         let Some(pool) = &self.pg else { return };
-        let _ = sqlx::query("DELETE FROM pinpoint_emergencies WHERE id=$1")
+        if let Err(error) = sqlx::query("DELETE FROM pinpoint_emergencies WHERE id=$1")
             .bind(id)
             .execute(pool)
-            .await;
+            .await
+        {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
     }
 
     /// Append one point to the owner's private daily trail. The store keeps a
@@ -301,7 +318,7 @@ impl AppState {
             point
         };
         let Some(pool) = &self.pg else { return };
-        let _ = sqlx::query(
+        if let Err(error) = sqlx::query(
             "INSERT INTO pinpoint_location_history (user_id, latitude, longitude, accuracy, recorded_at) VALUES ($1,$2,$3,$4,$5)",
         )
         .bind(point.user_id)
@@ -310,15 +327,20 @@ impl AppState {
         .bind(point.accuracy)
         .bind(&point.recorded_at)
         .execute(pool)
-        .await;
+        .await {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
         let cutoff = (chrono::Utc::now() - chrono::Duration::days(7)).to_rfc3339();
-        let _ = sqlx::query(
+        if let Err(error) = sqlx::query(
             "DELETE FROM pinpoint_location_history WHERE user_id=$1 AND recorded_at < $2",
         )
         .bind(user_id)
         .bind(cutoff)
         .execute(pool)
-        .await;
+        .await
+        {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
     }
 
     /// Delete trail points older than the documented seven days. Called on a
@@ -327,10 +349,14 @@ impl AppState {
     pub async fn prune_location_history(&self) {
         let cutoff = (chrono::Utc::now() - chrono::Duration::days(7)).to_rfc3339();
         if let Some(pool) = &self.pg {
-            let _ = sqlx::query("DELETE FROM pinpoint_location_history WHERE recorded_at < $1")
-                .bind(&cutoff)
-                .execute(pool)
-                .await;
+            if let Err(error) =
+                sqlx::query("DELETE FROM pinpoint_location_history WHERE recorded_at < $1")
+                    .bind(&cutoff)
+                    .execute(pool)
+                    .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
         let mut store = self
             .store

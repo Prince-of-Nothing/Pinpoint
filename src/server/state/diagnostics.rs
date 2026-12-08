@@ -120,7 +120,7 @@ impl AppState {
             created_at: now_iso(),
         };
         if let Some(pool) = &self.pg {
-            let _ = sqlx::query(
+            if let Err(error) = sqlx::query(
                 "INSERT INTO pinpoint_diagnostic_reports (id, user_id, username, category, message, app_version, platform, status, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now()) ON CONFLICT (id) DO NOTHING",
             )
             .bind(report.id)
@@ -132,7 +132,9 @@ impl AppState {
             .bind(&report.platform)
             .bind(&report.status)
             .execute(pool)
-            .await;
+            .await {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
         }
         let mut store = self
             .store
@@ -180,7 +182,7 @@ impl AppState {
             created_at: now_iso(),
         };
         if let Some(pool) = &self.pg {
-            let _ = sqlx::query(
+            if let Err(error) = sqlx::query(
                 "INSERT INTO pinpoint_admin_audit (id, actor_id, actor_username, action, target, detail, created_at) VALUES ($1,$2,$3,$4,$5,$6,now()) ON CONFLICT (id) DO NOTHING",
             )
             .bind(entry.id)
@@ -190,7 +192,9 @@ impl AppState {
             .bind(&entry.target)
             .bind(&entry.detail)
             .execute(pool)
-            .await;
+            .await {
+            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+        }
         }
         let mut store = self
             .store
@@ -209,11 +213,15 @@ impl AppState {
     /// Update triage status; returns false when the report is unknown.
     pub async fn set_report_status(&self, id: i64, status: &str) -> bool {
         if let Some(pool) = &self.pg {
-            let _ = sqlx::query("UPDATE pinpoint_diagnostic_reports SET status=$1 WHERE id=$2")
-                .bind(status)
-                .bind(id)
-                .execute(pool)
-                .await;
+            if let Err(error) =
+                sqlx::query("UPDATE pinpoint_diagnostic_reports SET status=$1 WHERE id=$2")
+                    .bind(status)
+                    .bind(id)
+                    .execute(pool)
+                    .await
+            {
+                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+            }
         }
         let mut store = self
             .store

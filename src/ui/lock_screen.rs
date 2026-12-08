@@ -52,7 +52,7 @@ impl PinpointAppUI {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::NONE
-                    .fill(theme::BG)
+                    .fill(theme::bg_col())
                     .inner_margin(egui::Margin::same(24)),
             )
             .show(ctx, |ui| {
@@ -67,7 +67,7 @@ impl PinpointAppUI {
                     ui.label(
                         RichText::new("Enter your on-device PIN to view locations.")
                             .size(crate::ui::tokens::type_scale::LABEL)
-                            .color(theme::MUTED),
+                            .color(theme::muted_col()),
                     );
                     ui.add_space(20.0);
                     let response = theme::labelled_field(ui, "PIN", |ui| {
@@ -104,13 +104,13 @@ impl PinpointAppUI {
                         ui.label(
                             RichText::new(format!("Try again in {retry_secs}s."))
                                 .size(crate::ui::tokens::type_scale::CAPTION)
-                                .color(theme::ACCENT),
+                                .color(theme::accent_col()),
                         );
                     } else if let Some(error) = &self.pin.error {
                         ui.label(
                             RichText::new(error)
                                 .size(crate::ui::tokens::type_scale::CAPTION)
-                                .color(theme::DANGER),
+                                .color(theme::danger_col()),
                         );
                     }
                     #[cfg(target_os = "android")]

@@ -41,7 +41,7 @@ impl KeychainGate {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::NONE
-                    .fill(theme::BG)
+                    .fill(theme::bg_col())
                     .inner_margin(egui::Margin::same(24)),
             )
             .show(ctx, |ui| {
@@ -68,7 +68,7 @@ impl KeychainGate {
                     ui.label(
                         RichText::new(hint)
                             .size(crate::ui::tokens::type_scale::LABEL)
-                            .color(theme::MUTED),
+                            .color(theme::muted_col()),
                     );
                     ui.add_space(20.0);
 
@@ -119,7 +119,7 @@ impl KeychainGate {
                         ui.label(
                             RichText::new(error)
                                 .size(crate::ui::tokens::type_scale::CAPTION)
-                                .color(theme::DANGER),
+                                .color(theme::danger_col()),
                         );
                     }
                 });

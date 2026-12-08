@@ -76,14 +76,14 @@ impl PinpointAppUI {
             if compact {
                 let (handle, _) =
                     ui.allocate_exact_size(egui::vec2(42.0, 4.0), egui::Sense::hover());
-                ui.painter().rect_filled(handle, 2.0, theme::BORDER);
+                ui.painter().rect_filled(handle, 2.0, theme::border_col());
                 ui.add_space(6.0);
             }
             let close_button = theme::sheet_frame(
                 ui,
                 theme::sheet_corners(),
-                theme::PANEL,
-                theme::BORDER,
+                theme::panel_col(),
+                theme::border_col(),
                 |ui| {
                     ui.label(
                         RichText::new("More")
@@ -109,9 +109,9 @@ impl PinpointAppUI {
                                 ("Refresh", "↻", false, &mut refresh_requested),
                             ] {
                                 let ink = if primary {
-                                    theme::ACCENT_INK
+                                    theme::accent_ink_col()
                                 } else {
-                                    theme::TEXT
+                                    theme::text_col()
                                 };
                                 let button = egui::Button::new(
                                     RichText::new(format!("{icon}\n{label}"))
@@ -120,16 +120,16 @@ impl PinpointAppUI {
                                         .color(ink),
                                 )
                                 .fill(if primary {
-                                    theme::ACCENT
+                                    theme::accent_col()
                                 } else {
-                                    theme::PANEL_2
+                                    theme::panel2_col()
                                 })
                                 .stroke(egui::Stroke::new(
                                     1.0_f32,
                                     if primary {
-                                        theme::ACCENT
+                                        theme::accent_col()
                                     } else {
-                                        theme::BORDER
+                                        theme::border_col()
                                     },
                                 ))
                                 .corner_radius(egui::CornerRadius::same(
@@ -187,22 +187,22 @@ impl PinpointAppUI {
                                             .size(crate::ui::tokens::type_scale::LABEL)
                                             .strong()
                                             .color(if selected {
-                                                theme::ACCENT_INK
+                                                theme::accent_ink_col()
                                             } else {
-                                                theme::TEXT
+                                                theme::text_col()
                                             }),
                                     )
                                     .fill(if selected {
-                                        theme::ACCENT
+                                        theme::accent_col()
                                     } else {
-                                        theme::PANEL_2
+                                        theme::panel2_col()
                                     })
                                     .stroke(egui::Stroke::new(
                                         1.0_f32,
                                         if selected {
-                                            theme::ACCENT
+                                            theme::accent_col()
                                         } else {
-                                            theme::BORDER
+                                            theme::border_col()
                                         },
                                     ))
                                     .corner_radius(egui::CornerRadius::same(

@@ -732,10 +732,10 @@ impl super::PinpointAppUI {
         } = data;
         let mut close_id = None;
         let width = ctx.screen_rect().width();
-        let panel = theme::PANEL.gamma_multiply(0.98);
-        let border = theme::BORDER;
-        let muted = theme::MUTED;
-        let accent = theme::ACCENT;
+        let panel = theme::panel_col().gamma_multiply(0.98);
+        let border = theme::border_col();
+        let muted = theme::muted_col();
+        let accent = theme::accent_col();
         let focus_close = take_route_focus(plan);
         let mut plan_requested = false;
         let mut close = false;
@@ -908,7 +908,7 @@ impl super::PinpointAppUI {
                             });
 
                             if let Some(error) = &plan.error {
-                                ui.colored_label(theme::DANGER, error);
+                                ui.colored_label(theme::danger_col(), error);
                             }
                             if !plan.routes.is_empty() {
                                 ui.separator();

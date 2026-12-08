@@ -46,8 +46,8 @@ impl PinpointAppUI {
         };
         let Some(latest) = latest else { return };
         egui::Frame::new()
-            .fill(theme::PANEL_2)
-            .stroke(egui::Stroke::new(1.0_f32, theme::ACCENT))
+            .fill(theme::panel2_col())
+            .stroke(egui::Stroke::new(1.0_f32, theme::accent_col()))
             .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
             .inner_margin(egui::Margin::symmetric(14, 10))
             .show(ui, |ui| {
@@ -61,7 +61,7 @@ impl PinpointAppUI {
                             ))
                             .size(crate::ui::tokens::type_scale::LABEL)
                             .strong()
-                            .color(theme::TEXT),
+                            .color(theme::text_col()),
                         );
                         if cfg!(target_os = "android") {
                             if let Some(download) = latest.download_url() {
@@ -190,7 +190,7 @@ impl PinpointAppUI {
                                 size as f64 / 1_048_576.0
                             ))
                             .size(crate::ui::tokens::type_scale::CAPTION)
-                            .color(theme::MUTED),
+                            .color(theme::muted_col()),
                         );
                     }
                 }

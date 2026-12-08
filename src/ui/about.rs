@@ -14,7 +14,8 @@ impl PinpointAppUI {
     pub fn draw_about_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let compact = Self::is_compact(ctx);
 
-        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::BG);
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, theme::bg_col());
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.vertical(|ui| {
                 ui.add_space(if compact { 8.0 } else { 16.0 });
@@ -33,7 +34,7 @@ impl PinpointAppUI {
                     crate::platform::build_identity()
                 ))
                 .size(crate::ui::tokens::type_scale::CAPTION)
-                .color(theme::MUTED),
+                .color(theme::muted_col()),
             );
             ui.add_space(12.0);
 
@@ -43,7 +44,7 @@ impl PinpointAppUI {
                     ui.label(
                         RichText::new("When no dialog or text field is focused.")
                             .size(crate::ui::tokens::type_scale::CAPTION)
-                            .color(theme::MUTED),
+                            .color(theme::muted_col()),
                     );
                     for (keys, action) in crate::ui::map::map_shortcut_rows() {
                         ui.horizontal(|ui| {
@@ -76,14 +77,14 @@ impl PinpointAppUI {
                     }
                     UpdateStatus::UpToDate { current } => {
                         ui.colored_label(
-                            theme::SUCCESS,
+                            theme::success_col(),
                             RichText::new(format!("You are on the latest version ({current})."))
                                 .strong(),
                         );
                     }
                     UpdateStatus::Available { current, latest } => {
                         ui.colored_label(
-                            theme::ACCENT,
+                            theme::accent_col(),
                             RichText::new(format!(
                                 "Update available: {} (you have {current}).",
                                 latest.tag
@@ -92,7 +93,7 @@ impl PinpointAppUI {
                             .strong(),
                         );
                         if !latest.title.is_empty() {
-                            ui.label(RichText::new(&latest.title).size(crate::ui::tokens::type_scale::CAPTION).color(theme::MUTED));
+                            ui.label(RichText::new(&latest.title).size(crate::ui::tokens::type_scale::CAPTION).color(theme::muted_col()));
                         }
                         if !latest.notes.is_empty() {
                             ui.add_space(4.0);
@@ -104,7 +105,7 @@ impl PinpointAppUI {
                                     ui.label(
                                         RichText::new(update::notes_plain(&latest.notes))
                                             .size(crate::ui::tokens::type_scale::CAPTION)
-                                            .color(theme::MUTED),
+                                            .color(theme::muted_col()),
                                     );
                                 });
                         }
@@ -116,9 +117,9 @@ impl PinpointAppUI {
                                         egui::Button::new(
                                             RichText::new("Download APK")
                                                 .strong()
-                                                .color(theme::ACCENT_INK),
+                                                .color(theme::accent_ink_col()),
                                         )
-                                        .fill(theme::ACCENT),
+                                        .fill(theme::accent_col()),
                                     )
                                     .clicked()
                                 {
@@ -137,7 +138,7 @@ impl PinpointAppUI {
                                             size as f64 / 1_048_576.0
                                         ))
                                         .size(crate::ui::tokens::type_scale::CAPTION)
-                                        .color(theme::MUTED),
+                                        .color(theme::muted_col()),
                                     );
                                 }
                                 if ui.button("Copy download link").clicked() {
@@ -151,17 +152,17 @@ impl PinpointAppUI {
                     }
                     UpdateStatus::NoReleases => {
                         ui.colored_label(
-                            theme::MUTED,
+                            theme::muted_col(),
                             "No GitHub releases are published yet, so there is nothing to compare.",
                         );
                         ui.label(
                             RichText::new("Publish a tagged release on GitHub to enable updates.")
                                 .size(crate::ui::tokens::type_scale::CAPTION)
-                                .color(theme::MUTED),
+                                .color(theme::muted_col()),
                         );
                     }
                     UpdateStatus::Error(error) => {
-                        ui.colored_label(theme::DANGER, format!("Could not check for updates: {error}"));
+                        ui.colored_label(theme::danger_col(), format!("Could not check for updates: {error}"));
                     }
                 }
                 ui.add_space(8.0);
@@ -186,7 +187,7 @@ impl PinpointAppUI {
                          data is sent.",
                     )
                     .size(crate::ui::tokens::type_scale::CAPTION)
-                    .color(theme::MUTED),
+                    .color(theme::muted_col()),
                 );
             });
 
@@ -231,7 +232,7 @@ impl PinpointAppUI {
                         "Crash reports and logs stay on this device until you choose to email them.",
                     )
                     .size(crate::ui::tokens::type_scale::CAPTION)
-                    .color(theme::MUTED),
+                    .color(theme::muted_col()),
                 );
                 ui.add_space(4.0);
                 if ui.button("Report a problem").clicked() {
@@ -259,7 +260,7 @@ impl PinpointAppUI {
                          onNewIntent bridge can handle repeat shares.",
                     )
                     .size(crate::ui::tokens::type_scale::CAPTION)
-                    .color(theme::MUTED),
+                    .color(theme::muted_col()),
                 );
                 if ui.button("Clear log").clicked() {
                     crate::logging::clear();
@@ -268,21 +269,21 @@ impl PinpointAppUI {
                 ui.label(
                     RichText::new(format!("Backend: {backend}"))
                         .size(crate::ui::tokens::type_scale::CAPTION)
-                        .color(theme::MUTED),
+                        .color(theme::muted_col()),
                 );
                 ui.label(
                     RichText::new(format!(
                         "Pending crash reports: {pending_count} (seen reports are kept but not counted)"
                     ))
                     .size(crate::ui::tokens::type_scale::CAPTION)
-                    .color(theme::MUTED),
+                    .color(theme::muted_col()),
                 );
-                ui.label(RichText::new(device.as_str()).size(crate::ui::tokens::type_scale::CAPTION).color(theme::MUTED));
+                ui.label(RichText::new(device.as_str()).size(crate::ui::tokens::type_scale::CAPTION).color(theme::muted_col()));
                 if let Some(path) = &log_path {
                     ui.label(
                         RichText::new(format!("Log: {}", path.display()))
                             .size(crate::ui::tokens::type_scale::CAPTION)
-                            .color(theme::MUTED),
+                            .color(theme::muted_col()),
                     );
                 }
             });
@@ -291,7 +292,7 @@ impl PinpointAppUI {
             ui.label(
                 RichText::new("Map data © OpenStreetMap contributors (ODbL)")
                     .size(crate::ui::tokens::type_scale::CAPTION)
-                    .color(theme::MUTED),
+                    .color(theme::muted_col()),
             );
             });
         });

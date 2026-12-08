@@ -36,7 +36,7 @@ impl PinpointAppUI {
         if !is_admin {
             theme::card(ui, |ui| {
                 ui.colored_label(
-                    theme::DANGER,
+                    theme::danger_col(),
                     "Access denied: Admin or Administrator role required.",
                 );
             });
@@ -105,8 +105,8 @@ impl PinpointAppUI {
                         ("audit_events", "Audit events"),
                     ] {
                         egui::Frame::new()
-                            .fill(theme::PANEL)
-                            .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
+                            .fill(theme::panel_col())
+                            .stroke(egui::Stroke::new(1.0_f32, theme::border_col()))
                             .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
                             .inner_margin(egui::Margin::same(12))
                             .show(ui, |ui| {
@@ -203,7 +203,7 @@ impl PinpointAppUI {
                 ui.label(
                     RichText::new("The user must change this temporary password at first sign-in.")
                         .size(crate::ui::tokens::type_scale::CAPTION)
-                        .color(theme::MUTED),
+                        .color(theme::muted_col()),
                 );
             });
         ui.add_space(4.0);
@@ -235,7 +235,7 @@ impl PinpointAppUI {
                 "A reset revokes the account's sessions and forces a password change at next sign-in.",
             )
             .size(crate::ui::tokens::type_scale::CAPTION)
-            .color(theme::MUTED),
+            .color(theme::muted_col()),
         );
         ui.add_space(4.0);
         let needle = self.admin.search_query.trim().to_lowercase();
@@ -281,14 +281,14 @@ impl PinpointAppUI {
                             ui.label(
                                 RichText::new("must change password")
                                     .size(crate::ui::tokens::type_scale::CAPTION)
-                                    .color(theme::ACCENT),
+                                    .color(theme::accent_col()),
                             );
                         }
                         if user["mfa_enabled"].as_bool().unwrap_or(false) {
                             ui.label(
                                 RichText::new("MFA")
                                     .size(crate::ui::tokens::type_scale::CAPTION)
-                                    .color(theme::SUCCESS),
+                                    .color(theme::success_col()),
                             );
                         }
                         egui::ComboBox::from_id_salt(("admin_role", id))

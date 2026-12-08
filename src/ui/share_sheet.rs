@@ -180,10 +180,10 @@ impl super::PinpointAppUI {
         sheet: &mut ShareSheet,
         compact: bool,
     ) -> ShareSheetOutcome {
-        let panel = theme::PANEL.gamma_multiply(0.98);
-        let border = theme::BORDER;
-        let muted = theme::MUTED;
-        let accent = theme::ACCENT;
+        let panel = theme::panel_col().gamma_multiply(0.98);
+        let border = theme::border_col();
+        let muted = theme::muted_col();
+        let accent = theme::accent_col();
         let mut save = false;
         let mut stop = false;
         let mut close = false;

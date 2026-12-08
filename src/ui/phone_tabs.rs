@@ -111,7 +111,7 @@ pub(crate) fn draw_tab_bar(
         .show(ctx, |ui| {
             egui::Frame::NONE
                 .fill(theme::float_fill())
-                .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
+                .stroke(egui::Stroke::new(1.0_f32, theme::border_col()))
                 .shadow(theme::float_shadow())
                 .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
                 .inner_margin(egui::Margin::same(PILL_PADDING))
@@ -126,16 +126,16 @@ pub(crate) fn draw_tab_bar(
                                 egui::Sense::click(),
                             );
                             let ink = if selected {
-                                theme::ACCENT
+                                theme::accent_col()
                             } else {
-                                theme::MUTED
+                                theme::muted_col()
                             };
                             let painter = ui.painter();
                             if selected {
                                 painter.rect_filled(
                                     rect.shrink(2.0),
                                     egui::CornerRadius::same(crate::ui::tokens::radius::LG),
-                                    theme::PANEL_2,
+                                    theme::panel2_col(),
                                 );
                             }
                             paint_icon(painter, tab, rect.center() + egui::vec2(0.0, -8.0), ink);
@@ -148,7 +148,7 @@ pub(crate) fn draw_tab_bar(
                             );
                             if let Some(badge) = unread_badge(tab, unread) {
                                 let centre = rect.center() + egui::vec2(14.0, -18.0);
-                                painter.circle_filled(centre, 9.0, theme::ACCENT);
+                                painter.circle_filled(centre, 9.0, theme::accent_col());
                                 painter.text(
                                     centre,
                                     egui::Align2::CENTER_CENTER,
@@ -156,7 +156,7 @@ pub(crate) fn draw_tab_bar(
                                     egui::FontId::proportional(
                                         crate::ui::tokens::type_scale::CAPTION,
                                     ),
-                                    theme::ACCENT_INK,
+                                    theme::accent_ink_col(),
                                 );
                             }
                             // Keyboard focus on a painted tab: a 2 px accent ring.
@@ -164,7 +164,7 @@ pub(crate) fn draw_tab_bar(
                                 painter.rect_stroke(
                                     rect.shrink(1.0),
                                     egui::CornerRadius::same(crate::ui::tokens::radius::LG),
-                                    egui::Stroke::new(2.0_f32, theme::ACCENT),
+                                    egui::Stroke::new(2.0_f32, theme::accent_col()),
                                     egui::StrokeKind::Inside,
                                 );
                             }
@@ -253,9 +253,9 @@ pub(crate) fn draw_people_switch(
         for (screen, label) in PEOPLE_VIEWS {
             let selected = *current == screen;
             let text_color = if selected {
-                theme::ACCENT_INK
+                theme::accent_ink_col()
             } else {
-                theme::TEXT
+                theme::text_col()
             };
             let button = egui::Button::new(
                 RichText::new(label)
@@ -264,16 +264,16 @@ pub(crate) fn draw_people_switch(
                     .color(text_color),
             )
             .fill(if selected {
-                theme::ACCENT
+                theme::accent_col()
             } else {
-                theme::PANEL_2
+                theme::panel2_col()
             })
             .stroke(egui::Stroke::new(
                 1.0_f32,
                 if selected {
-                    theme::ACCENT
+                    theme::accent_col()
                 } else {
-                    theme::BORDER
+                    theme::border_col()
                 },
             ))
             .min_size(egui::vec2(width, TAB_HEIGHT))
@@ -299,9 +299,9 @@ pub(crate) fn avatar_button(ui: &mut egui::Ui, full_name: Option<&str>) -> egui:
             RichText::new(letter)
                 .size(crate::ui::tokens::type_scale::BODY_LG)
                 .strong()
-                .color(theme::ACCENT_INK),
+                .color(theme::accent_ink_col()),
         )
-        .fill(theme::ACCENT)
+        .fill(theme::accent_col())
         .min_size(egui::vec2(44.0, 44.0))
         .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG)),
     );

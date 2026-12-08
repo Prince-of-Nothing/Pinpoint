@@ -204,10 +204,10 @@ impl PinpointAppUI {
             } else {
                 for share in &data.shares {
                     let precision_color = match share.precision_level.as_str() {
-                        "exact" => theme::SUCCESS,
-                        "approximate" => theme::ACCENT,
-                        "city_only" => theme::DANGER,
-                        _ => theme::MUTED,
+                        "exact" => theme::success_col(),
+                        "approximate" => theme::accent_col(),
+                        "city_only" => theme::danger_col(),
+                        _ => theme::muted_col(),
                     };
                     let is_active = share.is_active;
                     let share_id = share.id;
@@ -255,7 +255,7 @@ impl PinpointAppUI {
                             ui.data(|d| d.get_temp::<bool>(confirm_id).unwrap_or(false));
                         if confirming {
                             ui.colored_label(
-                                theme::DANGER,
+                                theme::danger_col(),
                                 format!("Delete share {who}? It cannot be undone."),
                             );
                             if ui.button("Yes, delete").clicked() {

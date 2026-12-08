@@ -362,7 +362,7 @@ pub fn render_map_with(
             ui.label(
                 RichText::new(format!("{lat:.5}, {lon:.5}"))
                     .size(crate::ui::tokens::type_scale::CAPTION)
-                    .color(theme::MUTED),
+                    .color(theme::muted_col()),
             );
             if ui.button("Directions from here").clicked() {
                 state.map_menu_action =
@@ -428,7 +428,7 @@ pub fn render_map_with(
         }
 
         let painter = ui.painter_at(map_rect);
-        painter.rect_filled(map_rect, 4.0, theme::BG);
+        painter.rect_filled(map_rect, 4.0, theme::bg_col());
 
         // Draw visible 256×256 Slippy tiles
         let z = state.map_zoom;
@@ -474,7 +474,7 @@ pub fn render_map_with(
                     painter.rect_stroke(
                         tile_rect,
                         0.0_f32,
-                        Stroke::new(1.0_f32, theme::BORDER),
+                        Stroke::new(1.0_f32, theme::border_col()),
                         egui::StrokeKind::Inside,
                     );
                 }
@@ -500,11 +500,11 @@ pub fn render_map_with(
             if points.len() > 1 {
                 painter.add(egui::Shape::line(
                     points.clone(),
-                    Stroke::new(8.0_f32, theme::BG),
+                    Stroke::new(8.0_f32, theme::bg_col()),
                 ));
                 painter.add(egui::Shape::line(
                     points,
-                    Stroke::new(4.0_f32, theme::ACCENT),
+                    Stroke::new(4.0_f32, theme::accent_col()),
                 ));
             }
             for (index, (lat, lon)) in route.points.iter().enumerate() {
@@ -525,18 +525,18 @@ pub fn render_map_with(
                 }
                 let label = if index == 0 { "A" } else { "B" };
                 let color = if index == 0 {
-                    theme::ACCENT
+                    theme::accent_col()
                 } else {
-                    theme::DANGER
+                    theme::danger_col()
                 };
                 painter.circle_filled(p, 12.0, color);
-                painter.circle_stroke(p, 12.0, Stroke::new(2.0_f32, theme::BG));
+                painter.circle_stroke(p, 12.0, Stroke::new(2.0_f32, theme::bg_col()));
                 painter.text(
                     p,
                     egui::Align2::CENTER_CENTER,
                     label,
                     egui::FontId::proportional(crate::ui::tokens::type_scale::CAPTION),
-                    theme::ACCENT_INK,
+                    theme::accent_ink_col(),
                 );
             }
         }
@@ -559,11 +559,11 @@ pub fn render_map_with(
                 .collect();
             painter.add(egui::Shape::line(
                 points.clone(),
-                Stroke::new(7.0_f32, theme::BG),
+                Stroke::new(7.0_f32, theme::bg_col()),
             ));
             painter.add(egui::Shape::line(
                 points,
-                Stroke::new(3.5_f32, theme::ACCENT.gamma_multiply(0.8)),
+                Stroke::new(3.5_f32, theme::accent_col().gamma_multiply(0.8)),
             ));
         }
 
@@ -578,7 +578,7 @@ pub fn render_map_with(
                 map_rect,
             );
             if map_rect.expand(40.0).contains(p) {
-                let accent = theme::ACCENT;
+                let accent = theme::accent_col();
                 painter.circle_stroke(p, icon_size * 0.54, Stroke::new(2.5_f32, accent));
                 painter.circle_filled(p, pin_radius * 0.7, accent);
                 painter.text(
@@ -592,7 +592,7 @@ pub fn render_map_with(
         }
 
         // Saved places (on-device bookmarks), drawn under friend pins.
-        let saved_color = theme::MUTED;
+        let saved_color = theme::muted_col();
         for (name, latitude, longitude) in &state.map_bookmark_pins {
             // The selected-place marker draws this bookmark already.
             if state.selected_place.as_ref().is_some_and(|place| {
@@ -613,7 +613,11 @@ pub fn render_map_with(
                 continue;
             }
             painter.circle_filled(pin_pos, pin_radius * 0.8, saved_color);
-            painter.circle_stroke(pin_pos, pin_radius * 0.8, Stroke::new(2.0_f32, theme::TEXT));
+            painter.circle_stroke(
+                pin_pos,
+                pin_radius * 0.8,
+                Stroke::new(2.0_f32, theme::text_col()),
+            );
             painter.text(
                 pin_pos + Vec2::new(0.0, -(icon_size * 0.5)),
                 egui::Align2::CENTER_BOTTOM,
@@ -638,10 +642,10 @@ pub fn render_map_with(
                 continue;
             }
             let (pin_color, ring_radius) = match loc.precision_level.as_str() {
-                "exact" => (theme::SUCCESS, pin_radius + 5.0),
-                "approximate" => (theme::ACCENT, pin_radius + 15.0),
-                "city_only" => (theme::DANGER, pin_radius + 27.0),
-                _ => (theme::MUTED, pin_radius + 7.0),
+                "exact" => (theme::success_col(), pin_radius + 5.0),
+                "approximate" => (theme::accent_col(), pin_radius + 15.0),
+                "city_only" => (theme::danger_col(), pin_radius + 27.0),
+                _ => (theme::muted_col(), pin_radius + 7.0),
             };
             let pin_color = pin_color.gamma_multiply(pin_opacity(&loc.updated_at, now));
             painter.circle_stroke(
@@ -650,7 +654,7 @@ pub fn render_map_with(
                 Stroke::new(1.5_f32, pin_color.gamma_multiply(0.55)),
             );
             painter.circle_filled(pin_pos, pin_radius, pin_color);
-            painter.circle_stroke(pin_pos, pin_radius, Stroke::new(2.0_f32, theme::BG));
+            painter.circle_stroke(pin_pos, pin_radius, Stroke::new(2.0_f32, theme::bg_col()));
 
             let label_pos = pin_pos + Vec2::new(0.0, -(icon_size * 0.46));
             let galley = painter.layout_no_wrap(
@@ -684,16 +688,19 @@ pub fn render_map_with(
                 })
                 .collect();
             for pair in points.windows(2) {
-                painter.line_segment([pair[0], pair[1]], Stroke::new(3.0_f32, theme::ACCENT));
+                painter.line_segment(
+                    [pair[0], pair[1]],
+                    Stroke::new(3.0_f32, theme::accent_col()),
+                );
             }
             for (index, point) in points.iter().enumerate() {
-                painter.circle_filled(*point, 9.0, theme::ACCENT);
+                painter.circle_filled(*point, 9.0, theme::accent_col());
                 painter.text(
                     *point,
                     egui::Align2::CENTER_CENTER,
                     (index + 1).to_string(),
                     egui::FontId::proportional(crate::ui::tokens::type_scale::CAPTION),
-                    theme::BG,
+                    theme::bg_col(),
                 );
             }
         }
@@ -733,7 +740,7 @@ pub fn render_map_with(
         painter.rect_stroke(
             map_rect,
             4.0_f32,
-            Stroke::new(1.0_f32, theme::BORDER),
+            Stroke::new(1.0_f32, theme::border_col()),
             egui::StrokeKind::Inside,
         );
 
@@ -752,28 +759,28 @@ pub fn render_map_with(
                 ui.label(
                     RichText::new("● Exact")
                         .size(crate::ui::tokens::type_scale::CAPTION)
-                        .color(theme::SUCCESS),
+                        .color(theme::success_col()),
                 );
                 ui.label(
                     RichText::new("● Approximate")
                         .size(crate::ui::tokens::type_scale::CAPTION)
-                        .color(theme::ACCENT),
+                        .color(theme::accent_col()),
                 );
                 ui.label(
                     RichText::new("● City-only")
                         .size(crate::ui::tokens::type_scale::CAPTION)
-                        .color(theme::DANGER),
+                        .color(theme::danger_col()),
                 );
                 ui.label(
                     RichText::new("● Saved")
                         .size(crate::ui::tokens::type_scale::CAPTION)
-                        .color(theme::MUTED),
+                        .color(theme::muted_col()),
                 );
                 if !compact {
                     ui.label(
                         RichText::new("Drag to pan, scroll to zoom")
                             .size(crate::ui::tokens::type_scale::CAPTION)
-                            .color(theme::MUTED),
+                            .color(theme::muted_col()),
                     );
                 }
             });
@@ -785,7 +792,7 @@ pub fn render_map_with(
             ui.label(
                 RichText::new("Map data © OpenStreetMap contributors (ODbL)")
                     .size(crate::ui::tokens::type_scale::CAPTION)
-                    .color(theme::MUTED),
+                    .color(theme::muted_col()),
             );
             ui.hyperlink_to(
                 RichText::new(OSM_COPYRIGHT_URL).size(crate::ui::tokens::type_scale::CAPTION),
@@ -890,9 +897,9 @@ fn draw_location_list(
 
         for loc in locations {
             let precision_color = match loc.precision_level.as_str() {
-                "exact" => theme::SUCCESS,
-                "approximate" => theme::ACCENT,
-                _ => theme::MUTED,
+                "exact" => theme::success_col(),
+                "approximate" => theme::accent_col(),
+                _ => theme::muted_col(),
             };
 
             ui.horizontal(|ui| {
@@ -917,11 +924,11 @@ fn draw_location_list(
             let now = chrono::Utc::now().timestamp();
             let fresh = crate::models::freshness_state(&loc.updated_at, now);
             let fresh_color = match fresh {
-                "live" => theme::SUCCESS,
-                "fresh" => theme::ACCENT,
-                "stale" => theme::ACCENT,
-                "dead" => theme::DANGER,
-                _ => theme::MUTED,
+                "live" => theme::success_col(),
+                "fresh" => theme::accent_col(),
+                "stale" => theme::accent_col(),
+                "dead" => theme::danger_col(),
+                _ => theme::muted_col(),
             };
             ui.horizontal(|ui| {
                 ui.label(
@@ -932,7 +939,7 @@ fn draw_location_list(
                         loc.updated_at
                     ))
                     .size(crate::ui::tokens::type_scale::CAPTION)
-                    .color(theme::MUTED),
+                    .color(theme::muted_col()),
                 );
                 ui.colored_label(
                     fresh_color,

@@ -26,6 +26,7 @@ impl PinpointAppUI {
             self.app
                 .set_repaint_hook(move || repaint_ctx.request_repaint());
         }
+        theme::sync_theme(ctx, self.prefs.light_theme);
         #[cfg(target_os = "android")]
         store_android_context(ctx);
         // Nothing of the app is shown until the keychain is open (Linux only).
@@ -187,7 +188,7 @@ impl PinpointAppUI {
         let panel = if compact {
             egui::CentralPanel::default().frame(
                 egui::Frame::NONE
-                    .fill(theme::BG)
+                    .fill(theme::bg_col())
                     .inner_margin(central_margin(compact, on_map)),
             )
         } else {

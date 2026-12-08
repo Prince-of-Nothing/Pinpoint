@@ -22,7 +22,7 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             theme::card_title(ui, "Send alert");
             ui.colored_label(
-                theme::DANGER,
+                theme::danger_col(),
                 RichText::new(
                     "Sends an alert and your location to the friends you share with. \
                      Paused shares stay paused.",
@@ -67,7 +67,7 @@ impl PinpointAppUI {
                         "Send it now? This sends your location to the friends you share with. Paused shares stay paused.",
                     )
                     .size(crate::ui::tokens::type_scale::LABEL)
-                    .color(theme::DANGER),
+                    .color(theme::danger_col()),
                 );
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {

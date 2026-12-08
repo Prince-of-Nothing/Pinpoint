@@ -100,7 +100,7 @@ impl PinpointAppUI {
                 ui.label(
                     RichText::new(format!("{unread} unread"))
                         .size(crate::ui::tokens::type_scale::CAPTION)
-                        .color(theme::ACCENT),
+                        .color(theme::accent_col()),
                 );
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -133,14 +133,14 @@ impl PinpointAppUI {
                     let button = egui::Button::new(
                         RichText::new(label)
                             .size(crate::ui::tokens::type_scale::LABEL)
-                            .color(theme::TEXT),
+                            .color(theme::text_col()),
                     )
                     .fill(if conversation.unread > 0 {
-                        theme::PANEL_2
+                        theme::panel2_col()
                     } else {
-                        theme::PANEL
+                        theme::panel_col()
                     })
-                    .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
+                    .stroke(egui::Stroke::new(1.0_f32, theme::border_col()))
                     .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
                     .min_size(egui::vec2(ui.available_width(), 44.0));
                     if ui.add(button).clicked() {
@@ -226,7 +226,7 @@ impl PinpointAppUI {
                             ui.label(
                                 RichText::new("Verified")
                                     .size(crate::ui::tokens::type_scale::CAPTION)
-                                    .color(theme::SUCCESS),
+                                    .color(theme::success_col()),
                             );
                         }
                         SafetyState::Changed => {
@@ -235,7 +235,7 @@ impl PinpointAppUI {
                             ui.label(
                                 RichText::new("Key changed")
                                     .size(crate::ui::tokens::type_scale::CAPTION)
-                                    .color(theme::DANGER),
+                                    .color(theme::danger_col()),
                             );
                         }
                         SafetyState::Unverified => {}
@@ -285,14 +285,14 @@ impl PinpointAppUI {
                         .as_deref()
                         .unwrap_or("Unable to decrypt this message (the key changed).");
                     let fill = if message.mine {
-                        theme::ACCENT
+                        theme::accent_col()
                     } else {
-                        theme::PANEL_2
+                        theme::panel2_col()
                     };
                     let ink = if message.mine {
-                        theme::ACCENT_INK
+                        theme::accent_ink_col()
                     } else {
-                        theme::TEXT
+                        theme::text_col()
                     };
                     let layout = if message.mine {
                         egui::Layout::right_to_left(egui::Align::TOP)
@@ -305,7 +305,7 @@ impl PinpointAppUI {
                             .stroke(if message.mine {
                                 egui::Stroke::NONE
                             } else {
-                                egui::Stroke::new(1.0_f32, theme::BORDER)
+                                egui::Stroke::new(1.0_f32, theme::border_col())
                             })
                             .shadow(if message.mine {
                                 egui::Shadow::NONE
@@ -326,16 +326,16 @@ impl PinpointAppUI {
                                     RichText::new(time)
                                         .size(crate::ui::tokens::type_scale::CAPTION)
                                         .color(if message.mine {
-                                            theme::ACCENT_INK
+                                            theme::accent_ink_col()
                                         } else {
-                                            theme::MUTED
+                                            theme::muted_col()
                                         }),
                                 );
                                 if message.mine && message.read_at.is_some() {
                                     ui.label(
                                         RichText::new("Read")
                                             .size(crate::ui::tokens::type_scale::CAPTION)
-                                            .color(theme::ACCENT_INK),
+                                            .color(theme::accent_ink_col()),
                                     );
                                 }
                             });

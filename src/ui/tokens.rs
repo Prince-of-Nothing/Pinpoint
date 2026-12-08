@@ -34,6 +34,8 @@ pub mod light {
     pub const BRAND_INK: Color32 = Color32::from_rgb(0xe9, 0xec, 0xe6);
     pub const STATUS_WARNING: Color32 = Color32::from_rgb(0x8a, 0x53, 0x00);
     pub const STATUS_WARNING_INK: Color32 = Color32::from_rgb(0xff, 0xf8, 0xe6);
+    pub const FOCUS_FILL: Color32 = Color32::from_rgb(0xdd, 0xe6, 0xdf);
+    pub const SUCCESS: Color32 = Color32::from_rgb(0x2f, 0x6b, 0x3f);
 }
 
 /// Forest-night colours: the dark theme.

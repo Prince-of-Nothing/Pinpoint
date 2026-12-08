@@ -169,8 +169,8 @@ impl PinpointAppUI {
             .show(ctx, |ui| {
                 ui.set_width((ctx.screen_rect().width() - 32.0).min(420.0));
                 egui::Frame::new()
-                    .fill(theme::PANEL)
-                    .stroke(egui::Stroke::new(1.0_f32, theme::ACCENT))
+                    .fill(theme::panel_col())
+                    .stroke(egui::Stroke::new(1.0_f32, theme::accent_col()))
                     .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
                     .inner_margin(egui::Margin::same(16))
                     .show(ui, |ui| {

@@ -28,6 +28,8 @@
   --color-brand-ink: #e9ece6;
   --color-status-warning: #8a5300;
   --color-status-warning-ink: #fff8e6;
+  --color-focus-fill: #dde6df;
+  --color-success: #2f6b3f;
   --bg: var(--color-bg);
   --panel: var(--color-panel);
   --panel-2: var(--color-panel-2);
@@ -54,6 +56,8 @@
   --brand-ink: var(--color-brand-ink);
   --status-warning: var(--color-status-warning);
   --status-warning-ink: var(--color-status-warning-ink);
+  --focus-fill: var(--color-focus-fill);
+  --success: var(--color-success);
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;

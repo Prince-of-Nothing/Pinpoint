@@ -30,6 +30,12 @@ pub(crate) struct Palette {
     /// Sunflower: the colour for "shared right now", never a button or link.
     pub live: Color32,
     pub danger: Color32,
+    /// The ink on the live fill (the sunflower status).
+    pub live_ink: Color32,
+    /// The surface of a focused or pressed control.
+    pub focus_fill: Color32,
+    /// Text colour for a positive state.
+    pub success: Color32,
 }
 
 /// Forest-night theme, the palette the native client draws with
@@ -46,6 +52,9 @@ pub(crate) const DARK: Palette = Palette {
     accent_ink: tokens::dark::ACCENT_INK,
     live: tokens::dark::LIVE,
     danger: tokens::dark::DANGER,
+    live_ink: tokens::dark::LIVE_INK,
+    focus_fill: tokens::dark::FOCUS_FILL,
+    success: tokens::dark::SUCCESS,
 };
 
 /// Limestone theme (`:root` in the web shell). Not applied yet.
@@ -62,35 +71,95 @@ pub(crate) const LIGHT: Palette = Palette {
     accent_ink: tokens::light::ACCENT_INK,
     live: tokens::light::LIVE,
     danger: tokens::light::DANGER,
+    live_ink: tokens::light::LIVE_INK,
+    focus_fill: tokens::light::FOCUS_FILL,
+    success: tokens::light::SUCCESS,
 };
 
-pub const BG: Color32 = DARK.bg;
-pub const PANEL: Color32 = DARK.panel;
-pub const PANEL_2: Color32 = DARK.panel_2;
-pub const BORDER: Color32 = DARK.border;
-pub const CONTROL_BORDER: Color32 = DARK.control_border;
-/// The surface of a focused or pressed control. Text on it is `TEXT` (9.6:1);
-/// the focus itself is the 2 px accent ring around it. The accent fill used
-/// before put `TEXT` at 1.35:1 on the button.
-pub const FOCUS_FILL: Color32 = tokens::dark::FOCUS_FILL;
-pub const TEXT: Color32 = DARK.text;
-pub const MUTED: Color32 = DARK.muted;
-pub const ACCENT: Color32 = DARK.accent;
-pub const ACCENT_INK: Color32 = DARK.accent_ink;
-pub const DANGER: Color32 = DARK.danger;
-pub const SUCCESS: Color32 = tokens::dark::SUCCESS;
+thread_local! {
+    /// The palette the frame draws with on this thread. Dark until the user chooses light.
+    static ACTIVE: std::cell::Cell<Palette> = const { std::cell::Cell::new(DARK) };
+}
+
+/// The palette in use. The UI thread draws every frame, so one thread-local is enough.
+pub(crate) fn active() -> Palette {
+    ACTIVE.with(std::cell::Cell::get)
+}
+
+/// True when the light palette is in use.
+pub(crate) fn is_light() -> bool {
+    active() == LIGHT
+}
+
+/// Match the frame to the user's choice: dark by default, light when chosen. The egui style is
+/// rebuilt only when the choice changes.
+pub(crate) fn sync_theme(ctx: &egui::Context, light: bool) {
+    if is_light() != light {
+        ACTIVE.with(|cell| cell.set(if light { LIGHT } else { DARK }));
+        apply(ctx);
+    }
+}
+
+pub fn bg_col() -> Color32 {
+    active().bg
+}
+pub fn panel_col() -> Color32 {
+    active().panel
+}
+pub fn panel2_col() -> Color32 {
+    active().panel_2
+}
+pub fn border_col() -> Color32 {
+    active().border
+}
+pub fn control_border_col() -> Color32 {
+    active().control_border
+}
+/// The surface of a focused or pressed control. Text on it is the text colour; the focus itself
+/// is the 2 px accent ring around it.
+pub fn focus_fill_col() -> Color32 {
+    active().focus_fill
+}
+pub fn text_col() -> Color32 {
+    active().text
+}
+pub fn muted_col() -> Color32 {
+    active().muted
+}
+pub fn accent_col() -> Color32 {
+    active().accent
+}
+pub fn accent_ink_col() -> Color32 {
+    active().accent_ink
+}
+pub fn danger_col() -> Color32 {
+    active().danger
+}
+pub fn success_col() -> Color32 {
+    active().success
+}
+// Read by the live-status surfaces once they take the palette accessors; the contrast test reads the fields.
+#[allow(dead_code)]
+pub fn live_col() -> Color32 {
+    active().live
+}
+// Read by the live-status surfaces once they take the palette accessors; the contrast test reads the fields.
+#[allow(dead_code)]
+pub fn live_ink_col() -> Color32 {
+    active().live_ink
+}
 
 /// Fill for a surface that floats over content (the map's search pill, its
 /// controls and chips, the sharing strip and the tab bar). It is the panel
 /// colour at 93% opacity (238 of 255): near-solid, so text on it reads as it
 /// does on a card, with the map only faintly showing beneath.
 pub fn float_fill() -> Color32 {
-    Color32::from_rgba_unmultiplied(PANEL.r(), PANEL.g(), PANEL.b(), 238)
+    Color32::from_rgba_unmultiplied(panel_col().r(), panel_col().g(), panel_col().b(), 238)
 }
 
 /// Elevation for a floating surface: a soft, low shadow instead of a hard edge.
 pub fn float_shadow() -> egui::Shadow {
-    themed_shadow(&DARK, 8, 24, 170)
+    themed_shadow(&active(), 8, 24, 170)
 }
 
 /// A shadow for `palette`, so it follows the theme. The dark theme keeps the
@@ -119,74 +188,78 @@ pub const CARD_RADIUS: u8 = 14;
 /// Install the palette, type scale and widget metrics once, at startup.
 pub fn apply(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
-    let mut visuals = egui::Visuals::dark();
+    let mut visuals = if is_light() {
+        egui::Visuals::light()
+    } else {
+        egui::Visuals::dark()
+    };
 
-    visuals.panel_fill = BG;
-    visuals.window_fill = PANEL;
-    visuals.extreme_bg_color = BG;
-    visuals.text_edit_bg_color = Some(BG);
-    visuals.faint_bg_color = PANEL_2;
-    visuals.code_bg_color = PANEL_2;
-    visuals.window_stroke = Stroke::new(1.0_f32, BORDER);
+    visuals.panel_fill = bg_col();
+    visuals.window_fill = panel_col();
+    visuals.extreme_bg_color = bg_col();
+    visuals.text_edit_bg_color = Some(bg_col());
+    visuals.faint_bg_color = panel2_col();
+    visuals.code_bg_color = panel2_col();
+    visuals.window_stroke = Stroke::new(1.0_f32, border_col());
     visuals.window_corner_radius = CornerRadius::same(crate::ui::tokens::radius::LG);
     visuals.menu_corner_radius = CornerRadius::same(crate::ui::tokens::radius::MD);
-    visuals.hyperlink_color = ACCENT;
-    visuals.warn_fg_color = ACCENT;
-    visuals.error_fg_color = DANGER;
-    visuals.weak_text_color = Some(MUTED);
+    visuals.hyperlink_color = accent_col();
+    visuals.warn_fg_color = accent_col();
+    visuals.error_fg_color = danger_col();
+    visuals.weak_text_color = Some(muted_col());
     visuals.selection = egui::style::Selection {
-        bg_fill: ACCENT,
-        stroke: Stroke::new(1.0_f32, ACCENT_INK),
+        bg_fill: accent_col(),
+        stroke: Stroke::new(1.0_f32, accent_ink_col()),
     };
 
     let rounded = CornerRadius::same(crate::ui::tokens::radius::MD);
-    let outline = Stroke::new(1.0_f32, BORDER);
+    let outline = Stroke::new(1.0_f32, border_col());
 
     // Secondary widgets are outline-only; only the selected/pressed state
     // fills with the accent, so the primary action on a screen stands out.
     let noninteractive = egui::style::WidgetVisuals {
-        bg_fill: PANEL_2,
-        weak_bg_fill: PANEL_2,
+        bg_fill: panel2_col(),
+        weak_bg_fill: panel2_col(),
         bg_stroke: outline,
         corner_radius: rounded,
-        fg_stroke: Stroke::new(1.0_f32, TEXT),
+        fg_stroke: Stroke::new(1.0_f32, text_col()),
         expansion: 0.0,
     };
     visuals.widgets = egui::style::Widgets {
         noninteractive,
         inactive: egui::style::WidgetVisuals {
-            bg_fill: PANEL_2,
+            bg_fill: panel2_col(),
             weak_bg_fill: Color32::TRANSPARENT,
-            bg_stroke: Stroke::new(1.0_f32, CONTROL_BORDER),
+            bg_stroke: Stroke::new(1.0_f32, control_border_col()),
             corner_radius: rounded,
-            fg_stroke: Stroke::new(1.0_f32, TEXT),
+            fg_stroke: Stroke::new(1.0_f32, text_col()),
             expansion: 0.0,
         },
         hovered: egui::style::WidgetVisuals {
-            bg_fill: PANEL_2,
-            weak_bg_fill: PANEL_2,
-            bg_stroke: Stroke::new(1.0_f32, ACCENT),
+            bg_fill: panel2_col(),
+            weak_bg_fill: panel2_col(),
+            bg_stroke: Stroke::new(1.0_f32, accent_col()),
             corner_radius: rounded,
-            fg_stroke: Stroke::new(1.0_f32, TEXT),
+            fg_stroke: Stroke::new(1.0_f32, text_col()),
             expansion: 0.0,
         },
         // Focused or pressed. The fill stays a dark surface so the label keeps
-        // `TEXT`, which `strong_text_color()` also reads. Focus is the 2 px
+        // `text_col()`, which `strong_text_color()` also reads. Focus is the 2 px
         // accent ring. Primary buttons set their own accent fill and ink.
         active: egui::style::WidgetVisuals {
-            bg_fill: FOCUS_FILL,
-            weak_bg_fill: FOCUS_FILL,
-            bg_stroke: Stroke::new(2.0_f32, ACCENT),
+            bg_fill: focus_fill_col(),
+            weak_bg_fill: focus_fill_col(),
+            bg_stroke: Stroke::new(2.0_f32, accent_col()),
             corner_radius: rounded,
-            fg_stroke: Stroke::new(1.0_f32, TEXT),
+            fg_stroke: Stroke::new(1.0_f32, text_col()),
             expansion: 0.0,
         },
         open: egui::style::WidgetVisuals {
-            bg_fill: PANEL_2,
-            weak_bg_fill: PANEL_2,
-            bg_stroke: Stroke::new(1.0_f32, ACCENT),
+            bg_fill: panel2_col(),
+            weak_bg_fill: panel2_col(),
+            bg_stroke: Stroke::new(1.0_f32, accent_col()),
             corner_radius: rounded,
-            fg_stroke: Stroke::new(1.0_f32, TEXT),
+            fg_stroke: Stroke::new(1.0_f32, text_col()),
             expansion: 0.0,
         },
     };
@@ -246,7 +319,7 @@ pub(crate) fn zoom_for_text_scale(scale: f32) -> f32 {
 /// Elevation for a card on the page: a soft, low shadow, so a card lifts off
 /// the background instead of relying on its border alone.
 pub fn card_shadow() -> egui::Shadow {
-    themed_shadow(&DARK, 6, 22, 160)
+    themed_shadow(&active(), 6, 22, 160)
 }
 
 /// A filled, rounded, consistently padded card. Replaces bare `ui.group(...)`.
@@ -255,8 +328,8 @@ pub fn card<R>(
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::InnerResponse<R> {
     egui::Frame::new()
-        .fill(PANEL_2)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(panel2_col())
+        .stroke(Stroke::new(1.0_f32, border_col()))
         .shadow(card_shadow())
         .corner_radius(CornerRadius::same(CARD_RADIUS))
         .inner_margin(Margin::same(16))
@@ -282,7 +355,7 @@ pub fn card_title(ui: &mut egui::Ui, text: impl Into<String>) {
         RichText::new(text.into())
             .size(crate::ui::tokens::type_scale::BODY_LG)
             .strong()
-            .color(TEXT),
+            .color(text_col()),
     );
 }
 
@@ -291,7 +364,7 @@ pub fn caption(ui: &mut egui::Ui, text: impl Into<String>) {
     ui.label(
         RichText::new(text.into())
             .size(crate::ui::tokens::type_scale::CAPTION)
-            .color(MUTED),
+            .color(muted_col()),
     );
 }
 
@@ -306,7 +379,7 @@ pub fn labelled_field(
     let name_response = ui.label(
         RichText::new(name)
             .size(crate::ui::tokens::type_scale::LABEL)
-            .color(MUTED),
+            .color(muted_col()),
     );
     add_field(ui).labelled_by(name_response.id)
 }
@@ -349,29 +422,29 @@ pub(crate) fn button(
     let text = text.into();
     let (label, fill, stroke) = match variant {
         ButtonVariant::Primary => (
-            RichText::new(text).strong().color(ACCENT_INK),
-            ACCENT,
+            RichText::new(text).strong().color(accent_ink_col()),
+            accent_col(),
             Stroke::NONE,
         ),
         ButtonVariant::Secondary => (
-            RichText::new(text).color(TEXT),
+            RichText::new(text).color(text_col()),
             Color32::TRANSPARENT,
-            Stroke::new(1.0_f32, CONTROL_BORDER),
+            Stroke::new(1.0_f32, control_border_col()),
         ),
         ButtonVariant::Danger => (
-            RichText::new(text).strong().color(ACCENT_INK),
-            DANGER,
+            RichText::new(text).strong().color(accent_ink_col()),
+            danger_col(),
             Stroke::NONE,
         ),
         ButtonVariant::Ghost => (
-            RichText::new(text).color(ACCENT),
+            RichText::new(text).color(accent_col()),
             Color32::TRANSPARENT,
             Stroke::NONE,
         ),
         ButtonVariant::Icon => (
-            RichText::new(text).color(TEXT),
+            RichText::new(text).color(text_col()),
             float_fill(),
-            Stroke::new(1.0_f32, CONTROL_BORDER),
+            Stroke::new(1.0_f32, control_border_col()),
         ),
     };
     let button = egui::Button::new(label)
@@ -437,7 +510,7 @@ pub fn wordmark(ui: &mut egui::Ui) {
         RichText::new("Pinpoint")
             .size(crate::ui::tokens::type_scale::DISPLAY)
             .strong()
-            .color(TEXT),
+            .color(text_col()),
     );
 }
 
@@ -449,7 +522,7 @@ mod tests {
     fn floating_shadows_follow_the_palette() {
         // The dark theme keeps the shadow the premium look was approved with.
         assert_eq!(
-            themed_shadow(&DARK, 8, 24, 170).color,
+            themed_shadow(&active(), 8, 24, 170).color,
             Color32::from_black_alpha(170)
         );
         // The light theme takes the web's soft green-black tint, not a black smear.
@@ -484,13 +557,13 @@ mod tests {
         apply(&ctx);
         let active = ctx.style().visuals.widgets.active;
         assert!(
-            contrast(TEXT, active.weak_bg_fill) >= 4.5,
+            contrast(text_col(), active.weak_bg_fill) >= 4.5,
             "focused label {:.2}:1",
-            contrast(TEXT, active.weak_bg_fill)
+            contrast(text_col(), active.weak_bg_fill)
         );
-        assert!(contrast(active.fg_stroke.color, FOCUS_FILL) >= 4.5);
+        assert!(contrast(active.fg_stroke.color, focus_fill_col()) >= 4.5);
         // The focus ring must stand out from the surface it sits on.
-        assert!(contrast(ACCENT, BG) >= 3.0);
+        assert!(contrast(accent_col(), bg_col()) >= 3.0);
     }
 
     #[test]
@@ -639,5 +712,57 @@ mod tests {
             sheet_corners(),
             egui::CornerRadius::same(tokens::radius::LG)
         );
+    }
+
+    #[test]
+    fn light_theme_pairs_meet_their_contrast_targets() {
+        let p = LIGHT;
+        for surface in [p.bg, p.panel, p.panel_2] {
+            assert!(
+                contrast(p.text, surface) >= 4.5,
+                "light text on {surface:?}"
+            );
+            assert!(
+                contrast(p.muted, surface) >= 4.5,
+                "light muted text on {surface:?}"
+            );
+            assert!(
+                contrast(p.accent, surface) >= 4.5,
+                "light accent text on {surface:?}"
+            );
+            assert!(
+                contrast(p.danger, surface) >= 4.5,
+                "light danger text on {surface:?}"
+            );
+            assert!(
+                contrast(p.success, surface) >= 4.5,
+                "light success text on {surface:?}"
+            );
+        }
+        assert!(
+            contrast(p.live_ink, p.live) >= 4.5,
+            "light live ink on the live fill"
+        );
+        assert!(
+            contrast(p.accent_ink, p.accent) >= 4.5,
+            "light primary label"
+        );
+        assert!(
+            contrast(p.accent_ink, p.danger) >= 4.5,
+            "light danger label"
+        );
+        assert!(
+            contrast(p.text, p.focus_fill) >= 4.5,
+            "light text on the focus fill"
+        );
+        assert!(
+            contrast(p.accent, p.focus_fill) >= 3.0,
+            "light focus ring on the focus fill"
+        );
+    }
+
+    #[test]
+    fn the_theme_preference_defaults_to_dark() {
+        assert!(!crate::prefs::LocalPrefs::default().light_theme);
     }
 }

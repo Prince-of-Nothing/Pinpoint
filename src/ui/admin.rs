@@ -485,10 +485,13 @@ impl PinpointAppUI {
     }
 
     pub fn draw_change_password_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let forced = {
+        let (forced, admin_reset) = {
             let binding = self.app.data();
             let data = binding.lock().unwrap();
-            data.must_change_password
+            (
+                data.must_change_password,
+                data.user.as_ref().is_some_and(|u| u.admin_reset_pending),
+            )
         };
 
         ui.heading("Change Password");
@@ -496,6 +499,11 @@ impl PinpointAppUI {
 
         if forced {
             ui.label("Your administrator requires a password change before continuing.");
+            if admin_reset {
+                ui.label(
+                    "An administrator set this temporary password. Choose your own now; this notice ends when you do.",
+                );
+            }
             ui.add_space(8.0);
         }
 

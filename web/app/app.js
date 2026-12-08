@@ -265,7 +265,12 @@ async function enterApp() {
     setScreen("account");
     setDrawer(true, false);
     $("account-card")?.scrollIntoView({ block: "start" });
-    setStatus("Change the temporary password before using the app.", true);
+    setStatus(
+      state.user.admin_reset_pending
+        ? "An administrator set this temporary password. Change it before using the app."
+        : "Change the temporary password before using the app.",
+      true,
+    );
   }
   ensureMap()
     .then((map) => map.map.invalidateSize())

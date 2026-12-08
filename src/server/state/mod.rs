@@ -84,6 +84,9 @@ pub struct AppState {
     /// Open live-update streams (ADR 0030). Signals reach them from handlers in this
     /// process and from each refresh from Postgres.
     pub events: Arc<super::events::EventHub>,
+    /// The user rows this replica last loaded or saved. A save writes only the columns that
+    /// differ from these (audit M1), so a stale copy cannot undo another replica's change.
+    pub(crate) persisted_users: Arc<Mutex<HashMap<i64, users::UserRow>>>,
 }
 
 /// Which deployable this `AppState` backs (controls persistence ownership).
@@ -641,6 +644,7 @@ impl AppState {
             data_cipher: data_cipher_from_env(),
             trust_proxy: trust_proxy_from_env(),
             events: Arc::new(super::events::EventHub::new()),
+            persisted_users: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -686,6 +690,7 @@ impl AppState {
             data_cipher: data_cipher_from_env(),
             trust_proxy: trust_proxy_from_env(),
             events: Arc::new(super::events::EventHub::new()),
+            persisted_users: Arc::new(Mutex::new(HashMap::new())),
         };
         app.init_postgres().await;
         app.encrypt_legacy_place_notes().await;
@@ -857,7 +862,14 @@ impl AppState {
             settle(&mut tx, "snapshot_state", result).await;
         }
         savepoint(&mut tx, "users").await;
-        let result = self.persist_users(&mut tx, &store).await;
+        let mut users_written = Vec::new();
+        let result = match self.persist_users(&mut tx, &store).await {
+            Ok(rows) => {
+                users_written = rows;
+                Ok(())
+            }
+            Err(error) => Err(error),
+        };
         settle(&mut tx, "users", result).await;
 
         savepoint(&mut tx, "friendships").await;
@@ -874,6 +886,11 @@ impl AppState {
 
         match tx.commit().await {
             Ok(()) => {
+                // Only a committed save becomes the baseline for the next one (audit M1).
+                self.persisted_users
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .extend(users_written);
                 *self
                     .last_persist_at
                     .lock()

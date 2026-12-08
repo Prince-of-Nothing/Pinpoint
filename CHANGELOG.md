@@ -31,6 +31,7 @@ The per-item flagged list for this release is in
 - [DOCS] Quick start: `QUICKSTART.md` describes the Rust stack. It used to describe a Go backend on port 8000, an nginx client, a Python profile and a 1.0.0 release, and it told friends to open the server over plain HTTP, which the apps refuse.
 
 ### Security
+- [SECURITY] Accounts: a save writes only the account columns this replica changed. It used to write the whole row from a copy that could be older than another replica's last write, so a password change or a deactivation made elsewhere could be undone. The write is checked against the saved baseline, and the baseline moves only after the commit. Audit M1.
 - [SECURITY] Map: the loopback friends list (`GET /map/friends`) needs the per-launch token. Any app on the device could read friends' names and coordinates from the loopback port without it. The map page sends the token on that read. Audit M5.
 - [SECURITY] Auth: setting up a new authenticator is refused while two-factor sign-in is on (409 `MFA_ENABLED`). A stolen session cookie used to replace the second factor, and that also switched MFA off, so the password alone was enough afterwards. Turning MFA off still needs a current code; a new authenticator after a lost one needs the admin reset. Audit H1.
 - [SECURITY] Auth: guesses at the current password in the password change and the email change share one limit per account: ten per 15 minutes, counted before any guess is checked. A refused request learns nothing about the password it sent. Audit M4.

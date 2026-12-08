@@ -2451,7 +2451,6 @@ body:has(.drawer:is(.open, .closing)) .map-controls {
    Two shapes: pills for anything you press, 14 px for sheets and cards.
    Sentence case throughout: no tracked-out capitals, no eyebrow labels.
    --------------------------------------------------------------------------- */
-button,
 .icon-btn { border-radius: var(--radius-pill); }
 button { padding: var(--space-2) var(--space-4); font-weight: 600; }
 button.secondary { background: var(--panel); }

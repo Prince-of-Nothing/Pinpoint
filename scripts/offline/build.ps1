@@ -80,11 +80,13 @@ function Assert-Application([string]$Name, [string]$Message) {
 }
 
 function Find-OfflineIndexBinary([string]$Root) {
+    # A CARGO_TARGET_DIR override moves the build output, so look there first.
+    $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $Root "target" }
     $candidates = @(
-        (Join-Path $Root "target/debug/pinpoint-offline-index.exe"),
-        (Join-Path $Root "target/debug/pinpoint-offline-index"),
-        (Join-Path $Root "target/release/pinpoint-offline-index.exe"),
-        (Join-Path $Root "target/release/pinpoint-offline-index")
+        (Join-Path $targetDir "debug/pinpoint-offline-index.exe"),
+        (Join-Path $targetDir "debug/pinpoint-offline-index"),
+        (Join-Path $targetDir "release/pinpoint-offline-index.exe"),
+        (Join-Path $targetDir "release/pinpoint-offline-index")
     )
     foreach ($candidate in $candidates) {
         if (Test-Path $candidate) { return $candidate }

@@ -39,11 +39,13 @@ function New-VerifyFixture {
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
 
     $repo = Resolve-Path (Join-Path $PSScriptRoot "../../..")
+    # A CARGO_TARGET_DIR override moves the build output, so look there first.
+    $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repo "target" }
     $bin = @(
-        (Join-Path $repo "target/debug/pinpoint-offline-index.exe"),
-        (Join-Path $repo "target/debug/pinpoint-offline-index"),
-        (Join-Path $repo "target/release/pinpoint-offline-index.exe"),
-        (Join-Path $repo "target/release/pinpoint-offline-index")
+        (Join-Path $targetDir "debug/pinpoint-offline-index.exe"),
+        (Join-Path $targetDir "debug/pinpoint-offline-index"),
+        (Join-Path $targetDir "release/pinpoint-offline-index.exe"),
+        (Join-Path $targetDir "release/pinpoint-offline-index")
     ) | Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $bin) {
         throw "offline index binary not found; run cargo build --features offline-build --bin pinpoint-offline-index"

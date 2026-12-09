@@ -1,0 +1,167 @@
+\chapter{Platforms and accessibility}\label{ch:platforms}
+
+Pinpoint runs on four kinds of client: a desktop application for Windows, Linux and macOS, a web client, an Android application, and an iOS target that is compiled but not yet functional. The clients share one Rust core for the domain logic, the consent checks that run on the client, the cryptography helpers and the HTTP client, but each platform differs in how it draws the interface, how it stores secrets, how it obtains location and how it exposes its controls to assistive technology. This chapter describes those differences, states what has been checked on each platform, and then sets out the accessibility position in detail. The accessibility section is the most important part of the chapter for a publication decision, because the Android client cannot yet be used with a screen reader and the store listing must not claim otherwise.
+
+The chapter answers RQ2 (what the system does on each platform) and RQ4 (what has been evidenced). It draws on the source tree at commit \texttt{3b5fcc8}, on \file{ACCESSIBILITY.md}, on the accessibility review of 27 November 2026, on the Architecture Decision Records for the Android and platform decisions, and on the November functional run. The report did not repeat the accessibility scans or any device run. Where a statement rests on the project's own status page, the text says so.
+
+\section{Platform matrix}
+
+Table~\ref{tab:platforms} gives the platform position in one view. The table describes what the code contains and what has been run. It does not describe what a user would expect from a finished product.
+
+\begin{table}[H]
+\centering
+\caption{Platform status at release 4.0.0}\label{tab:platforms}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.1cm}@{}}
+\toprule
+Platform & What the code provides & Status and evidence \\
+\midrule
+Desktop (Windows, Linux, macOS) & eframe and egui application (\file{src/main.rs}, \file{src/app.rs}, \file{src/ui/}); on-demand location publishing; Keychain or Credential Manager storage; loopback map server; optional native map window & Built on Linux in the gate; a macOS build job and a Windows build job exist in CI; a November Windows build failure (B-17) did not reproduce \\
+Web & Vendored MapLibre GL JS client in \file{web/app/}; Node-tested modules; headless-browser checks; SOS flow in \file{web/app/sos.js} & Functional run in November on the Docker stack, with a later SOS flow added; signed-in accessibility scan not run \\
+Android & Rust core behind an egui surface on \code{NativeActivity}; four Java classes for share-in, biometrics, Keystore wrapping and background location; foreground location service & Compiles against Android 35 in the release notes; not run on a physical device; TalkBack cannot read the native screens \\
+iOS & Compile target on a macOS runner (\file{.github/workflows/ci.yml}); no CoreLocation code; application data directory not implemented & Compile check only; background location absent; in-memory bookmarks \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The matrix shows that Pinpoint is not one product on four equal footings. The desktop and the web client are the most mature. Android has the most complete native feature set for location in the background, and also the largest accessibility gap. iOS is a compile target. Those differences shape the rest of the chapter, and they limit what the report can claim about parity. The backlog's platform-parity item (PLAT-01, a feature table written from the code) was still open on 3 December 2026. Table~\ref{tab:platforms} is therefore a first version, not a replacement for that document.
+
+\section{Desktop client}
+
+The desktop client is a single Rust application built with eframe and egui \cite{egui}. It is an immediate-mode interface: every widget is painted by the application each frame, not built from operating-system controls. This choice gives one code path for Windows, Linux and macOS, and it is the main reason the desktop and Android clients share screens. It also has a consequence for accessibility. Assistive technology reads what the framework exposes through its accessibility layer, AccessKit \cite{accesskit}, so each custom-painted control must report its name, role and state explicitly. The November review found several controls that did not do so, and Section~\ref{sec:a11y-findings} returns to them.
+
+The desktop client stores secrets through the operating system. The security chapter (Section~\ref{sec:keys}) describes the Windows Credential Manager, the macOS Keychain, the Linux Secret Service with an Argon2id passphrase fallback, and the refusal of a plain-file fallback on Windows since release 4.0.0. The client publishes the user's location when the user asks for it. The code read for this report contains no background location service on the desktop, so a desktop sharer must keep the application open and must choose to publish.
+
+The desktop client also hosts the optional native map window. That window is built only with the \code{map-webview} feature and uses WebView2 on Windows, WebKitGTK on Linux and WKWebView on macOS. If the platform WebView is missing, the application opens the same loopback URL in the system browser, as Chapter~\ref{ch:maps} describes.
+
+Two desktop facts matter for evidence. The Linux gate ran on every commit in the November run. The Windows build failed once with a ``can't find crate'' error (B-17) and passed in a clean build with the MSVC toolchain. The report treats that failure as unexplained, most likely a damaged build directory on a full disk, and does not claim a cause. The macOS and Windows build jobs in CI exist, but this report did not inspect their logs.
+
+\section{Web client}
+
+The web client is built from modules in \file{web/app/}. It uses MapLibre GL JS \cite{maplibre}, vendored into the repository so that the page does not depend on a content delivery network at run time. The modules are tested with Node, and the repository's test directory holds 46 files at the snapshot. The 3 December backlog counted 44 files and found that the CI step ran 17 of them from a hand-written list. The item to run every file through a glob step was still open. The web tests include headless-browser checks: the testing chapter counts sixteen live checks, and the November functional run used Playwright against the Docker stack.
+
+The web client is the first place where a user meets the consent model, because it has the same sign-in, sharing, friend and message flows as the native clients. The November run exercised sign-up, sign-in, two-factor enrolment and sign-in, the friend and sharing flows, the map and the encrypted messages in a browser. It did not exercise SOS in a browser, because SOS was then native-only. Release 4.0.0 adds a web SOS flow in \file{web/app/sos.js}, which this report has read in source form but has not run.
+
+The web client has its own accessibility status, which differs from the native one. The sign-in screen passed an axe-core scan with no violations in light and dark themes at 360 by 800 and 1280 by 800 pixels. That scan was run by the 27 November review; this report did not repeat it. The signed-in views need a server with seeded data, and the project's status page says they have not been scanned. The web client also has three open checks: 200\% zoom, 320 pixel reflow and the signed-in views.
+
+The service worker's cache version should change whenever web assets change. The backlog item that would test this (PLAT-10) was marked skip-owned on 3 December, because another thread owned the layout work, so the check did not exist at the snapshot.
+
+\section{Android client}
+
+The Android client is a Rust library loaded into an Android activity. Release 4.0.0 keeps the activity as \code{NativeActivity}. The decision to use the live activity for JNI and to accept cold-start share and deep-link delivery is ADR-0013. ADR-0014 removed the \code{ACTION\_SEND} share target until a bridge that handles \code{onNewIntent} exists. The Java side is small: four classes in \file{android/}, including \code{PinpointActivity} and \code{PinpointLocationService}. ADR-0017 sets the boundary: the Java bridge handles share-in, biometrics, background location and the Keystore wrap, and the rest is Rust.
+
+Four Android facts shape the platform evaluation.
+
+\begin{enumerate}
+  \item \textbf{Background location} runs in a foreground service that the user starts. The service, its interval and its battery rules are described in Chapter~\ref{ch:live-location}. The release notes say the service compiles against Android 35 and has not yet run on a device, so no battery or reliability claim is made.
+  \item \textbf{Secrets} are wrapped with a key in the Android Keystore, and the release notes list the Keystore wrap as completed. This is a code claim; the report did not test it on a device.
+  \item \textbf{Manifest settings} for backup and cleartext traffic are part of the security design. The backlog item TEST-08 asks that the existing manifest test be extended to hold \code{allowBackup} at zero and cleartext off. The test file exists; its extension is an open item.
+  \item \textbf{Accessibility} is the decisive gap. The native screens are painted by egui on a surface that TalkBack does not read. Section~\ref{sec:talkback} sets out the options and the device gate.
+\end{enumerate}
+
+The release notes list share-in, biometrics and background location among the Android features. The report accepts those as descriptions of the code, not as evidence of behaviour on a phone. The device run that would confirm them is part of the ship gate in Chapter~\ref{ch:future}.
+
+\section{iOS}
+
+The iOS target compiles on a macOS runner in continuous integration. The repository holds no CoreLocation code. The backlog records three iOS items: the \file{Info.plist} location purpose strings do not match what the code does (PLAT-02), the iOS data directory returns no path, so bookmarks are held in memory only (PLAT-03), and battery level on iOS is neither read nor documented as missing (PLAT-04). The release notes and the backlog therefore agree that iOS is not a supported client.
+
+The omission has a product cost that the market review addresses in Chapter~\ref{ch:market}. Find My ships on every iPhone, so an iPhone user cannot receive background location from Pinpoint at all. The omission also has a review cost. Apple's guidelines on location and on emergency services \cite{applereview} would apply to any iOS build that shares location in the background, and the project has not yet drafted the iOS wording. The report therefore lists iOS as absent, not as partial.
+
+\section{Accessibility: the target}\label{sec:a11y-target}
+
+The project's accessibility page sets the target as WCAG 2.1 Level AA for the web and the native clients \cite{wcag22}. WCAG 2.2 is the current W3C Recommendation, published on 5 October 2023 \cite{wcag22}, and it supersedes 2.1, so the report notes the difference where it matters. The page adds a stricter project bar: touch targets of at least 44 pt, and contrast of 4.5 to 1 for text and 3 to 1 for control borders and focus indicators.
+
+The page also makes a correction that this report repeats. The 44 by 44 pixel target size is Level AAA in WCAG 2.1 (criterion 2.5.5). The AA target-size criterion arrived in WCAG 2.2 at 24 by 24 pixels (criterion 2.5.8). The project's 44 pt bar is therefore stricter than either level, and a finding against it is a project finding, not a conformance failure.
+
+The European Accessibility Directive, Directive (EU) 2019/882 \cite{eaa2019}, applies from 28 June 2025 to certain products and services placed on the EU market. Whether it reaches a free, non-commercial application of this kind is a legal question that the report does not answer. The question belongs in the same legal review as the privacy questions in Chapter~\ref{ch:privacy}.
+
+\section{Accessibility: the review and its status}\label{sec:a11y-findings}
+
+A read-only review of the code on \texttt{main} at commit \texttt{9dfa18d}, dated 27 November 2026, found one critical issue, nine major issues and seven minor issues. Its method was to read the native theme, tab bar, live strip, sharing, sign-in, emergency, map controls, the Android activity and the JNI code, and the web HTML, CSS and JavaScript for focus, ARIA and keyboard handling. It computed WCAG contrast ratios for the palette pairs in \file{src/ui/theme.rs} and \file{web/app/app.css}, and it ran axe-core in headless Chrome on the web sign-in screen. It read the egui 0.32.3, eframe 0.32.3, egui-winit 0.32.3 and accesskit\_winit 0.27.0 sources from the crate registry and did not build them. It did not run TalkBack, NVDA or Orca.
+
+Table~\ref{tab:a11y} lists the findings and the status that the project's own page gives for each, as of 8 December 2026. The status column is the project's claim. The changes were made in code, and the project states that they are covered by unit tests and the gate but not yet checked on a device or with a screen reader. This report did not verify any of them. An entry marked ``fixed in code'' therefore means that the project says so, and nothing more.
+
+\begin{table}[H]
+\centering
+\caption{November accessibility findings and their status on 8 December 2026}\label{tab:a11y}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{1.1cm}>{\raggedright\arraybackslash}p{5.6cm}>{\raggedright\arraybackslash}p{2.5cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+ID & Finding & WCAG & Status per project page \\
+\midrule
+C1 & TalkBack reads no egui screen on Android & 4.1.2, 1.3.1, 2.4.3 & Open. GameActivity spike (ADR-0031) not built or run \\
+M1 & Text fields rely on placeholder text; borders below 3:1 & 3.3.2, 1.3.1, 1.4.11 & Largely fixed on the listed screens; chat draft and two map search bars still lack a visible label \\
+M2 & Focused or pressed button text is 1.35:1 on dark & 1.4.3, 2.4.7 & Fixed in code; focus shown as a 2 px ring \\
+M3 & White text on the danger colour, 2.52:1 on dark & 1.4.3 & Fixed in code, native and web \\
+M4 & Keyboard focus invisible on custom-painted controls & 2.4.7 & Fixed in code for the phone tabs and map icon buttons \\
+M5 & Selected tab not exposed to assistive technology & 4.1.2 & Fixed in code \\
+M6 & Icon-only controls have no name & 4.1.2 & Fixed in code (back, menu, account) \\
+M7 & Android text does not follow the font-size setting; many 10 pt labels & 1.4.4 & Font scaling not started; 10 pt text raised to 12 pt \\
+M8 & Web travel-mode tablist has no tabs & 4.1.2 & Fixed in code, with \texttt{aria-pressed} \\
+M9 & Web muted text on the light page background, 4.32:1 & 1.4.3 & Not listed as fixed for the web; native light muted text fixed \\
+m1 & ``Live'' shown only by a ring colour & 1.4.1 & Fixed in code, with text \\
+m2 & Targets below the 44 pt project bar & 2.5.5 (AAA), project bar & Fixed in code for the listed controls \\
+m3 & Android close button name differs from its visible label & 2.5.3 & Fixed in code \\
+m4 & Web search box has no visible focus outline & 2.4.7 & Fixed in code \\
+m5 & Web map menu uses \texttt{role="menu"} without arrow keys & 4.1.2 & Fixed in code (plain buttons) \\
+m6 & Sharing rows: repeated button names, no confirmation on delete & 2.4.6 & Fixed in code \\
+m7 & Web mobile tab labels about 11 px & legibility & Fixed in code (14 px) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The table shows where the remaining risk lies. C1 is the only finding that blocks the Android store listing. M7 is the second Android item, because text that ignores the system font size is a real barrier for users with low vision. M9 is the only finding the project does not record as fixed on the web, and it is a small palette change. The three checks that were never run, NVDA on Windows, Orca on Linux and the signed-in web views, remain open.
+
+Contrast is the easiest finding to verify without a device, because it depends on colour values only. Table~\ref{tab:contrast} lists the pairs that failed in November, with the ratios the review computed. The review's own tables show that dark-theme body text, muted text, accent text and the danger colour on dark panels all passed 4.5 to 1. The failures were confined to focused buttons, the danger colour with white text, field borders and the light muted colour.
+
+\begin{table}[H]
+\centering
+\caption{Contrast pairs that failed in the November review}\label{tab:contrast}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}p{2.2cm}>{\raggedright\arraybackslash}p{2.2cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Pair & Measured & Needed & Finding \\
+\midrule
+Text on accent, focused or pressed egui button (dark) & 1.35:1 & 4.5:1 & M2 \\
+White on danger, emergency and delete buttons (dark) & 2.52:1 & 4.5:1 & M3 \\
+Field border on background and panel-2 (dark) & 1.59:1, 1.26:1 & 3:1 & M1 \\
+Field border on panel (light) & 1.36:1 & 3:1 & M1 \\
+Muted text on background (light) & 4.32:1 & 4.5:1 & M9 \\
+Friend pin on background (light) & 1.40:1 & 3:1 & Check on real map tiles \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The last row is a caution. The friend pin contrast was computed on the background colour, not on the map tiles, so it measures the pin's colour against an empty page. A real map is busier, and the review asks for a check on real tiles. The report has no such check.
+
+The review also records the parts that work. The web forms wrap their inputs in labels. The web status regions use \code{aria-live}. Escape closes sheets and returns focus, and search results respond to the arrow keys. The directions are an ordered list. The native tab labels are 14 pt and the tab targets 48 pt tall. The palette has a test that reads \file{app.css}, so that the web and native palettes cannot drift apart without a failing test. That last point is an unusual control, and it is one of the better examples in the repository of a check that follows a design decision.
+
+\section{Android TalkBack: the options and the device gate}\label{sec:talkback}
+
+The review set out four routes for Android. Table~\ref{tab:talkback} summarises them, with the review's recommendation and the project's current plan. The routes differ in cost, in what they keep of the shared Rust code, and in what they would change in the existing decisions.
+
+\begin{table}[H]
+\centering
+\caption{Routes to a TalkBack-readable Android client}\label{tab:talkback}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.4cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Route & Consequence \\
+\midrule
+A. Ship Android with a stated gap & No cost. TalkBack users cannot use the app. The listing must not claim accessibility. \\
+B. GameActivity spike, time-boxed & Switch \code{PinpointActivity} to GameActivity and add a direct \code{accesskit\_winit} dependency with the \code{accesskit\_android} feature. Keeps egui and the shared code. Supersedes ADR-0013 and ADR-0017 in part. The review estimated one to two weeks, unmeasured. \\
+C. WebView around the web client & The web client already has labels and focus handling that TalkBack can read. Reverses ADR-0007, needs a server for first load, and conflicts with the offline-first rule. The largest change. \\
+D. Hybrid native Views over egui & Two user interfaces to keep in step. Not recommended by the review. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The review recommended route B as a spike with a device gate, and the project has adopted it in ADR-0031, which is still marked Proposed. The gate is explicit. TalkBack must announce the tab bar with its selected state, the labelled sign-in fields and the emergency button. If the spike fails the gate, the project should choose route C before it publishes. The project's accessibility page makes the same statement: until the gate passes, the store listing must not claim accessibility.
+
+Two points about this plan need stating. First, the spike has not been built with the Android NDK, and the review notes that the Android adapter of accesskit\_winit has never been built or run in this repository. Second, the gate depends on a physical device. The report cannot say how long the spike will take, because its cost depends on an unmeasured build and on a device run that has not happened. The review's one-to-two-week figure is an estimate, and it is recorded here as one.
+
+The review also flagged a capacity conflict. Its estimate of three to four days for the non-Android fixes would consume most of the sprint capacity that the publish plan allocated, so the accessibility work competed with the other release work. The project's status page records the fixes as made in December 2026. The report has no sprint data that shows how the conflict was settled.
+
+\section{Summary}
+
+Pinpoint's clients differ in maturity. The desktop and web clients have the most tested code and the most complete accessibility work. The Android client has the richest location features, has not run on a device at the snapshot, and cannot yet be used with TalkBack. The iOS target compiles but does not yet offer the features. The accessibility position is better than the November review found, because most of its findings are recorded as fixed in code. None of those fixes has been checked on a device or with a screen reader, and the one blocking finding, C1, is open. The honest statement for the store listing is that the Android client does not yet support screen readers, and that the claim must wait for the device gate.

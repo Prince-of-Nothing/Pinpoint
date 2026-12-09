@@ -1,0 +1,117 @@
+\chapter{Discussion}\label{ch:discussion}
+
+The preceding chapters gathered evidence. This chapter interprets it. It answers the five research questions of Chapter~\ref{ch:intro} in turn, states how strong each answer is, and then draws out three themes that cut across the chapters: the gap between what the project says and what it does, the question of which checks can detect that gap, and the consequences for a reader who wants to rely on the project's documents. The chapter ends with the threats to the report's own validity, because an academic reader needs to know where this analysis could be wrong.
+
+The discussion follows the case-study method of Runeson and Höst \cite{runeson2009case}. That method asks the researcher to state the case, the sources of evidence, the analysis and the limits in terms that another researcher could check. The answers below therefore name the evidence behind each one, and they say what would change it.
+
+\section{Answers to the research questions}
+
+\subsection*{RQ1: consent enforced on the server and checked by tests}
+
+Yes, for the cases that the tests cover. The server evaluates each read against a directional, precision-scoped share, and friendship alone grants nothing. The store enforces ownership and consent on every path the report read (Chapter~\ref{ch:architecture}, the request pipeline), and the location test matrix in \file{tests/location\_consent.rs} covers fourteen cases (Chapter~\ref{ch:security}, Section~\ref{sec:consent}). The answer is strong for the paths that the matrix names, and it is weaker for the rest.
+
+Three limits keep the answer from being complete. The matrix does not cover every route that reads location, and the report did not check the full route table against it. The SOS path keeps paused shares paused, which conflicts with its own code comment, so the consent model has one path whose intended behaviour is not settled. And the owner-only seven-day trail stores location history that the latest-location decision forbids, which means the consent model is not the only control on a sharer's history. The first limit is a coverage question. The second and third are design questions that the tests cannot settle, because the tests check the code and the code is not the disputed part.
+
+\subsection*{RQ2: security architecture and residual risk}
+
+The architecture is coherent and is described in one document set. Sessions are opaque and server-side (ADR-0012), passwords use Argon2id, two-factor codes use the HMAC-SHA1 construction that authenticator apps expect (ADR-0027), OAuth uses PKCE with the S256 method, messages use an ECIES construction with safety numbers (ADR-0023), private notes are encrypted at rest (ADR-0025), and the offline catalogue is signed with a key pinned in the application. The claims are specific, and most of them point at a file or a test.
+
+The residual risks are real and the report records them. The message scheme has no double ratchet, so it does not evolve keys per message in the way that a ratchet does, and its metadata (who messages whom, and when) is visible to the server. Rate limits are kept per replica, so the effective limit doubles with two replicas (B-11). The HTTPS profile is not the default, which the architecture chapter notes under issue \#670. Historical database passwords remain in the public repository's history, and the owner must rotate them. The catalogue's signing key is held by the owner, and the signature gives no protection until the owner publishes a signed catalogue. The answer is therefore strong on design and moderate on operation. Operational security depends on steps that the owner has not yet taken, and the report cannot verify those from the repository.
+
+\subsection*{RQ3: divergence between public claims and code, and whether the tests detect it}
+
+Divergence exists, and the repository's tests detect only some of it. The report found at least these divergences.
+
+\begin{itemize}
+  \item The ``purpose-bound'' wording cited in the 3 December research note is absent from the 4.0.0 README, but the share model still stores only a label (Chapter~\ref{ch:privacy}).
+  \item The public privacy page says that no machine-readable export is available, while the security architecture document lists one (Chapter~\ref{ch:privacy}).
+  \item The privacy page describes the private trail as the one history kept, and the trail stores seven days of location, which ADR-0005 rules out without a separate decision.
+  \item The SOS comment says an alert turns on every share, while the server keeps paused shares paused.
+  \item The idle timeout is 30 minutes in the production profile and 120 minutes in the code default, and the documents do not say which applies where (Chapter~\ref{ch:security}).
+  \item ADR-0003 is marked Accepted while ADR-0012 supersedes its token design, and a second file numbered 0003 is not indexed (Chapter~\ref{ch:architecture}).
+  \item ADR-0020 names Valhalla for offline routing, and the code uses a native A* crate (Chapter~\ref{ch:maps}).
+  \item The architecture guide describes WebSocket fan-out as planned, although ADR-0030 chose server-sent events (Chapter~\ref{ch:live-location}).
+  \item The developer guide says \file{src/ui/} has ten screen modules, and it has 24 files (Chapter~\ref{ch:quality}).
+  \item The release backlog lists several CI jobs as open that the workflow files now contain (Chapter~\ref{ch:verification}).
+\end{itemize}
+
+The repository's tests detect some of these. The API reference drift test, the documentation link test and the palette test each compare two sources of truth, and each would fail on a change that broke the agreement. The architecture test enforces part of the storage rule. Those are real controls, and their value lies in what they check.
+
+But the tests do not detect the divergences that matter most for trust. None of the tests checks whether a public claim about purpose, export, retention or emergency behaviour matches the code. Each of the trail, the conflicting export statements, the purpose-bound wording and the SOS comment concerns a claim or a behaviour that no test states, so none of them can make a test fail. The answer to RQ3 is therefore that the tests detect structural drift, such as a route missing from a document, and do not detect behavioural claims in prose. That distinction is the report's most useful finding for practice, and Section~\ref{sec:implications} returns to it.
+
+\subsection*{RQ4: release readiness in function, security, accessibility and platforms}
+
+Readiness is uneven, and the answer depends on the dimension. For function, the November run exercised 34 features on a Docker stack, with 23 passing without qualification, 8 passing through the API only, one recorded without a web control, one failing and one not verified. It recorded 17 defects, of which 11 were fixed in code by the run's end. The run's stack has since changed, and the 4.0.0 snapshot has not been run as a stack in this report.
+
+For security, the release notes record seven of seventeen findings from the publish-readiness threat model as fixed, nine as mitigated or partly addressed, and one (F-4) with no stated status, which the report could not resolve (Chapter~\ref{ch:security}, Table~\ref{tab:findings}). The statement that the findings are addressed rests on the release notes and on unit tests. The report did not rerun the threat model.
+
+For accessibility, the native client cannot be used with TalkBack, and that blocks an accessibility claim for Android. Most of the other November findings are recorded as fixed in code, with the web client's muted-text contrast the notable exception, and none is confirmed on a device. For platforms, Android has not run on a device, and iOS is a compile target with no location feature. The desktop and web clients are the most evidenced.
+
+Taken together, the answer is that 4.0.0 is a functional and well-tested release on the server and the web, with a security design that is better evidenced than most projects of its size, and that it is not yet a release that could be published for mobile users with a claim of accessibility or platform completeness.
+
+\subsection*{RQ5: what blocks publication}
+
+The blockers fall into three groups, and the grouping matters because each group has a different owner. Table~\ref{tab:blockers} sets them out. The list is drawn from the chapters, the backlog and the owner's own notes, and Chapter~\ref{ch:future} orders them.
+
+\begin{table}[H]
+\centering
+\caption{Blockers to publication, grouped by who can resolve them}\label{tab:blockers}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Group & Blocker & Why it blocks \\
+\midrule
+Technical & Android TalkBack (C1) & Store listing cannot claim accessibility \\
+Technical & No Android device run of background location, battery or the Keystore wrap & Unverified behaviour on the platform with the most location features \\
+Technical & Historical credentials in the public repository and on hosted instances & Exposed credentials, which the owner must rotate; the code cannot fix history \\
+Technical & Per-replica rate limits (B-11); migration ownership (B-08) to verify & Scale defect still open on the evidence; B-08 is probably closed by the migrator role, which has not been rerun \\
+Owner decision & Trail: keep, gate off or remove (ADR for the seven-day trail) & Changes what the product stores and what the privacy page can say \\
+Owner decision & Default expiry for new shares & Changes the default consent of every new user \\
+Owner decision & SOS semantics: what it sends, and whether it overrides a pause & Changes what a user is told and what the server does \\
+Owner decision & Offline catalogue signing key, and HTTPS by default (\#670) & Protection depends on steps that only the owner can take \\
+Legal and store & Moldova's geolocation rules, GDPR scope, minors, US state rules, Play disclosure & Unresolved; the report is not legal advice \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The table shows that the technical blockers are fewer than the owner and legal ones. That is a finding about the state of the project. Code can be finished in a few weeks; decisions about what the product stores, and legal opinions on the jurisdictions it may serve, take longer and cannot be done by a developer. The project's own assessment in the research note is that the Moldovan legal question could gate the launch regardless of the code.
+
+\section{Strengths}
+
+The project's strongest feature is the way it turns a security claim into an executable check. The consent matrix, the request guards, the log-hygiene test, the route-drift and documentation checks, and the panic ratchet each reduce a class of error. The design is also unusually explicit about its own limits: the documents mark what is not measured, and the accessibility page states that it does not claim conformance that has not been tested. The November run is a second strength, because it was a real end-to-end test against a stack that found seventeen defects, several of them serious, and the project fixed most of them in code.
+
+The consent model is a sound design. It puts the decision about who may see a location on the server, it makes revocation effective on the next read, and it makes the precision of a share a property of the data path, not of the display. Chapter~\ref{ch:requirements} argues that these are the properties a location-sharing product must have to be defensible against the threat actors it lists.
+
+\section{Weaknesses}
+
+The weaknesses are concentrated in three places. The first is shared state. The client's central structure holds 116 fields and the server's shared state is passed to every handler (Chapter~\ref{ch:quality}). These structures make the next feature cheap and the next security change expensive to review. The second is persistence. The whole-store reload on every request is simple to reason about and expensive to scale, and it has not been measured. The third is the gap between documents and code, which the previous section describes. None of these weaknesses is a defect that a user would see today. Each is a cost that the project will pay when it changes, and the project's own plans recognise each one.
+
+The fourth weakness is evidence about the mobile client. The Android client carries the most features that touch location in the background and the most sensitive device integration, and it has the least evidence. Its battery cost, its reliability under a battery saver and its behaviour under a real TalkBack session are all unknown. This report cannot fill those gaps, and the project's device gate is the only route to close them.
+
+\section{The documentation problem}
+
+The drift listed under RQ3 above is not a set of isolated errors. It has a common cause. The project records decisions in an append-only log, rules that a decision is replaced and not edited, and keeps separate documents for architecture, security, privacy, accessibility and the backlog. Each document is accurate when written. Over time, a code change updates one document and not the others, and no test links them. The result is a set of documents that disagree in small ways, and a reader cannot tell which one is current without checking the code.
+
+The project has partial answers. The drift tests compare routes and links. The ADR index is meant to be updated when a record changes. The backlog records the open documentation items, such as the privacy reconciliation (DOC-04) and the README status matrix (DOC-05). These are good practice, and they are not enough. A claim about behaviour in prose has no test, and the reader is left to trust the prose or to read the code. The report recommends that a claim which the project publishes, such as a promise of export or a description of emergency behaviour, be recorded in a single register and linked to a test or to a stated limit. A claim without a test should be marked as unverified in the document that states it.
+
+\section{Implications for practice and for research}\label{sec:implications}
+
+For practice, the consent and privacy claims are the ones most in need of tests. A consent model is only trustworthy if the user can predict what the server will do, and a prediction depends on prose. The report suggests three steps. First, the project should decide each of the open behavioural questions (the trail, the default expiry, SOS and pause) and record the decision in an ADR before the public text is written. Second, each public claim should cite the test or the code path that makes it true, in the same way that the security chapter of this report does. Third, the release checklist should include a step that compares the store listing, the privacy page and the README with the release notes, because those are the documents a user and a regulator read.
+
+For research, the project offers a concrete case of a trust-first design that is also a set of documents, and the documents are the point of failure. Much of the location-privacy literature evaluates a mechanism, such as a mix zone \cite{beresford2003location}, and the surveys of location-privacy techniques organise the field around such mechanisms \cite{krumm2009survey}. The Pinpoint case suggests that a second question matters as much: whether the product's public statements about its mechanism are checked against the code. The sources this report read did not treat that question as central, and the report leaves it as an open research question rather than a settled finding.
+
+\section{Threats to validity}
+
+The report's conclusions have several threats to their validity, and a reader should weigh them.
+
+\begin{description}[leftmargin=3.6cm,style=nextline]
+  \item[Construct validity] Counts such as the test count, the route count and the number of \code{unsafe} blocks came from text searches and disagree with some project figures. The report states the discrepancies and does not choose between them. The complaint ranking rests on a sample of 20 reviews from one product, which the market chapter states.
+  \item[Internal validity] The report was drafted with an AI assistant, working from the repository and from the market research note. Each factual claim was checked against a cited file, document or source by reading or search. The report did not run the test suite, the browser checks or the device checks, so its claims about behaviour rest on the project's own runs and on reading. A reader who finds an error in a claim should treat that claim as unverified until it is rechecked.
+  \item[External validity] The case is one project, built by a small team, at one snapshot. Its findings may not generalise to other location-sharing products, and the report makes no claim that they do. The market evidence covers one dominant product and a sample of its reviews.
+  \item[Reliability] The repository changes, and a claim true at 3 December may be false at 8 December. The report fixes a snapshot at commit \texttt{3b5fcc8} for the code and dates its sources. Web sources may change or disappear, and the research note's links were checked by search, not by fetching the pages in every case. The bibliography entries were confirmed through search results and stable identifiers, not through a direct lookup of each digital object identifier, because the environment could not reach those services.
+  \item[Conclusion validity] Where the report draws a conclusion from a missing test or a missing run, the absence may reflect the search rather than the project. The report states the search method wherever such an inference is made.
+\end{description}
+
+\section{Summary}
+
+Pinpoint's design is coherent and its security reasoning is specific and largely testable. Its release is strong on the server and the web and weak on the mobile clients and on the public text. The largest risks are not in the code's logic. They lie in claims that the code does not yet back, in decisions the owner has not taken, and in legal questions that the report cannot answer. The discussion's main message is that a trust-first product needs its trust claims to be as checkable as its code, and that the project has the tools to do that but has not yet applied them to its prose.

@@ -1,0 +1,305 @@
+\chapter{Security design}\label{ch:security}
+
+This chapter describes the security design of Pinpoint at release 4.0.0. It answers RQ1 and RQ2. For each control it gives the design, the code location, the test or document that exercises it, and the known limit. Where the statement depends on a release note rather than on a check made for this report, the text says so. The main source is the security architecture document, which was checked against the code, and the publish-readiness threat model of 27 November 2026, which was checked against the code at that date.
+
+\section{Goals and assumptions}
+
+The security architecture states eight goals. Four of them shape the design more than the others. Consent is enforced on the server, and the client is untrusted. The system fails closed when authentication, cookies or transport are wrong. Plain HTTP is allowed only for loopback. Security-relevant actions are audit logged.
+
+The design makes several assumptions, and it lists the cases it does not defend against. It does not defend against a person who unlocks a seized device, a malicious database administrator for message plaintext (messages are ciphertext even to the database), a compromised identity provider where OAuth is the only sign-in route, or a denial-of-service attack before the gateway. These are the out-of-scope items in section 2.4 of the security architecture document.
+
+\section{Consent enforcement for locations}\label{sec:consent}
+
+The consent rule is the core of the product. A location read succeeds only when all of the following hold on the server: the requester and the sharer are accepted friends; the sharer has an active share to that requester; the share has not expired; it is not paused; and the precision of the share is applied before the response is built. The architecture document states that friendship alone grants nothing, and it cites the enforcement lines in \file{src/server/\allowbreak locations\_handlers.rs}.
+
+\subsection{Share model}
+
+A share is directional, which means it names one recipient and one precision. The model has four parameters.
+
+\begin{description}[leftmargin=3.2cm,style=nextline]
+  \item[Precision] \code{exact}, \code{approximate} or \code{city\_only}. The server rounds the coordinates before it serialises the response, and the client cannot bypass this. For \code{approximate} the server snaps the point to a fixed grid of about 1.1 km, which ADR-0005 describes as applied at read time, so the exact point never leaves the server for that share.
+  \item[Expiry] An optional expiry time. The server accepts \code{0} to mean no expiry. An explicit expiry must lie in the future and within 168 hours, which is seven days, as \file{src/server/\allowbreak locations\_handlers.rs} enforces in \code{validate\_share\_expiry}.
+  \item[Pause] A share can be paused without being revoked, which keeps the grant record.
+  \item[Revocation] A share can be revoked. The privacy design says the revocation takes effect on the next request, with no cache and no grace period.
+\end{description}
+
+\subsection{Defaults}
+
+The share form in the desktop client has a field labelled ``Expires in (hours, blank = never)'' in \file{src/ui/sharing.rs}. A new share therefore stays on until the sharer changes it, unless the sharer types a duration. The trust-gaps review in the project research note recommends a time limit by default, with 8 or 24 hours as the candidates. The default in release 4.0.0 is still blank, which means never. The code and the design documents disagree in a visible way: the threat model describes the seven-day cap as a control, and the default that most people will see is no expiry. The report records this as a defect in the defaults, not in the enforcement.
+
+\subsection{Test matrix}
+
+The testing strategy lists a required test matrix of fourteen cases for location access. Each case asserts both the status code and the shape of the body, so that a refusal does not leak data through a field. The cases cover: no friendship (403); friendship without a share (403); an active exact share (full coordinates and accuracy); an approximate share (jittered coordinates and accuracy at or above the threshold); a city-only share (centroid only, with no raw coordinates anywhere in the body); a paused share (403); a revoked share (403, immediately); an expired share (403); an identifier changed in the URL (403 or 404, generic); the sharer reading their own data; a locked or must-change-password user; a missing or wrong CSRF token on a write; a rate limit on login; and a stale timestamp, which must show as stale and never as fresh. The matrix is the main evidence for RQ1. Its implementation is in \file{tests/location\_consent.rs} and the related router tests, as \file{docs/TESTING.md} states.
+
+\subsection{Known gap: SOS and paused shares}
+
+The native emergency screen says that an alert ``turns on every share''. The server keeps paused shares paused (\file{src/server/\allowbreak locations\_handlers.rs}, lines 906 and 907). The release audit notes that any copy built on the comment would promise visibility the server withholds, and it asks for the comment and the user-facing copy to be corrected before release. The intended behaviour is an owner and lawyer decision. The web client now has an SOS flow in \file{web/app/sos.js}, which the November functional run did not have, so the wording needs to be checked in both clients. The SOS delivery path also depends on the app being open, because there is no push delivery yet. Figure~\ref{fig:sos} traces the path as the release 4.0.0 code implements it.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.9, transform shape,
+  actor/.style={draw, rounded corners=2pt, font=\footnotesize, minimum width=2.4cm, minimum height=0.7cm, fill=gray!10},
+  life/.style={dashed, gray!70},
+  msg/.style={-{Stealth[length=2mm]}, thick},
+  lab/.style={font=\scriptsize, above, inner sep=1pt}
+]
+\foreach \x/\nm in {0/Sharer app, 3.6/Locations service, 7.2/Store, 10.8/Contact app} {
+  \node[actor] at (\x,0) {\nm};
+  \draw[life] (\x,-0.35) -- (\x,-6.6);
+}
+\draw[msg] (0,-1.0) -- node[lab] {1. Send SOS while the app is open} (3.6,-1.0);
+\draw[msg] (3.6,-1.9) -- node[lab] {2. Record emergency} (7.2,-1.9);
+\node[lab, right] at (3.7,-2.8) {3. Paused shares stay paused};
+\draw[msg] (3.6,-3.8) -- node[lab] {4. Signal: emergency, no content} (10.8,-3.8);
+\draw[msg] (10.8,-4.7) -- node[lab] {5. Fetch through existing GET routes} (3.6,-4.7);
+\node[draw, dashed, text=red!60!black, font=\scriptsize, align=center, text width=9.5cm, inner sep=3pt] at (5.4,-5.9) {No push provider exists. A contact whose app is closed sees the alert only when it next opens.};
+\end{tikzpicture}
+\caption{SOS as the release 4.0.0 code implements it, simplified. The emergency signal goes to people who hold a visible share, and it carries no content. Step 3 is the gap discussed above: the server keeps paused shares paused, whatever the code comment says. Delivery depends on the app being open.}\label{fig:sos}
+\end{figure}
+
+\section{Authentication and identity}
+
+\subsection{Passwords}
+
+Passwords are hashed with Argon2id \cite{rfc9106} using the crate defaults, and the same parameters are used for the key-encryption passphrase on Linux (Section~\ref{sec:keys}). Unknown email addresses are checked against a dummy hash, so a login takes about the same time whether or not the account exists. Password length is 8 to 128 characters. The server locks an account after repeated failures, with a \code{locked\_until} timestamp, and it applies per-client throttles keyed by an HMAC of the client address: 30 login attempts per five minutes, 10 registrations per hour, 20 anonymous or recovery requests per ten minutes, and 10 diagnostic submissions per hour. The per-account write limit is 120 unsafe requests a minute.
+
+The threat model found in November that registration revealed whether an email address was registered (F-6). The 3.1.0 notes record that a taken email now gets the same answer as any refused sign-up. NIST's current guidance \cite{nist80063b4} is the reference point for the length and composition rules. The report does not claim conformance with it, because the text of the policy was not compared line by line.
+
+\subsection{Second factor}
+
+Time-based one-time passwords follow RFC 6238 \cite{rfc6238}, which is built on HOTP \cite{rfc4226}. Pinpoint's TOTP uses HMAC-SHA1. ADR-0027 records why: an earlier SHA-256 version produced codes that common authenticator applications reject. The November run logged this as bug B-10. Turning two-factor sign-in off requires a current code, as ADR-0022 specifies. A code, once used, cannot be replayed; the functional run checked a replay and it was refused. Recovery codes are stored as hashes and work once.
+
+Figure~\ref{fig:signin} shows the sign-in path with a second factor. The password is checked against a hash, the code is checked on a separate step, and the session is created only after both steps succeed. Routes and field names are omitted, so the figure shows the order of the checks rather than the API.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.9, transform shape,
+  actor/.style={draw, rounded corners=2pt, font=\footnotesize, minimum width=2.4cm, minimum height=0.7cm, fill=gray!10},
+  life/.style={dashed, gray!70},
+  msg/.style={-{Stealth[length=2mm]}, thick},
+  lab/.style={font=\scriptsize, above, inner sep=1pt}
+]
+\foreach \x/\nm in {0/Client, 3.4/Gateway, 6.8/Auth service, 10.2/Store} {
+  \node[actor] at (\x,0) {\nm};
+  \draw[life] (\x,-0.35) -- (\x,-9.6);
+}
+\draw[msg] (0,-1.0) -- node[lab] {1. Password} (3.4,-1.0);
+\draw[msg] (3.4,-1.8) -- node[lab] {2. Forward} (6.8,-1.8);
+\draw[msg] (6.8,-2.6) -- node[lab] {3. Load account} (10.2,-2.6);
+\node[lab, right] at (6.9,-3.5) {4. Argon2id check};
+\draw[msg] (6.8,-4.3) -- node[lab] {5. Second factor needed} (3.4,-4.3);
+\draw[msg] (3.4,-4.9) -- node[lab] {6. Challenge} (0,-4.9);
+\draw[msg] (0,-5.6) -- node[lab] {7. Code} (3.4,-5.6);
+\draw[msg] (3.4,-6.2) -- node[lab] {8. Forward} (6.8,-6.2);
+\node[lab, right] at (6.9,-7.0) {9. Code check and replay refusal};
+\draw[msg] (6.8,-7.7) -- node[lab] {10. Store hash of session token} (10.2,-7.7);
+\draw[msg] (6.8,-8.5) -- node[lab] {11. Session cookie} (0,-8.5);
+\node[font=\scriptsize\itshape, fill=white, inner sep=1pt, text width=12cm, align=left] at (5.1,-9.2) {Later requests carry the cookie. Unsafe methods also need the exact CSRF header.};
+\end{tikzpicture}
+\caption{Sign-in with a second factor, simplified. Account lookup and password verification happen in the auth service. The session token is stored only as a hash, and the cookie is HttpOnly and host-prefixed. The figure omits routes and field names.}\label{fig:signin}
+\end{figure}
+
+\subsection{Anonymous accounts}
+
+ADR-0009 added device-bound anonymous accounts beside identity-linked accounts. In the November run an anonymous account returned a recovery code but was not written to the database before its session was created, so it could vanish on the next reload. Release 4.0.0 writes the account row first and creates the session only after that succeeds, and a recovery code rotates with a single conditional update. The fix was not rechecked on a running stack after the change, and the report marks it as verified in code and tests only.
+
+\subsection{OAuth sign-in}
+
+ADR-0024 adds Google and GitHub sign-in using the authorisation-code flow with PKCE \cite{rfc6749,rfc7636}. The design has four properties that prevent account takeover through an identity provider.
+
+\begin{enumerate}
+  \item The start request stores a pending state and its PKCE verifier for ten minutes, sets a short-lived state cookie, and redirects.
+  \item The callback requires the cookie to match the query state, consumes the state once, and exchanges the code on the server, so the client secret and the verifier never reach the browser.
+  \item A verified email is required. The identity is stored as a provider subject, such as \code{google:<sub>}, and not as the email address. If an account with a password already uses that email, the callback refuses (\code{email\_exists}) instead of linking the two.
+  \item A successful sign-in creates the same opaque session as a password sign-in.
+\end{enumerate}
+
+The integration suite \file{tests/oauth.rs} runs the exchange against a local mock provider. It covers a new account, a repeat sign-in, an existing password email, an unverified email, and a foreign or replayed state.
+
+\section{Sessions and transport}
+
+\subsection{Opaque sessions}
+
+ADR-0012 chose opaque, server-side sessions over JWTs with rotating refresh tokens. A session is identified by a random cookie value, and the server stores only its hash. The reasons given are immediate revocation and a single credential that the browser holds in an \code{HttpOnly} cookie. Each authenticated request reads the session row. Logout-all, a password change, an administrator reset and a deactivation take effect at the next request on every replica, because no replica keeps its own copy of a session that could outlive the row.
+
+The cookie is named with the \code{\_\_Host-} prefix over HTTPS, which requires the \code{Secure} attribute, a path of \code{/} and no domain \cite{rfc6265}. It is \code{HttpOnly} and \code{SameSite=Lax}. Over plain HTTP on loopback it uses a non-prefixed name, because browsers refuse the prefix without \code{Secure}.
+
+\subsection{Lifetimes}
+
+The idle timeout has two defaults. The compose stack ends an idle session after 30 minutes, as set by \code{PINPOINT\_SESSION\_IDLE\_MINUTES}. The standalone server still uses 120 minutes unless the variable is set. The absolute maximum is 30 days by default, set by \code{PINPOINT\_SESSION\_MAX\_DAYS}. The client adds its own limits: a 24-hour maximum lifetime and a 30-minute idle timeout, which expire the local session without waiting for the server. The server is authoritative, and the client limits are for the user interface.
+
+The November functional run found that the idle check did not expire a session that had been read from Postgres (bug B-03). The fix followed the run, and the idle logout was then verified in a browser with a two-minute window.
+
+\subsection{Revocation and failure}
+
+Revoking a session removes its database row first and clears the memory copy only after the row is gone. If the database refuses the change, sign-out, password change, session revocation and administrator reset answer 503 and say so, instead of reporting success. Release 4.0.0 records this as a fix for a state in which a revoked session could come back after a reload.
+
+\subsection{Cross-site request forgery and headers}
+
+Every unsafe method (POST, PUT, PATCH and DELETE) requires the \code{X-CSRF-Token} header to match a token issued at sign-in, a double-submit design. A missing or wrong token returns 403 with the code \code{CSRF\_FAILED}. The gateway overwrites \code{X-Forwarded-For} and adds \code{Strict-Transport-Security}, \code{X-Content-Type-Options: nosniff}, \code{X-Frame-Options: DENY} and a restrictive content security policy on the API. The November functional run recorded these headers on the gateway's API route.
+
+\subsection{Transport}
+
+The client accepts HTTPS URLs and plain HTTP only for \code{localhost}, \code{127.0.0.1} and \code{::1} (ADR-0006). The Android emulator address \code{10.0.2.2} is accepted only as a development default, and the security architecture notes that the rule rejects it for production URLs. The transport rule is enforced in \file{src/api.rs}, and its unit tests cover the accepted and rejected forms.
+
+\section{End-to-end encrypted messages}\label{sec:messages}
+
+Messages between accepted friends are end-to-end encrypted with an ECIES-style construction (ADR-0023). The primitives are X25519 for key agreement \cite{rfc7748}, HKDF-SHA256 for key derivation \cite{rfc5869}, AES-256-GCM for authenticated encryption \cite{nist38d}, and Ed25519 for signatures \cite{bernstein2012ed25519,rfc8032}. The construction follows the general approach of Shoup's ECIES proposal \cite{shoup2001iso}.
+
+\subsection{Protocol}
+
+Each account has a long-lived X25519 key and an Ed25519 signing key. The public halves are published once per session. The private halves stay in the operating-system keychain on native clients, and as non-extractable WebCrypto keys in IndexedDB on the web. To send a message, Alice fetches Bob's public bundle, which the server returns only if they are accepted friends. She generates an ephemeral X25519 key, derives two keys with HKDF (one for Bob's copy and one for her own copy, under different labels), encrypts the body with AES-256-GCM, signs the whole envelope with Ed25519, and posts it. The server checks the friendship, rejects a replayed signature, enforces a rate limit of 60 messages per minute per user, stores the ciphertext and returns \code{409 NO\_MESSAGE\_KEY} until the recipient has published a bundle.
+
+The signature covers the protocol version, both user identifiers, the ephemeral public key, both salts or nonces and both ciphertexts. A server that tries to swap the ephemeral key cannot make a forgery verify under the sender's key. This binding is the property that the cross-language vectors and the tamper tests check.
+
+\subsection{Safety numbers and key changes}
+
+Both clients show a pair safety number: SHA-256 over a domain separator, both user identifiers and both public bundles, ordered by user identifier, truncated to 16 bytes and written in colon-separated form. Because the order is canonical, Alice and Bob see the same string when they compare in person. A user can mark the number as verified. The verified state lives on the device only, and it is not a server claim. When the peer publishes a different bundle, the state changes to \emph{Changed}, the old record is kept for comparison, and the user is asked to verify again. The release notes for 3.1.0 record that a changed safety number now shows as a warning, and issue \#707, which asks that a changed number block sending until it is verified, remains open.
+
+\subsection{Limits}
+
+The construction has limits that the documentation states plainly, and this report repeats them because they matter for any claim of security.
+
+\begin{itemize}
+  \item There is no double ratchet. A stolen long-term private key can decrypt past messages. This is not forward secrecy of the Signal kind \cite{perrin2016ratchet,cohngordon2017formal}.
+  \item The design supports one device per account. Signing in on another device rotates the bundle, and older messages stay on the old device.
+  \item The server sees the sender, the recipient, the timestamp and the ciphertext size. Metadata is not hidden.
+  \item The protocol is text only. It has no groups, attachments, calls, push notifications or disappearing messages.
+  \item It is not interoperable with Signal. MLS \cite{rfc9420} is the protocol the project would consider for groups, and ADR-0023 does not adopt it.
+\end{itemize}
+
+\subsection{Verification}
+
+The evidence for the messaging design is strong for a project of this size. The repository has Rust-to-JavaScript and JavaScript-to-Rust test vectors, tests that feed malformed fields to the recipient and sender paths (empty, bad base64, wrong length, random bytes and a 1 MiB value), and a test that flips every byte of a ciphertext in turn and requires each flip to fail authentication (release notes, 4.0.0). The browser checks use two isolated contexts, which register, become friends, exchange messages and compare the safety number. These tests prove the implementation matches its specification. They do not prove the specification is strong enough against a determined attacker, which is what the limits above concern.
+
+\section{Encryption at rest and key management}\label{sec:keys}
+
+\subsection{Application-level encryption}
+
+Private notes, their labels and photos are encrypted with AES-256-GCM before they reach PostgreSQL or the in-memory store. The key is \code{DATA\_ENCRYPTION\_KEY}, a 32-byte value in base64 that the service validates at startup, and an invalid value stops the service rather than storing plaintext. Encrypted values carry the prefix \code{enc:v1:}, so legacy plaintext rows remain readable. The November functional run confirmed that a marker string written into a note was not found in any text column of the database.
+
+The design has three honest limits, which the security architecture document lists. The key lives on the same host as the ciphertext, so theft of the host and its key breaks confidentiality. There is no key-rotation tool, so rotating the key makes old notes unreadable. And the location table is not encrypted. The database holds the latest location of each user in clear text, because the server must evaluate shares and precision on every read. The privacy design says so, and the README states that location sharing is not end-to-end encrypted.
+
+\subsection{Backups}
+
+The backup script \file{scripts/backup-db.ps1} produces an encrypted copy with AES-256 and PBKDF2-derived keys, and a self-test verifies the round trip. The compose backup loop writes plain \code{pg\_dump} output, so the encrypted wrapper is the recommended path for off-host copies. In the November run a backup of 986.8 KB was restored, a marker account created after the backup disappeared, and the restored database had 80 users, one fewer than the 81 before the restore. The restore was judged a pass.
+
+\subsection{Device keys}
+
+The desktop client stores its master key in the operating-system keychain: Windows Credential Manager, macOS Keychain or the Linux Secret Service, through a keyring abstraction in \file{src/security/keychain.rs}. Release 4.0.0 changed the fallbacks. On Windows the file fallback is refused, so no secret is written to the application data folder without Credential Manager. On Linux without a Secret Service, the application asks for a passphrase at launch, derives the master key with Argon2id \cite{rfc9106}, and keeps no plain key file. On Android the master key is wrapped by a non-exportable Android Keystore key. The Android path has not been run on a physical device, and the release notes tie this to issue \#705.
+
+The threat model of 27 November rated the previous file fallback as a medium risk (F-10), because the master key sat next to the encrypted entries. The new fallbacks remove that particular arrangement. Whether the Android path behaves correctly on real hardware is still open.
+
+\section{Authorisation and administration}
+
+The administrator role is checked on the server, and the administrator console is one of the most exposed surfaces. Release 4.0.0 added a test that calls every administrative route as a resident and as an anonymous caller. Each call must be refused, must change nothing and must write no audit row. A second test checks that an administrator's role change and password reset are audited, and that a demoted account loses administrative reads at once.
+
+The security architecture scores administrative privilege escalation as medium (T-15, $R=5$), and its residual risk is a bug in a new route. The release notes also introduce the \code{admin\_reset\_pending} flag (migration 24). An administrator's temporary password marks the account until the person chooses their own password, and the desktop and Android screens and the web sign-in status tell the person that an administrator set it. The admin user list shows the badge.
+
+The threat model rated an administrator's ability to set any user's password as a medium risk (F-9), because one administrator could take over an account without the user knowing. The mitigations are notification, a visible flag and an audit row. Whether a reset should require a second administrator, or the user's own reset flow, is an owner decision that the release notes do not settle.
+
+The project's operating notes record that audit rows keep the handle of an erased account, and that the owner accepted this trade-off so that accountability survives deletion. The privacy analysis in Chapter~\ref{ch:privacy} lists this as a design decision to review.
+
+\section{Input validation and injection}
+
+The validation rules sit in \file{security/validation.rs} on the client and are mirrored by the server.
+
+\begin{table}[H]
+\centering
+\caption{Input validation rules}\label{tab:validation}
+\small
+\begin{tabularx}{\textwidth}{@{}p{3.2cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Field & Rule \\
+\midrule
+Email & Required; at most 254 characters; exactly one \texttt{@}; a dot in the domain; no null or newline. \\
+Password & 8 to 128 characters; no null or control characters. \\
+Name & Required; at most 100 characters; no null or newline. \\
+Latitude, longitude & Finite; latitude in $[-90, 90]$; longitude in $[-180, 180]$. \\
+Accuracy & Finite and non-negative; at most $10^{7}$ metres, or absent. \\
+Search query & Required; at most 200 characters; no null bytes. \\
+Photo note & Must be a real JPEG or PNG, not any bytes with a label (fixed in 3.1.0, B-16); quota of 200 per account. \\
+Share expiry & RFC 3339, in the future, within 168 hours, or \code{0} for none. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The security architecture states that all SQL uses bound parameters and that no SQL is built by string concatenation. That statement was not re-verified for this report, and the report does not repeat it as a finding. Chapter~\ref{ch:verification} describes the checks that would detect a regression.
+
+\section{Web client}
+
+The web client is a set of plain modules served by the gateway. The release notes for 3.1.0 record that page scripts moved to files and that the policy no longer needs \code{unsafe-inline}. Release 4.0.0 classified every \code{innerHTML} sink under \file{web/app} in \file{docs/security/web-dom-sinks.md}. Each sink is either a constant or escaped with \code{escapeHtml}. A Node test fails when a sink is added or removed without review, and another test checks that a hostile display name is escaped. The threat model had marked the review as partial (F-15), so the classification closes that gap, although a new contributor can still introduce a sink that the test then flags for review.
+
+The web client does not load analytics, advertising or third-party scripts. Its only optional external requests are the three online map layers, which are off by default and named in the privacy note (Chapter~\ref{ch:privacy}).
+
+\section{Logging, diagnostics and crash reports}
+
+Release 4.0.0 added a test that fails when a log call in the server, the security modules or the service binaries names a password, token, session identifier, recovery code or one-time code, and the release notes report that none does today. The privacy design also requires that logs carry no coordinates, but no test of that rule is cited, so the report counts it as a stated rule and not a tested one. Diagnostic reports carry no IP address, email, coordinates or device identifier, and a unit test checks this. The web client keeps the latest uncaught error in memory and sends it only when the user chooses. Native crash reports stay on the device. The redaction of URLs and token-like fields is tested.
+
+The per-client rate limits use a keyed HMAC of the client address, not the address itself, so the server does not store IP addresses for tracking. The privacy design calls this a pseudonymous abuse-prevention value with short retention.
+
+\section{Supply chain and build integrity}
+
+The repository commits \file{Cargo.lock}, runs an advisory audit with an explicit allow list in \file{audit.toml}, and checks that the allow list in the audit configuration matches the one in the continuous-integration workflow. The audit accepted nine advisories at the time of the threat model, and release 4.0.0 upgraded \code{serde\_json} to remove two of them (RUSTSEC-2026-0649 and RUSTSEC-2026-0650). The release backlog asks for a review date on each accepted advisory, which is still open.
+
+Continuous integration runs CodeQL for Rust, \code{cargo clippy} with warnings treated as errors, a gitleaks secret scan on each push and pull request, a weekly OWASP ZAP baseline against the running server, and Dependabot for Cargo and GitHub Actions. The release workflow signs the Android package with a release key held in repository secrets and creates a draft GitHub release.
+
+The offline map catalogue is protected by an Ed25519 signature \cite{bernstein2012ed25519}. A remote catalogue is used only when a detached \file{catalog.json.sig} is published beside it and verifies under a public key pinned in the application (\file{src/security/catalog\_signature.rs}). Until a signed catalogue is published, the application uses the bundled catalogue. The key ceremony and signing steps are in \file{docs/offline/catalog-security.md}, and the private key is not in the repository. Release 4.0.0 lists this as SEC-48 and issue \#706. The control is only as strong as the owner's key handling, and the release process for publishing a signed catalogue is an operational step outside the code.
+
+A public-repository issue remains. Earlier commits contain development database passwords. The owner's launch checklist records them against the deployment document and older compose defaults, and lists rotation as an owner action and a condition for publication. This report does not reproduce the values and recommends rotation and history clean-up before publication.
+
+\section{Memory safety and failure handling}
+
+Rust removes memory errors from safe code, but it does not remove panics, poisoned locks or unbounded input. The project addresses these in four ways. A panic in a handler returns a JSON 500 rather than dropping the connection, and the request guards return 408 on a deadline, 413 on an oversized body, and wait for a stop signal on shutdown (\texttt{docs/TESTING.md}). Since release 4.0.0 a lock poisoned by an earlier panic is recovered rather than panicking every later request, and the in-memory repository reports a storage error instead of panicking. The tile routes build their headers without \code{unwrap}. And a ratchet test in \file{tests/panic\_ratchet.rs} counts \code{unwrap}, \code{expect} and \code{panic!} in the production code of the server, security and pattern modules. A file may not gain a site, and its allowance must come down when it loses one.
+
+The ratchet is a simple device, and its strength is that it enforces direction, not completeness. It does not prove the code is free of panics. The report counts it as a control for maintainability and for security, with that limit stated.
+
+\section{Publish-readiness findings}
+
+The threat model of 27 November 2026 listed seventeen findings. Table~\ref{tab:findings} gives the status of each according to the release notes for 3.1.0 and 4.0.0. The audit was not rerun, so the statuses are the project's own claims. Where the release notes do not mention a finding, the table says ``not stated''.
+
+\begin{table}[H]
+\centering
+\caption{Status of the publish-readiness findings (release notes, not re-tested)}\label{tab:findings}
+\small
+\begin{tabularx}{\textwidth}{@{}p{1.0cm}p{1.2cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.2cm}@{}}
+\toprule
+ID & Severity & Finding (short) & Status per release notes \\
+\midrule
+F-1 & High & Database published on a host port; default passwords in compose & Port removed (3.1.0). Required-credential rule still open (backlog SEC-08). \\
+F-2 & High & Admin and diagnostics ports published over plain HTTP & Ports removed (3.1.0). \\
+F-3 & High & Default gateway serves plain HTTP on all interfaces & HSTS on every location (3.1.0). HTTPS by default open (\#670). \\
+F-4 & High & Deep link starts a location publish without confirmation & Not stated. Needs a check against the current Android manifest. \\
+F-5 & High & No edge rate limiting & Rate limits on API routes at the gateway (3.1.0). \\
+F-6 & Medium & Registration reveals whether an email exists & Same answer for a taken email (3.1.0). \\
+F-7 & Medium & Loopback map server accepts writes from any app & Per-launch token for map writes (3.1.0). \\
+F-8 & Medium & Offline catalogue unsigned & Ed25519 signature and pinned key (4.0.0); effective once a signed catalogue is published. \\
+F-9 & Medium & Administrator can set any user's password & Flag, notice and audit (4.0.0). Second approval not decided. \\
+F-10 & Medium & Master key stored beside encrypted entries & Windows file fallback refused; Linux passphrase; Android Keystore (4.0.0). Device run pending. \\
+F-11 & Medium & Key trust for messages & Changed key shown as a warning (3.1.0). Blocking send still open (\#707). \\
+F-12 & Low & Gateway lists internal upstream names & \code{/registry} hides internal hosts (3.1.0). Root response not checked. \\
+F-13 & Low & Idle session of 12 hours & 30 minutes in the compose stack (4.0.0); 120 minutes standalone. \\
+F-14 & Low & Unused secrets in example configuration & Removed (3.1.0). \\
+F-15 & Low & Inline script; DOM review partial & Scripts moved, strict policy (3.1.0); sinks classified and tested (4.0.0). \\
+F-16 & Low & Tracked fixture; ignored advisories & Partly: two advisories removed by an upgrade (4.0.0); issue \#709 open. \\
+F-17 & Low & Unused location cipher in source & Removed (3.1.0). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Of the seventeen findings, the release notes record seven as fixed, nine as mitigated or partly fixed with a named open element, and one (F-4) as not stated. Four of the five high-severity findings that blocked publication in November are recorded as fixed or partly fixed. The fifth, the deep link (F-4), does not appear in the release notes and needs a check against the current Android manifest. The report does not treat release-note statements as verified until the owner runs the checks in Chapter~\ref{ch:verification} on a deployed stack.
+
+\section{Residual risks}
+
+The residual risks that remain after the controls above are summarised here. They are the main input to the future-work chapter.
+
+\begin{enumerate}
+  \item Default sharing with no expiry, against the privacy analysis (Section~\ref{sec:consent}).
+  \item The SOS wording and the behaviour of SOS with paused shares (Section~\ref{sec:consent}).
+  \item Persistence of the owner-only seven-day trail and its governance (Chapter~\ref{ch:privacy}).
+  \item No double ratchet and visible metadata in messages (Section~\ref{sec:messages}).
+  \item No key-rotation tool for the notes key, and location rows in clear text (Section~\ref{sec:keys}).
+  \item Administrator password resets without a second approval (Section~\ref{sec:keys}, authorisation).
+  \item The Android keystore path, which has not run on a device.
+  \item Secrets in the history of a public repository, which need owner rotation.
+\end{enumerate}

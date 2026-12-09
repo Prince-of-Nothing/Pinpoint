@@ -1,0 +1,187 @@
+\chapter{Requirements and threat model}\label{ch:requirements}
+
+This chapter states what Pinpoint must do and what it must resist. The requirements are derived from the product documents (README, privacy design note, ADRs), from the functional run in Chapter~\ref{ch:verification}, and from the store-readiness criteria in the release notes. The threat model uses the scored STRIDE table in the security architecture document, with the publish-readiness findings added in Chapter~\ref{ch:security}.
+
+\section{Stakeholders}
+
+Six parties interact with Pinpoint, and their interests can conflict.
+
+\begin{description}[leftmargin=3.2cm,style=nextline]
+  \item[Sharer] The person whose location is shared. They choose recipients, precision, duration and pauses, and they need to see who can see them.
+  \item[Recipient] A friend who has been granted a share. They need a live, honest view of the sharer, including whether a location is fresh, stale or unknown.
+  \item[Administrator] The operator of an instance. They manage accounts, roles and diagnostics. They must not be able to read private data silently or take over accounts without the user knowing.
+  \item[Operator] The party that runs the servers, the database and the gateway. They are trusted with availability and with ciphertext, not with plaintext messages.
+  \item[Platform reviewer] App-store reviewers for Apple and Google, who check permissions, disclosures, account deletion and emergency features.
+  \item[Regulator] Data protection authorities and consumer regulators, whose rules apply to location data in the markets Pinpoint would serve.
+\end{description}
+
+\section{Threat actors}
+
+The threat analysis considers six actors. The first two are the most important for a location product.
+
+\begin{enumerate}
+  \item \textbf{A stalker or former friend} who holds an old or over-broad share, or who uses a friendship to gain a share. This is the highest-impact actor (T-02 in the scored model).
+  \item \textbf{A network observer} on a public network, who tries to capture a session or admin cookie.
+  \item \textbf{A malicious application} on the same phone, which can send intents, reach loopback ports or read app storage.
+  \item \textbf{A malicious or careless administrator}, who might reset a password or read diagnostics.
+  \item \textbf{A supply-chain attacker}, who poisons an offline map pack, a routing graph or a dependency.
+  \item \textbf{A harasser}, who sends repeated friend requests or abuses messages.
+\end{enumerate}
+
+Figure~\ref{fig:trust} shows the trust boundaries that these actors cross. The model places clients and networks outside the system, the gateway at the public edge, the services and the admin tools inside the trusted core, and the database in a zone of its own. Third-party providers sit outside the boundary and receive only what the privacy chapter lists.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.92, transform shape,
+  node/.style={draw, rounded corners=2pt, align=center, font=\footnotesize, minimum width=2.9cm, minimum height=0.8cm, inner sep=3pt, fill=white},
+  zone/.style={draw, dashed, rounded corners=4pt, inner sep=5pt},
+  flow/.style={-{Stealth[length=2mm]}, thick},
+  tb/.style={font=\scriptsize\bfseries, text=accent}
+]
+\node[node] (dc) at (0,2.2) {Desktop client};
+\node[node] (wc) at (0,0.8) {Web client\\(browser)};
+\node[node] (ac) at (0,-0.6) {Android client};
+\node[node, draw=red!70!black, text=red!60!black] (att) at (0,-2.2) {Hostile app or\\network observer};
+\node[zone, fit=(dc) (att), label={[font=\footnotesize\itshape]above:Untrusted}] {};
+\node[node, fill=green!10] (gw) at (4.6,0.8) {Gateway\\TLS, HSTS, CSP,\\rate limits};
+\node[zone, fit=(gw), label={[font=\footnotesize\itshape]above:Public edge}] {};
+\node[node, fill=blue!8] (svc) at (9.0,1.4) {Services: auth, users,\\locations, messages, map};
+\node[node, fill=red!6] (adm) at (9.0,-0.6) {Admin and diagnostics\\(local network only)};
+\node[zone, fit=(svc) (adm), label={[font=\footnotesize\itshape]above:Trusted core}] {};
+\node[node, fill=orange!15] (db) at (13.2,0.4) {PostgreSQL 16\\one role per service};
+\node[zone, fit=(db), label={[font=\footnotesize\itshape]above:Data}] {};
+\node[node] (tp) at (13.2,-2.6) {Third parties: map,\\search, identity providers};
+\draw[flow] (dc.east) -- (gw.north west);
+\draw[flow] (wc.east) -- (gw.west);
+\draw[flow] (ac.east) -- (gw.south west);
+\draw[flow, dashed, red!60!black] (att.east) -- (gw.south);
+\draw[flow] (gw.east) -- (svc.west);
+\draw[flow] (gw.east) -- (adm.west);
+\draw[flow] (svc.east) -- (db.north west);
+\draw[flow] (adm.east) -- (db.south west);
+\draw[flow] (adm.south) -- ++(0,-0.6) -| (tp.west);
+\node[tb] at (2.6,1.9) {TB1};
+\node[tb] at (6.8,0.1) {TB2};
+\node[tb] at (11.2,2.3) {TB3};
+\node[tb] at (10.3,-3.05) {TB4};
+\end{tikzpicture}
+\caption{Trust boundaries of the Pinpoint deployment. TB1 separates devices and networks from the gateway, TB2 separates the gateway from the services, TB3 separates the services from the data store, and TB4 separates the services from third-party providers. Web clients also fetch optional basemap tiles directly from providers, which crosses TB4 without passing through the services. The dashed arrow marks a hostile network observer, which the gateway's transport controls must withstand.}\label{fig:trust}
+\end{figure}
+
+\section{Functional requirements}
+
+Table~\ref{tab:frs} lists the functional requirements. Each one is traceable to a feature in the README or to an ADR.
+
+\begin{table}[H]
+\centering
+\caption{Functional requirements}\label{tab:frs}
+\small
+\begin{tabularx}{\textwidth}{@{}p{1.4cm}>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+ID & Area & Requirement \\
+\midrule
+FR-1 & Accounts & Sign up and sign in with email and password. Optional anonymous, device-bound accounts. Optional Google and GitHub sign-in (ADR-0024). \\
+FR-2 & Sessions & List active sessions, revoke one, sign out everywhere. Sessions end after an idle period and an absolute maximum. \\
+FR-3 & Friendship & Friend requests by exact username. Accept, decline and remove. Friendship grants no location access. \\
+FR-4 & Sharing & Create a directional share to one recipient, with precision (exact, approximate or city-only), an optional label and an optional expiry. Pause, resume and revoke at any time. \\
+FR-5 & Location & Publish the latest location. Show freshness (live, stale, dead or unknown) on every read. Store no location history for sharing (ADR-0005). \\
+FR-6 & Messages & One-to-one text messages between accepted friends, end to end encrypted. Safety numbers, verification and key-change warnings. \\
+FR-7 & Safety & Emergency alert to friends who hold an active share. Check-ins that the user records. Private notes and photo notes, encrypted at rest. \\
+FR-8 & Maps & Optional online basemaps. Offline map packs with a signed catalogue. Place search and A-to-B routing with steps, online or offline. \\
+FR-9 & Tracks & Record and import or export GPX and KML tracks on the device. Tracks never leave the device unless the user exports them. \\
+FR-10 & Administration & Role-gated console with account management, diagnostics triage and an append-only audit trail. Administrator password resets are flagged and notified. \\
+FR-11 & Deletion & In-app account deletion that removes every row naming the user (ADR-0019). \\
+FR-12 & Diagnostics & The user chooses to send a report. Reports carry no IP address, email, session data or coordinates. \\
+FR-13 & Updates & An opt-out, at most daily check of the public release feed, which sends only the application version. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Non-functional requirements}
+
+The non-functional requirements use the quality characteristics of ISO/IEC 25010 \cite{iso25010}. Table~\ref{tab:nfrs} gives the target for each and the mechanism that serves it.
+
+\begin{table}[H]
+\centering
+\caption{Non-functional requirements mapped to ISO/IEC 25010 characteristics}\label{tab:nfrs}
+\small
+\begin{tabularx}{\textwidth}{@{}p{1.4cm}p{2.9cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+ID & ISO/IEC 25010 & Target and mechanism \\
+\midrule
+NFR-1 & Security (confidentiality, integrity, accountability) & Consent enforced on the server; fail-closed sessions; Argon2id; AES-256-GCM; Ed25519 signatures; audit trail. \\
+NFR-2 & Security (privacy by design) & Latest location only; no trackers; no raw IP storage; no covert geolocation; policy matches code. \\
+NFR-3 & Reliability (fault tolerance, recoverability) & Writes that fail to persist return an error and change nothing; the server refuses to start on an old schema or an unreachable database; encrypted backups with a tested restore. \\
+NFR-4 & Performance efficiency & Battery-aware location interval; bounded request sizes and timeouts. Targets are set after measurement (Chapter~\ref{ch:quality}). \\
+NFR-5 & Usability and accessibility & WCAG 2.1 AA target for the web and native clients (Chapter~\ref{ch:platforms}). \\
+NFR-6 & Compatibility & Windows, macOS, Linux, Android, web and Docker deployments; iOS planned. \\
+NFR-7 & Maintainability & One mechanism per security file; ADRs for hard-to-reverse decisions; a documented module map; no file growth past the ratchet. \\
+NFR-8 & Testability & A single test gate; time injected rather than read; fictional data only. \\
+NFR-9 & Security (supply chain) & Committed lock file; advisory audit with an explicit allow list; signed offline catalogue; secret scanning in CI. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Scored threat model}
+
+The security architecture scores each threat with an impact and a likelihood on a scale of one to five, so that the risk $R = I \times L$ ranges from 1 to 25. The bands are critical ($R \geq 15$), high ($9 \leq R < 15$), medium ($4 \leq R < 9$) and low ($R < 4$). Table~\ref{tab:threats} reproduces the scores with the main countermeasure. The document is dated and some details have moved since, so the table should be read as the design-time assessment, not as the current status.
+
+\begin{table}[H]
+\centering
+\caption{Scored threats from the security architecture (design-time scores)}\label{tab:threats}
+\small
+\begin{tabularx}{\textwidth}{@{}p{0.9cm}p{2.6cm}>{\raggedright\arraybackslash}X p{0.8cm}p{1.9cm}@{}}
+\toprule
+ID & STRIDE & Threat and main countermeasure & $R$ & Band \\
+\midrule
+T-02 & Information disclosure & Stalking through a forgotten or over-broad grant. Directional shares, precision control, pause, expiry, owner-only list. & 15 & Critical \\
+T-01 & Elevation of privilege & Reading another user's location by changing an identifier. Ownership and consent check on every read. & 12 & High \\
+T-06 & Information disclosure & Location over-collection. Latest publish only, precision downgrade before serialisation. & 12 & High \\
+T-07 & Denial of service & Bulk use of public map and search services. Per-route server caps, client throttle. & 12 & High \\
+T-11 & Tampering & Cross-site scripting that reorders the UI or steals a session. Content security policy, escaping, DOM sink review. & 12 & High \\
+T-13 & Information disclosure & Exposure of notes, photos or location at rest. Application-level AES-256-GCM for notes and photos. & 12 & High \\
+T-03 & Spoofing & Session hijack or cookie theft. \code{__Host-} cookie, HttpOnly, SameSite, expiry and revocation. & 10 & High \\
+T-10 & Tampering & Injection through malformed input. Strict validation, bound parameters. & 10 & High \\
+T-12 & Tampering & Compromised crate or toolchain. Locked dependencies and an advisory gate. & 10 & High \\
+T-16 & Spoofing & Provider identity takes over a password account. No automatic linking; verified email required. & 10 & High \\
+T-05 & Spoofing & Enumeration or credential stuffing. Generic errors, constant-time checks, throttles, lockout. & 9 & High \\
+T-04 & Tampering & Cross-site request forgery. Double-submit token on unsafe methods. & 8 & Medium \\
+T-09 & Tampering & Payload tampering in transit. HTTPS-only policy, HSTS. & 8 & Medium \\
+T-14 & Information disclosure & Secrets or coordinates in logs. Redaction tests, envelope-only errors. & 8 & Medium \\
+T-08 & Information disclosure & Bookmark theft on a stolen device. Owner-only file mode, keychain. & 6 & Medium \\
+T-15 & Elevation of privilege & Escalation through admin routes. Server-side role checks, audit, no self-role change. & 5 & Medium \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Requirements to evidence}
+
+Table~\ref{tab:req-evidence} connects the most important requirements to the mechanism and the test or document that shows it. The full list of evidence, with line references, is in Appendix~\ref{app:evidence}.
+
+\begin{table}[H]
+\centering
+\caption{Selected requirements, mechanisms and evidence}\label{tab:req-evidence}
+\small
+\begin{tabularx}{\textwidth}{@{}p{1.6cm}>{\raggedright\arraybackslash}p{4.4cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Req. & Mechanism & Evidence \\
+\midrule
+FR-4, NFR-1 & Server authorises every location read against friendship and an active, unexpired, unpaused share & Required test matrix of 14 cases in \file{docs/TESTING.md}; \file{tests/location_consent.rs}; the consent rule in \file{src/server/locations_handlers.rs} \\
+FR-4 & Precision applied on the server before serialisation & Precision rounding tests; the scored threat T-06 countermeasure \\
+FR-1, NFR-1 & Argon2id; dummy hash for unknown accounts; lockout & \file{src/security/password.rs}; \file{docs/security/auth-mechanisms.md} \\
+FR-2 & Session rows checked on each request; revocation removes the row first & Release notes for 4.0.0; \file{src/server/state/sessions.rs} \\
+FR-6 & ECIES-style envelope with signature; server stores ciphertext only & Cross-language vectors (\file{web/app/test/message-vector.json}); tamper tests in \file{src/security/message_crypto.rs} \\
+FR-7 & Notes encrypted with \code{DATA\_ENCRYPTION\_KEY} & Round-trip and wrong-key tests in \file{src/security/encryption.rs} \\
+FR-10 & Admin routes refuse non-admins and write no audit row on refusal & Test that calls every admin route as a resident and as anonymous (release notes, 4.0.0) \\
+FR-11 & Account deletion removes every row that names the user & Postgres erasure test (release notes, 4.0.0) \\
+FR-12 & Diagnostics carry no address, email, session or coordinates & Diagnostic report test in \file{src/server/diagnostic\_handlers.rs} \\
+NFR-2 & No trackers; no IP storage; HMAC keys for rate limiting & \file{docs/PRIVACY.md}; security architecture section 6 \\
+NFR-3 & Startup refuses an unreachable database rather than writing to memory & Release notes, 4.0.0 \\
+NFR-9 & Ed25519-signed offline catalogue under a pinned key & \file{src/security/catalog\_signature.rs}; \file{docs/offline/catalog-security.md} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Requirement conflicts}
+
+Two requirement pairs conflict in practice. The first pair is the rule in ADR-0005 that no location history is kept for the minimum product, and the owner-only seven-day trail that the privacy note describes and that the code implements (\file{src/server/state/\allowbreak locations.rs}, lines 274 to 354). ADR-0005 says that trails would need a separately governed store with their own ADR, and the release audit asked for a decision before release. Chapter~\ref{ch:privacy} treats this as an open governance question, not as a settled design. The second conflict is between the convenience of a long default session and the risk of a shared device. The compose stack ends an idle session after 30 minutes in release 4.0.0, while the standalone server still defaults to 120 minutes.

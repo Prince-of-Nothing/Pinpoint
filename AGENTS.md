@@ -74,23 +74,23 @@ multiplatform section); they share `src/` via `cfg(target_os)`.
 
 ## Branching and pull requests (Beta workflow)
 
-All work is committed directly to `Beta`. `main` is the release branch and is
+All work is committed directly to `Beta`. `Alpha` is the release branch and is
 updated only by a release PR.
 
 - Commit each change to `Beta` with its type flag. Do not create per-change
   feature branches or open a PR per change. Keep commits small and
   single-purpose.
-- Keep `Beta` current with `main`: after each release, merge `main` back into
+- Keep `Beta` current with `Alpha`: after each release, merge `Alpha` back into
   `Beta` so the two share history.
-- Release: when it is ready, open one PR from `Beta` to `main`. Its title carries
+- Release: when it is ready, open one PR from `Beta` to `Alpha`. Its title carries
   the release type flag (for example `[RELEASE] v3.0.1`), and its body lists the
   changes it brings and links them with `Refs #N`, or carries the
   `skip-issue-link` label. Merge it with a merge commit, not a squash, so `Beta`
-  and `main` keep shared history. Bump `version` in `Cargo.toml` in that release
+  and `Alpha` keep shared history. Bump `version` in `Cargo.toml` in that release
   commit: merging a version with no tag yet publishes it. The workflow builds every
   platform, tags the merge commit `vX.Y.Z` and publishes the release. Do not tag by
   hand (see `COMMIT_RULES.md`).
-- Never commit or push directly to `main`; only the release PR updates it.
+- Never commit or push directly to `Alpha`; only the release PR updates it.
 - Run the full gate before every commit to `Beta`, and never push a red tree.
 - Every issue carries a native type (Bug/Feature/Task), a `PREFIX-n` title ID
   and one `severity:*` plus one `priority:*` label. Use
@@ -168,7 +168,7 @@ Additive seams (never rewrite): new table → migration + domain module; new scr
   both: runs the full gate, prepends a stub, commits.
 - When the user says "push" (or "commit and push"): run the full gate,
   update `CHANGELOG.md`, commit on `Beta` and push `Beta` (only after the gate is
-  green). Never push `main`; `main` changes only through the release PR from
+  green). Never push `Alpha`; `Alpha` changes only through the release PR from
   `Beta`. Never push a red tree.
 - Never commit without running `cargo fmt/clippy/build/test` first.
 

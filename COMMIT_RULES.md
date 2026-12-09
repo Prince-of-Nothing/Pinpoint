@@ -36,13 +36,13 @@ add an AI trailer or footer.
   (`[FEATURE]`, `[FIX]`, `[SECURITY]`, `[DOCS]`, `[INFRA]`, `[RELEASE]`).
 - No feature branches and no pull request per change.
 - At release, bump the version in `Cargo.toml` on `Beta`, then open one pull request
-  from `Beta` to `main` and merge it with a merge commit, not a squash. The version
-  bump drives the release: when a merge to `main` carries a version with no tag yet,
+  from `Beta` to `Alpha` and merge it with a merge commit, not a squash. The version
+  bump drives the release: when a merge to `Alpha` carries a version with no tag yet,
   `.github/workflows/release.yml` builds every platform, tags that commit `vX.Y.Z` and
   publishes the release. A version that already has a tag is skipped.
 - Do not tag by hand. A manual tag races the workflow.
-- Never commit or push to `main` directly.
-- Never force-push or rewrite `Beta` or `main` unless the owner asks for it.
+- Never commit or push to `Alpha` directly.
+- Never force-push or rewrite `Beta` or `Alpha` unless the owner asks for it.
 
 ## Before pushing
 

@@ -20,7 +20,7 @@ acknowledgments instead.
 
 ## Supported versions
 
-Only the latest release on `main` (currently 3.1.1) receives security fixes.
+Only the latest release on `Alpha` (currently 3.1.1) receives security fixes.
 `Beta` is the development branch and is not a supported release.
 
 ## Security controls

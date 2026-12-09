@@ -1,7 +1,7 @@
 # Packaging
 
 `.github/workflows/release.yml` builds every release artifact. A `v*` tag on
-`main` runs all jobs and creates a **draft** GitHub release with
+`Alpha` runs all jobs and creates a **draft** GitHub release with
 `SHA256SUMS.txt`. A manual run (workflow_dispatch) builds the same files and
 releases nothing.
 

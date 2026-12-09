@@ -176,7 +176,7 @@ list is what has to be true before the merge.
 1. On `Beta`, the verification commands above are green, and the Postgres tests have been run by hand (see `docs/TESTING.md`), because no CI job runs them.
 2. Move the `[Unreleased]` entries of `CHANGELOG.md` under a new `## [X.Y.Z] - date` heading, and set `version` in `Cargo.toml` to `X.Y.Z`. That is the release commit, flagged `[RELEASE] vX.Y.Z`.
 3. Check the version metadata: `pwsh -File scripts/check-release.ps1 -SkipHealth -SkipApk` must exit 0. Against a running server and a built APK, run it without the skip switches, with `-Base` and `-Apk`.
-4. Open one pull request from `Beta` to `main` with the `[RELEASE] vX.Y.Z` title, and merge it with a merge commit, not a squash.
+4. Open one pull request from `Beta` to `Alpha` with the `[RELEASE] vX.Y.Z` title, and merge it with a merge commit, not a squash.
 5. The merge runs `release.yml`. It reads the version from `Cargo.toml`, builds and signs the Android APKs, runs `check-release.ps1 -Apk` against the APK it built, and tags `vX.Y.Z` and publishes the release when that version has no tag yet. A version that already has a tag publishes nothing. Do not tag by hand.
 6. Check the release page: the assets, the notes and the version. The weekly browser checks run on their own schedule and are not part of the release gate.
 

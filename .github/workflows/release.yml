@@ -4,7 +4,7 @@
 # with the release key and creates a DRAFT GitHub release named after the tag
 # with RELEASE_NOTES.md as the body. Publish the draft when it looks right.
 #
-# A merge to main publishes on its own when the version in Cargo.toml has no tag
+# A merge to Alpha publishes on its own when the version in Cargo.toml has no tag
 # yet. It tags that commit vX.Y.Z and publishes a public release with the same
 # assets. A version that already has a tag is skipped, so a merge without a
 # version bump builds nothing.
@@ -22,7 +22,7 @@ name: Release
 
 on:
   push:
-    branches: [main]
+    branches: [Alpha]
     tags: ['v*']
   workflow_dispatch:
 
@@ -66,8 +66,8 @@ jobs:
           elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             # A manual run is a dry run: it builds, but releases nothing.
             build=true
-          elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
-            # A merge to main publishes, but only for a version that has no tag yet.
+          elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/Alpha ]; then
+            # A merge to Alpha publishes, but only for a version that has no tag yet.
             if ! tags="$(git ls-remote --tags origin "refs/tags/v$version")"; then
               echo "::error::could not read the tags on origin"
               exit 1
@@ -1227,7 +1227,7 @@ jobs:
             -- dist/*
           echo "Draft **$GITHUB_REF_NAME** is ready: review the notes and publish it." >>"$GITHUB_STEP_SUMMARY"
 
-      - name: Publish the release for a new version on main
+      - name: Publish the release for a new version on Alpha
         if: needs.plan.outputs.publish == 'true'
         env:
           VERSION: ${{ needs.plan.outputs.version }}

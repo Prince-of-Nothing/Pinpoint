@@ -127,6 +127,48 @@ const ROUTE = {
   const headline = await page.textContent("#nav-guidance");
 
   assert.deepEqual(errors, [], `no page or CSP errors: ${errors.join(" | ")}`);
+
+  // Android app: when the app already holds location permission the bridge says
+  // so, and the dot appears without a tap on Locate. The camera stays where it
+  // was. Without the bridge (a browser) nothing starts until the button is used.
+  async function openWithBridge(allowed) {
+    const fresh = await context.newPage();
+    await fresh.route("**/map/friends", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: "[]" }),
+    );
+    if (allowed !== null) {
+      await fresh.addInitScript((value) => {
+        window.PinpointBridge = { locationAllowed: () => value };
+      }, allowed);
+    }
+    await fresh.goto(url, { waitUntil: "load" });
+    await fresh.waitForFunction(() => window.__pinpointMapReady === true, null, { timeout: 30000 });
+    return fresh;
+  }
+
+  const allowedPage = await openWithBridge(true);
+  const before = await allowedPage.evaluate(() => window.__pinpointPreview.handle.getMap().getCenter().lng);
+  await allowedPage.waitForSelector(".pinpoint-self", { state: "attached", timeout: 15000 });
+  const after = await allowedPage.evaluate(() => window.__pinpointPreview.handle.getMap().getCenter().lng);
+  assert.ok(Math.abs(after - before) < 0.001, "the automatic dot leaves the camera alone");
+  assert.equal(
+    await allowedPage.getAttribute("#locate", "aria-pressed"),
+    "false",
+    "the automatic dot does not switch camera follow on",
+  );
+  await allowedPage.close();
+
+  for (const allowed of [false, null]) {
+    const quiet = await openWithBridge(allowed);
+    await sleep(2500);
+    assert.equal(
+      await quiet.locator(".pinpoint-self").count(),
+      0,
+      `no dot before Locate when the bridge says ${allowed === null ? "nothing" : "no"}`,
+    );
+    await quiet.close();
+  }
+
   await browser.close();
   console.log(`PASS  native map page: friends, search, locate and guidance (${headline.trim()})`);
 })().catch((error) => {

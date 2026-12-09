@@ -797,6 +797,8 @@ export function createMap({
         applyTheme();
         if (locationsRequested) applyLocations();
         if (pendingRoute) applyRoute();
+        // A device fix can arrive before the style loads; draw it now.
+        applySelf();
         if (typeof onLoad === "function") onLoad(handle);
       });
 

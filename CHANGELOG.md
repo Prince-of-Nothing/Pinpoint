@@ -49,6 +49,7 @@ The per-item flagged list for this release is in
 - [SECURITY] Auth: guesses at the current password in the password change and the email change share one limit per account: ten per 15 minutes, counted before any guess is checked. A refused request learns nothing about the password it sent. Audit M4.
 
 ### Fixed
+- [FIX] Android: the map overlay shows your own dot as soon as it opens when location permission is already granted. Before, the dot appeared only after a tap on Locate, so a granted permission looked like a broken one. A fix that arrives before the map style finishes loading is now drawn when it does. The dot leaves the camera where it is. Not yet run on a device. (BUG-80)
 - [FIX] Web: the map's basemap follows dark mode once the friend pins load. Before, the friend pins could leave a light basemap in dark mode until the theme was switched again.
 - [FIX] Web: stopping a share from its row can be undone for five seconds. The undo starts the share again with the same friend, direction, precision, label and pause state. A share that had already run out is not offered an undo. The service worker cache moves to v17. Accessibility review I-2.
 - [FIX] Desktop: the Today screen's map-centre label shows three decimals instead of five, and an empty trail offers a Go to Map button. The note still saves the exact centre. Accessibility review I-14 and I-15.

@@ -665,7 +665,8 @@ try {
         return bar ? getComputedStyle(bar).backgroundColor : null;
       });
       check(
-        darkTheme === "rgb(15, 23, 42)",
+        // The dark panel token (`--panel`, forest-900 in design/tokens.json, #15291f).
+        darkTheme === "rgb(21, 41, 31)",
         "the dark theme restores the app surface token",
         darkTheme ?? "missing",
       );

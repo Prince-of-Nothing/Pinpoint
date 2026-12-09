@@ -167,7 +167,10 @@ pub async fn session_auth(
                     .get("X-CSRF-Token")
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("");
-                if csrf != session.csrf_token {
+                if !crate::map_guard::constant_time_eq(
+                    csrf.as_bytes(),
+                    session.csrf_token.as_bytes(),
+                ) {
                     security_events::record(
                         security_events::Signal::CsrfRejected,
                         Some(session.user_id),
@@ -919,19 +922,11 @@ pub mod map_handlers {
 
         let mut last_error: Option<anyhow::Error> = None;
         for source in TILE_SOURCES {
-            let mut url = source
+            let url = source
                 .url_pattern
                 .replace("{z}", &z.to_string())
                 .replace("{x}", &x.to_string())
                 .replace("{y}", &y.to_string());
-            // CARTO accepts keyless requests; the optional key raises limits.
-            if source.name.starts_with("carto") {
-                if let Ok(k) = std::env::var("CARTO_API_KEY") {
-                    if !k.trim().is_empty() {
-                        url = format!("{}?apikey={}", url, k.trim());
-                    }
-                }
-            }
             // Public endpoints rate-limit bursts; one short retry keeps a
             // 15-tile screenful from falling back to a watermarked provider.
             let mut attempt = 0u8;
@@ -994,16 +989,18 @@ pub mod map_handlers {
             }
         }
 
-        // All sources failed.
+        // All sources failed. The upstream error text can carry the request URL, so the client
+        // gets a fixed message and the detail goes to the log only.
+        tracing::warn!(error = ?last_error, "all tile sources failed");
         (
             StatusCode::BAD_GATEWAY,
             Json(json!({
                 "error": {
                     "code": "TILE_FETCH_FAILED",
-                    "message": format!("All tile sources unavailable: {}", last_error.map(|e| e.to_string()).unwrap_or_default()),
+                    "message": "Tile service unavailable",
                     "sources": TILE_SOURCES.iter().map(|s| s.name).collect::<Vec<_>>(),
                 }
-            }))
+            })),
         )
             .into_response()
     }

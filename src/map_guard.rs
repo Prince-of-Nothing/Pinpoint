@@ -77,7 +77,9 @@ impl MapGuard {
 }
 
 /// Compares two byte strings without stopping at the first difference.
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+/// Compares two secrets without stopping at the first difference, so the time taken does not
+/// reveal how much of a guess matched. The lengths are not secret.
+pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
     }

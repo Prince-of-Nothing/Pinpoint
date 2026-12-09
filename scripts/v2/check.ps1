@@ -109,7 +109,9 @@ function Clear-StalePinpointBuilds {
             if (-not (Test-Path $dir)) { continue }
             Get-ChildItem -LiteralPath $dir -Filter "*pinpoint*" -Force -ErrorAction SilentlyContinue |
                 ForEach-Object {
-                    Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction Stop
+                    # An entry can vanish between the listing and the removal (a compiler's temp file),
+                    # and that is not a failure: the goal is only that it is gone.
+                    Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
                     $removed++
                 }
         }

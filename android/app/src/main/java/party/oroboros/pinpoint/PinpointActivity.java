@@ -1,4 +1,4 @@
-package com.pinpoint.desktop;
+package party.oroboros.pinpoint;
 
 import android.Manifest;
 import android.annotation.SuppressLint;

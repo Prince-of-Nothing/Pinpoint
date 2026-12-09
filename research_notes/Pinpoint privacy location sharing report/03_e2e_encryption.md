@@ -11,8 +11,8 @@ ECIES (Elliptic Curve Integrated Encryption Scheme) is a hybrid public-key encry
 - ECIES decryption: Bob computes S=kB·R (same value), re-derives keys, verifies the MAC, then decrypts — [Wikipedia: Integrated Encryption Scheme](https://en.wikipedia.org/wiki/ECIES)
 - ECIES provides no sender authentication: "This scheme does nothing to stop anyone from pretending to be Alice" — [Wikipedia: Integrated Encryption Scheme](https://en.wikipedia.org/wiki/ECIES)
 - Ephemeral-static ECDH (the ECIES pattern) gives no forward secrecy: compromising the recipient's long-lived private key allows decryption of recorded messages — [StackExchange: Value of ECDH with ECIES](https://security.stackexchange.com/questions/278933/value-of-ecdh-with-ecies); [Go ECIES pkg](https://pkg.go.dev/github.com/valargroup/vote-sdk/crypto/ecies)
-- Pinpoint's adopted ECIES construction (ADR-0023): each account has a long-lived X25519 key and an Ed25519 signing key; per message the sender generates an ephemeral X25519 key, derives two AES-256-GCM keys via HKDF-SHA256 (recipient copy + sender copy), and signs the whole envelope with Ed25519; recipient verifies the Ed25519 signature before decrypting — [Pinpoint ADR-0023](file:///C:/Users/Dinusauuuur/Desktop/git/Pinpoint/docs/adr/0023-e2e-messages-ecies.md)
-- Pinpoint primitives: `x25519-dalek`, `ed25519-dalek`, `hkdf`, `aes-gcm` (native Rust); JS/WASM equivalents for the web client — [Pinpoint ADR-0023](file:///C:/Users/Dinusauuuur/Desktop/git/Pinpoint/docs/adr/0023-e2e-messages-ecies.md); [docs.rs x25519-dalek](https://doc.dalek.rs/x25519_dalek/index.html); [docs.rs ed25519-dalek](https://docs.rs/ed25519-dalek/)
+- Pinpoint's adopted ECIES construction (ADR-0023): each account has a long-lived X25519 key and an Ed25519 signing key; per message the sender generates an ephemeral X25519 key, derives two AES-256-GCM keys via HKDF-SHA256 (recipient copy + sender copy), and signs the whole envelope with Ed25519; recipient verifies the Ed25519 signature before decrypting — [Pinpoint ADR-0023](../../docs/adr/0023-e2e-messages-ecies.md)
+- Pinpoint primitives: `x25519-dalek`, `ed25519-dalek`, `hkdf`, `aes-gcm` (native Rust); JS/WASM equivalents for the web client — [Pinpoint ADR-0023](../../docs/adr/0023-e2e-messages-ecies.md); [docs.rs x25519-dalek](https://doc.dalek.rs/x25519_dalek/index.html); [docs.rs ed25519-dalek](https://docs.rs/ed25519-dalek/)
 
 ### Inferences
 - ECIES suits Pinpoint's MVP because it maps to "encrypt a message to a friend's public key" with audited, MIT-licensed RustCrypto primitives and no stateful ratchet to implement by hand (ADR-0023 rejects a home-grown Double Ratchet as unacceptable crypto risk).
@@ -54,14 +54,14 @@ The Signal Protocol layers X3DH (asynchronous key agreement establishing an init
 ECIES is a static-recipient, encrypt-to-public-key scheme with no forward secrecy and one key bundle per account; Signal is a stateful, ratcheting protocol with per-message keys, periodic prekey rotation, forward secrecy, and post-compromise security. Pinpoint accepts these limits deliberately (MIT license, no hand-rolled ratchet), and treats multi-device as future work.
 
 ### Cited Findings
-- Forward secrecy: Pinpoint ADR-0023 states "No double ratchet. A stolen long-lived private key can decrypt past messages; this is not Signal-grade forward secrecy" — [Pinpoint ADR-0023](file:///C:/Users/Dinusauuuur/Desktop/git/Pinpoint/docs/adr/0023-e2e-messages-ecies.md)
+- Forward secrecy: Pinpoint ADR-0023 states "No double ratchet. A stolen long-lived private key can decrypt past messages; this is not Signal-grade forward secrecy" — [Pinpoint ADR-0023](../../docs/adr/0023-e2e-messages-ecies.md)
 - ECIES (ephemeral-static ECDH) gives no forward secrecy in the direction of the static key holder — compromising Bob's long-lived key decrypts past recorded messages — [StackExchange: Value of ECDH with ECIES](https://security.stackexchange.com/questions/278933/value-of-ecdh-with-ecies)
 - Signal X3DH + Double Ratchet gives forward secrecy via ephemeral keys, one-time prekeys (deleted after use), and per-message DH ratchet steps — [Signal X3DH spec](https://signal.org/docs/specifications/x3dh/); [Signal Double Ratchet spec](https://signal.org/docs/specifications/doubleratchet/)
-- Key rotation: Pinpoint uses one key bundle per account; signing in on a new device rotates the key; older messages remain readable only on the old device — [Pinpoint ADR-0023](file:///C:/Users/Dinusauuuur/Desktop/git/Pinpoint/docs/adr/0023-e2e-messages-ecies.md)
+- Key rotation: Pinpoint uses one key bundle per account; signing in on a new device rotates the key; older messages remain readable only on the old device — [Pinpoint ADR-0023](../../docs/adr/0023-e2e-messages-ecies.md)
 - Key rotation: Signal rotates signed prekeys periodically (e.g. weekly/monthly per spec example) and consumes/deletes one-time prekeys — [Signal X3DH spec §3.2](https://signal.org/docs/specifications/x3dh/)
-- Multi-device: Pinpoint multi-device fan-out is future work — [Pinpoint ADR-0023](file:///C:/Users/Dinusauuuur/Desktop/git/Pinpoint/docs/adr/0023-e2e-messages-ecies.md)
-- Multi-device: ADR-0023 describes the full Signal Protocol as including "prekeys, multi-device, sealed sender" as a separate product scope — [Pinpoint ADR-0023](file:///C:/Users/Dinusauuuur/Desktop/git/Pinpoint/docs/adr/0023-e2e-messages-ecies.md)
-- Pinpoint scope: text only; no groups, attachments, calls, push notifications, typing indicators, disappearing messages — [Pinpoint ADR-0023](file:///C:/Users/Dinusauuuur/Desktop/git/Pinpoint/docs/adr/0023-e2e-messages-ecies.md)
+- Multi-device: Pinpoint multi-device fan-out is future work — [Pinpoint ADR-0023](../../docs/adr/0023-e2e-messages-ecies.md)
+- Multi-device: ADR-0023 describes the full Signal Protocol as including "prekeys, multi-device, sealed sender" as a separate product scope — [Pinpoint ADR-0023](../../docs/adr/0023-e2e-messages-ecies.md)
+- Pinpoint scope: text only; no groups, attachments, calls, push notifications, typing indicators, disappearing messages — [Pinpoint ADR-0023](../../docs/adr/0023-e2e-messages-ecies.md)
 
 ### Inferences
 - Migrating Pinpoint from ECIES to Signal-grade security would be a protocol replacement, not a UI change (ADR-0023 consequence), because ECIES has no ratchet state to extend.
@@ -84,7 +84,7 @@ A safety number is a per-conversation fingerprint of the conversation's identity
 - Signal QR codes contain only the safety numbers (identifiers removed after a privacy incident where screenshots published embedded phone numbers) — [Signal blog: Safety number updates](https://signal.org/blog/safety-number-updates/)
 - Signal supports advisory vs manual-approval modes for safety-number (key-change) notifications — [Signal blog: Safety number updates](https://signal.org/blog/safety-number-updates/)
 - X3DH §4.1: before/after key agreement, parties may compare identity public keys via authenticated channel (manual fingerprint compare or QR scan); without it there is no cryptographic guarantee of identity — [Signal X3DH spec §4.1](https://signal.org/docs/specifications/x3dh/)
-- Pinpoint: client shows a safety fingerprint; recipient verifies sender's Ed25519 signature before decrypting — [Pinpoint ADR-0023](file:///C:/Users/Dinusauuuur/Desktop/git/Pinpoint/docs/adr/0023-e2e-messages-ecies.md)
+- Pinpoint: client shows a safety fingerprint; recipient verifies sender's Ed25519 signature before decrypting — [Pinpoint ADR-0023](../../docs/adr/0023-e2e-messages-ecies.md)
 - Signal safety number is a hash containing both the public key and a phone number (to strengthen against precomputation and unknown-key-share attacks); publishing old-style fingerprint + new-style safety number for the same install could leak phone number via brute-force — [Signal blog: Safety number updates (update 11/19)](https://signal.org/blog/safety-number-updates/)
 
 ### Inferences
@@ -101,14 +101,14 @@ A safety number is a per-conversation fingerprint of the conversation's identity
 End-to-end encryption hides message content, not metadata. In Pinpoint the server sees sender, recipient, timestamp, and size by design. In Signal, the server learns the recipient (needed for delivery) and historically the sender via TLS authentication; Signal's sealed sender encrypts the envelope so the service can deliver without learning the sender, using delivery tokens for abuse prevention. Read-receipt visibility was not sourced.
 
 ### Cited Findings
-- Pinpoint ADR-0023 explicit limit: "Metadata is visible to the server: sender, recipient, timestamp, size"; the server stores opaque envelopes and public bundles only and enforces friendship + rate limits — [Pinpoint ADR-0023](file:///C:/Users/Dinusauuuur/Desktop/git/Pinpoint/docs/adr/0023-e2e-messages-ecies.md)
+- Pinpoint ADR-0023 explicit limit: "Metadata is visible to the server: sender, recipient, timestamp, size"; the server stores opaque envelopes and public bundles only and enforces friendship + rate limits — [Pinpoint ADR-0023](../../docs/adr/0023-e2e-messages-ecies.md)
 - Signal service by design does not store contacts, social graph, conversation list, location, avatar, profile name, group memberships, group titles, or group avatars — [Signal blog: Sealed sender](https://signal.org/blog/sealed-sender/)
 - Traditional Signal message: service needs recipient for delivery; sender authenticated via TLS connection so service knows who sent it — [Signal blog: Sealed sender](https://signal.org/blog/sealed-sender/)
 - Sealed sender: envelope (sender certificate + message ciphertext) encrypted to recipient's identity key; delivered with recipient's delivery token without the client authenticating, so the service does not learn the sender — [Signal blog: Sealed sender](https://signal.org/blog/sealed-sender/)
 - Sealed sender sender certificate contains phone number, public identity key, expiration timestamp; delivery token is a 96-bit value derived from the user's profile key — [Signal blog: Sealed sender](https://signal.org/blog/sealed-sender/)
 - Sealed sender is restricted to contacts who have shared profile keys (abuse protection); optional setting allows sealed sender from non-contacts at increased abuse risk — [Signal blog: Sealed sender](https://signal.org/blog/sealed-sender/)
 - Signal's ongoing metadata work: traffic correlation via timing attacks and IP addresses — [Signal blog: Sealed sender](https://signal.org/blog/sealed-sender/)
-- ECIES/Pinpoint server cannot forge a message that verifies under the sender's Ed25519 key and never sees plaintext — [Pinpoint ADR-0023](file:///C:/Users/Dinusauuuur/Desktop/git/Pinpoint/docs/adr/0023-e2e-messages-ecies.md)
+- ECIES/Pinpoint server cannot forge a message that verifies under the sender's Ed25519 key and never sees plaintext — [Pinpoint ADR-0023](../../docs/adr/0023-e2e-messages-ecies.md)
 
 ### Inferences
 - Pinpoint's metadata footprint (sender, recipient, timestamp, size) is a superset of what sealed-sender Signal hides (sender), because Pinpoint needs sender for its friend-enforcement/rate-limiting model and does not implement sealed sender.
@@ -128,8 +128,8 @@ Signal's libsignal is AGPL-3.0 (network copyleft), which Pinpoint's MIT-licensed
 - libsignal-service-java licensed under AGPLv3 (Copyright 2013-2016 Open Whisper Systems) — [GitHub signalapp/libsignal-service-java LICENSE](https://github.com/signalapp/libsignal-service-java)
 - libsignal sources are AGPL-3.0-only; using it requires the dependent software to be published under the same license — [pkg.go.dev libsignal-service-go](https://pkg.go.dev/github.com/GoCodeAlone/libsignal-service-go@v0.6.0); [softwaremill: Can You Self-Host Signal Server](https://softwaremill.com/can-you-self-host-the-signal-server/)
 - AGPL-3.0 is network copyleft: modified versions used over a network (hosted service) must offer source to users — [hysenlabs libsignal overview](https://hysenlabs.com/projects/signalapp-libsignal)
-- Pinpoint ADR-0023: "Signal's libsignal is AGPL-3.0, while this repository is MIT, so linking it would change the licence of the combined work" — [Pinpoint ADR-0023](file:///C:/Users/Dinusauuuur/Desktop/git/Pinpoint/docs/adr/0023-e2e-messages-ecies.md)
-- Pinpoint ADR-0023 consequence: "Messaging can ship under the MIT licence with RustCrypto primitives" — [Pinpoint ADR-0023](file:///C:/Users/Dinusauuuur/Desktop/git/Pinpoint/docs/adr/0023-e2e-messages-ecies.md)
+- Pinpoint ADR-0023: "Signal's libsignal is AGPL-3.0, while this repository is MIT, so linking it would change the licence of the combined work" — [Pinpoint ADR-0023](../../docs/adr/0023-e2e-messages-ecies.md)
+- Pinpoint ADR-0023 consequence: "Messaging can ship under the MIT licence with RustCrypto primitives" — [Pinpoint ADR-0023](../../docs/adr/0023-e2e-messages-ecies.md)
 - RustCrypto crates exist for x25519-dalek, ed25519-dalek, hkdf, aes-gcm (docs.rs) — [docs.rs x25519-dalek](https://doc.dalek.rs/x25519_dalek/index.html); [docs.rs ed25519-dalek](https://docs.rs/ed25519-dalek/); [docs.rs ecies_ed25519](https://docs.rs/ecies-ed25519/)
 - Signal relicensed libsignal-protocol-c with an additional permission for some use cases — [Signal blog: License update](https://signal.org/blog/license-update)
 

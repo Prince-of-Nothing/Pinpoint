@@ -11,7 +11,7 @@
   <key>CFBundleIconFile</key>
   <string>Pinpoint</string>
   <key>CFBundleIdentifier</key>
-  <string>com.pinpoint.desktop</string>
+  <string>party.oroboros.pinpoint</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>

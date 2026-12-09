@@ -1,4 +1,4 @@
-package com.pinpoint.desktop;
+package party.oroboros.pinpoint;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;

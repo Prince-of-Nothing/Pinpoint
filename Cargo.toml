@@ -260,7 +260,7 @@ assets = [
 # macOS .app bundle (cargo-bundle, optional â€” see packaging/macos/README).
 [package.metadata.bundle]
 name = "Pinpoint"
-identifier = "com.pinpoint.desktop"
+identifier = "party.oroboros.pinpoint"
 resources = []
 category = "Social Networking"
 short_description = "Privacy-first location sharing (map-first, OSM)."
@@ -277,7 +277,7 @@ copyright = "MIT Â© 2026 Pinpoint"
 # (see packaging/SIGNING.md).
 [package.metadata.packager]
 product-name = "Pinpoint"
-identifier = "com.pinpoint.desktop"
+identifier = "party.oroboros.pinpoint"
 publisher = "Pinpoint Team"
 description = "Privacy-first location-sharing client (offline map-first, OSM ODbL)."
 copyright = "Copyright (c) 2026 Pinpoint"
@@ -294,7 +294,7 @@ out-dir = "target/packager"
 # cargo-apk 0.10 generates AndroidManifest.xml from this TOML; NativeActivity
 # and the android.app.lib_name meta-data are added automatically.
 [package.metadata.android]
-package = "com.pinpoint.desktop"
+package = "party.oroboros.pinpoint"
 apk_name = "pinpoint"
 build_targets = ["x86_64-linux-android", "aarch64-linux-android"]
 resources = "android/res"
@@ -315,17 +315,38 @@ name = "android.permission.ACCESS_FINE_LOCATION"
 [[package.metadata.android.uses_permission]]
 name = "android.permission.ACCESS_COARSE_LOCATION"
 
+[[package.metadata.android.uses_permission]]
+name = "android.permission.ACCESS_BACKGROUND_LOCATION"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.FOREGROUND_SERVICE"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.FOREGROUND_SERVICE_LOCATION"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.POST_NOTIFICATIONS"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.USE_BIOMETRIC"
+
 [package.metadata.android.application]
 label = "Pinpoint"
 icon = "@mipmap/ic_launcher"
 theme = "@android:style/Theme.Material.NoActionBar"
-# Debug/emulator uses http://10.0.2.2:8000. Release builds must use HTTPS.
-uses_cleartext_traffic = true
+# Debug/emulator uses http://10.0.2.2:8080. Release builds must use HTTPS.
+# The debug manifest override (android/app/src/debug/) enables cleartext for 10.0.2.2.
+uses_cleartext_traffic = false
 
 [package.metadata.android.application.activity]
+name = "party.oroboros.pinpoint.PinpointActivity"
 config_changes = "orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout|uiMode"
 launch_mode = "singleTop"
 exported = true
+
+[[package.metadata.android.application.activity.intent_filter]]
+actions = ["android.intent.action.MAIN"]
+categories = ["android.intent.category.LAUNCHER"]
 
 [[package.metadata.android.application.activity.intent_filter]]
 actions = ["android.intent.action.VIEW"]
@@ -334,3 +355,20 @@ categories = ["android.intent.category.DEFAULT", "android.intent.category.BROWSA
 scheme = "pinpoint"
 [[package.metadata.android.application.activity.intent_filter.data]]
 scheme = "geo"
+
+[[package.metadata.android.application.activity.intent_filter]]
+actions = ["android.intent.action.SEND"]
+categories = ["android.intent.category.DEFAULT"]
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/plain"
+
+[package.metadata.android.application.service]
+name = "party.oroboros.pinpoint.PinpointLocationService"
+exported = false
+foreground_service_type = "location"
+
+[package.metadata.android.application.receiver]
+name = "party.oroboros.pinpoint.LocationWarmupReceiver"
+exported = false
+[[package.metadata.android.application.receiver.intent_filter]]
+actions = ["party.oroboros.pinpoint.LOCATION_WARMUP"]

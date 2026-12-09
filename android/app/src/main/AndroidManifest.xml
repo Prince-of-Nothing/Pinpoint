@@ -64,7 +64,7 @@
             android:name=".LocationWarmupReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.pinpoint.desktop.LOCATION_WARMUP" />
+                <action android:name="party.oroboros.pinpoint.LOCATION_WARMUP" />
             </intent-filter>
         </receiver>
     </application>

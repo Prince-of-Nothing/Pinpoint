@@ -213,9 +213,6 @@ routers behind a gateway), OSM clients in `src/osm.rs`, platform code in
 - [`docs/ARCHITECTURE.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/docs/ARCHITECTURE.md) - current module map
 - [`docs/messaging.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/docs/messaging.md) - E2E message protocol, limits and tests
 - [`docs/adr/`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/docs/adr/README.md) - the architecture decision records and their index
-- [`docs/SECURITY.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/docs/SECURITY.md) — security model and gaps
-- [`docs/PRIVACY.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/docs/PRIVACY.md) — GDPR posture
-- [`docs/reference/api-contract.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/docs/reference/api-contract.md) — live API
 
 ---
 

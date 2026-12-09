@@ -133,7 +133,7 @@ pub fn app_data_dir() -> Option<std::path::PathBuf> {
         // Native Android runs inside the app sandbox; this is the
         // standard per-app files dir (no JNI needed for tile cache).
         Platform::Android => Some(std::path::PathBuf::from(
-            "/data/data/com.pinpoint.desktop/files",
+            "/data/data/party.oroboros.pinpoint/files",
         )),
         Platform::Ios | Platform::Web => None,
         _ => home_dir().map(|h| h.join(".pinpoint")),
@@ -1341,7 +1341,7 @@ mod android_intent {
     pub(super) fn open_settings() -> Result<(), String> {
         with_activity(|env, activity| {
             let action = JString::new(env, "android.settings.APPLICATION_DETAILS_SETTINGS")?;
-            let uri_text = JString::new(env, "package:com.pinpoint.desktop")?;
+            let uri_text = JString::new(env, "package:party.oroboros.pinpoint")?;
             let uri = AUri::parse(env, uri_text).map_err(|error| anyhow!("URI: {error}"))?;
             let intent = AIntent::new_with_url(env, &action, &uri)
                 .map_err(|error| anyhow!("Intent: {error}"))?;
@@ -1886,7 +1886,7 @@ mod android_intent {
             if service.is_null() {
                 anyhow::bail!("no location service");
             }
-            let action = JString::new(env, "com.pinpoint.desktop.LOCATION_WARMUP")?;
+            let action = JString::new(env, "party.oroboros.pinpoint.LOCATION_WARMUP")?;
             let intent_class =
                 env.find_class(jni::strings::JNIString::from("android/content/Intent"))?;
             let ctor_runtime =
@@ -1894,7 +1894,7 @@ mod android_intent {
             let ctor_sig = jni::signature::MethodSignature::from(&ctor_runtime);
             let intent =
                 env.new_object(&intent_class, ctor_sig, &[JValue::Object(action.as_ref())])?;
-            let package = JString::new(env, "com.pinpoint.desktop")?;
+            let package = JString::new(env, "party.oroboros.pinpoint")?;
             let set_pkg_runtime = jni::signature::RuntimeMethodSignature::from_str(
                 "(Ljava/lang/String;)Landroid/content/Intent;",
             )?;

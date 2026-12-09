@@ -1,4 +1,4 @@
-package com.pinpoint.desktop;
+package party.oroboros.pinpoint;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -30,8 +30,8 @@ import java.nio.charset.StandardCharsets;
  * updates and the notification. No location history is kept on-device.
  */
 public class PinpointLocationService extends Service implements LocationListener {
-    public static final String ACTION_START = "com.pinpoint.desktop.START_LOCATION";
-    public static final String ACTION_STOP = "com.pinpoint.desktop.STOP_LOCATION";
+    public static final String ACTION_START = "party.oroboros.pinpoint.START_LOCATION";
+    public static final String ACTION_STOP = "party.oroboros.pinpoint.STOP_LOCATION";
     private static final String CHANNEL_ID = "pinpoint_location";
     private static final int NOTIFICATION_ID = 42;
 

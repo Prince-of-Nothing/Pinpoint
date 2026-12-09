@@ -208,7 +208,7 @@ try {
   let puppeteer = null;
   if (!STATIC_ONLY) {
     try {
-      puppeteer = require("puppeteer");
+      puppeteer = require("puppeteer-core");
     } catch (error) {
       console.log("SKIP  browser: puppeteer is not resolvable from this Node process.");
       console.log(`      NODE_PATH=${process.env.NODE_PATH || "(unset)"}`);
@@ -224,7 +224,7 @@ try {
     browserRan = true;
     mkdirSync(path.dirname(SCREENSHOT), { recursive: true });
 
-    const browser = await puppeteer.launch({
+    const browser = await puppeteer.launch({ executablePath: process.env.PINPOINT_BROWSER_PATH || undefined,
       headless: true,
       args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
     });

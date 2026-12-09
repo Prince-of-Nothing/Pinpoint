@@ -58,9 +58,9 @@ function sendJson(response, body, method = "GET") {
 }
 
 /**
- * Preview-only stubs for the two endpoints the Rust loopback map servers
- * implement. They keep the page free of 404 console noise when it is opened
- * with this static development server. The download action itself belongs to
+ * Preview-only stubs for the endpoints the Rust loopback map servers implement
+ * and the page calls. They keep the page free of 404 console noise when it is
+ * opened with this static development server. The download action itself belongs to
  * the app server; a static preview never installs data.
  */
 function sendMapServerPreview(response, pathname, method) {
@@ -72,6 +72,21 @@ function sendMapServerPreview(response, pathname, method) {
         graphInstalled: false,
         packInstalled: false,
       },
+      method,
+    );
+    return true;
+  }
+  if (pathname === "/map/friends") {
+    // Preview-only sample friends around the Monaco fixture's centre, so the page has markers
+    // to draw. The real app serves the friends the account may see, and an empty list before
+    // it publishes any.
+    sendJson(
+      response,
+      [
+        { user_id: 1, user_name: "Sample A", latitude: 43.7384, longitude: 7.4246, precision_level: "exact", updated_at: "2026-01-01T00:00:00Z", accuracy: 10 },
+        { user_id: 2, user_name: "Sample B", latitude: 43.7400, longitude: 7.4270, precision_level: "exact", updated_at: "2026-01-01T00:00:00Z", accuracy: 10 },
+        { user_id: 3, user_name: "Sample C", latitude: 43.7370, longitude: 7.4220, precision_level: "exact", updated_at: "2026-01-01T00:00:00Z", accuracy: 10 },
+      ],
       method,
     );
     return true;

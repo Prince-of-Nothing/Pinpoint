@@ -25,6 +25,24 @@ $script:failed = @()
 $script:skipped = @()
 $script:passed = @()
 
+# The browser tests drive an installed browser through puppeteer-core, which downloads no
+# Chromium. Unless the environment names one, use the first installed Brave, Chrome or Edge, and
+# find puppeteer-core in data/web-tools.
+if (-not $env:PINPOINT_BROWSER_PATH) {
+    $browserCandidates = @(
+        (Join-Path $env:ProgramFiles "BraveSoftware\Brave-Browser\Application\brave.exe"),
+        (Join-Path ${env:ProgramFiles(x86)} "BraveSoftware\Brave-Browser\Application\brave.exe"),
+        (Join-Path $env:ProgramFiles "Google\Chrome\Application\chrome.exe"),
+        (Join-Path $env:ProgramFiles "Microsoft\Edge\Application\msedge.exe")
+    )
+    $foundBrowser = $browserCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($foundBrowser) { $env:PINPOINT_BROWSER_PATH = $foundBrowser }
+}
+$webTools = Join-Path $root "data\web-tools\node_modules"
+if (Test-Path $webTools) {
+    $env:NODE_PATH = if ($env:NODE_PATH) { "$webTools;$env:NODE_PATH" } else { $webTools }
+}
+
 function Write-Section([string]$Name) {
     Write-Host ""
     Write-Host "=== $Name ==="

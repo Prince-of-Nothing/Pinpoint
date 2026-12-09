@@ -219,10 +219,10 @@ async function runNodeFallback(base) {
 }
 
 async function runBrowser(base) {
-  const puppeteer = require("puppeteer");
+  const puppeteer = require("puppeteer-core");
   browserRan = true;
 
-  const browser = await puppeteer.launch({
+  const browser = await puppeteer.launch({ executablePath: process.env.PINPOINT_BROWSER_PATH || undefined,
     headless: true,
     args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
   });
@@ -374,7 +374,7 @@ try {
   let puppeteer = null;
   if (!NO_BROWSER) {
     try {
-      puppeteer = require("puppeteer");
+      puppeteer = require("puppeteer-core");
     } catch {
       console.log("SKIP  browser: puppeteer is not installed (set NODE_PATH or pass --no-browser)");
     }

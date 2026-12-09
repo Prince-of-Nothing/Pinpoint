@@ -11,6 +11,7 @@
     <meta name="pinpoint-map-style" content="/map-assets/style.json" />
     <meta name="pinpoint-online-style" content="https://tiles.openfreemap.org/styles/liberty" />
     <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+    <link rel="stylesheet" href="/tokens.css" />
     <link rel="stylesheet" href="/app.css" />
   </head>
   <body>
@@ -97,6 +98,7 @@
             <input
               id="search-input"
               type="search"
+              aria-label="Search places"
               placeholder="Search places…"
               autocomplete="off"
               maxlength="120"
@@ -246,7 +248,7 @@
           </p>
         </div>
 
-        <button type="button" id="map-sos" class="map-sos" aria-label="Emergency alert" data-tip="Emergency alert">SOS</button>
+        <button type="button" id="map-sos" class="map-sos" aria-label="SOS, emergency alert" data-tip="Emergency alert">SOS</button>
 
         <div id="search-results" class="search-results hidden" aria-live="polite"></div>
 
@@ -364,11 +366,11 @@
             <h2>Route</h2>
             <div class="route-field">
               <span class="route-dot">A</span>
-              <input id="route-from" type="text" placeholder="My location" readonly />
+              <input id="route-from" type="text" placeholder="My location" aria-label="Start point" readonly />
             </div>
             <div class="route-field">
               <span class="route-dot">B</span>
-              <input id="route-to" type="text" placeholder="Destination" readonly />
+              <input id="route-to" type="text" placeholder="Destination" aria-label="Destination" readonly />
             </div>
             <div id="route-stops" class="route-stops"></div>
             <button type="button" id="route-add-stop" class="secondary">Add stop</button>

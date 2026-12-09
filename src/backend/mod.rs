@@ -55,12 +55,20 @@ impl<T: ?Sized> BackendBounds for T {}
 /// Shared backend handle used across app/UI/webapp layers.
 pub type DynBackend = Arc<dyn Backend>;
 
+/// An open event stream. Native builds hold the HTTP response whose body stays open.
+/// The browser build has no live-update transport, so no stream can ever be opened
+/// there, and the type is uninhabited.
+#[cfg(not(target_arch = "wasm32"))]
+pub type EventStream = reqwest::Response;
+#[cfg(target_arch = "wasm32")]
+pub type EventStream = std::convert::Infallible;
+
 /// Live updates over server-sent events (ADR 0030). Adapters without push keep the
 /// default, and the app falls back to timed refreshes.
 pub trait LiveBackend: BackendBounds {
     /// Open the event stream at `path`, such as `/api/v1/messages/stream`. The response
     /// body stays open until the caller drops it.
-    fn open_event_stream<'a>(&'a self, path: &'a str) -> BackendFuture<'a, reqwest::Response> {
+    fn open_event_stream<'a>(&'a self, path: &'a str) -> BackendFuture<'a, EventStream> {
         Box::pin(async move { anyhow::bail!("this backend has no live updates for {path}") })
     }
 }
@@ -126,7 +134,8 @@ pub trait DiagnosticsBackend: BackendBounds {
 
 /// Two-factor sign-in.
 pub trait MfaBackend: BackendBounds {
-    fn mfa_enroll<'a>(&'a self) -> BackendFuture<'a, (String, String)>;
+    /// Starts enrolment. The server asks for the current password first (audit step-up).
+    fn mfa_enroll<'a>(&'a self, password: &'a str) -> BackendFuture<'a, (String, String)>;
     fn mfa_verify<'a>(&'a self, code: &'a str) -> BackendFuture<'a, ()>;
     fn mfa_status<'a>(&'a self) -> BackendFuture<'a, bool>;
     fn mfa_disable<'a>(&'a self, code: &'a str) -> BackendFuture<'a, ()>;

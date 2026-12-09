@@ -12,6 +12,7 @@
 //!   region;
 //! * `POST /map/offline/download` — start the single background job for one
 //!   region id; URLs, sizes and hashes never come from the page;
+//! * `POST /map/offline/cancel` — stop the running job; installed files stay;
 //! * `GET|HEAD /packs/<region>/<name>` and legacy `GET|HEAD /packs/<name>` —
 //!   installed archives with HTTP `Range` support (`206`/`416`), which PMTiles
 //!   requires.
@@ -48,6 +49,7 @@ use flate2::{Decompress, FlushDecompress, Status};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
+use tokio::sync::watch;
 
 pub use crate::region_catalog::FileCompression as Compression;
 use crate::region_catalog::{
@@ -463,6 +465,9 @@ struct JobState {
     region: String,
     pack: FileState,
     graph: FileState,
+    /// Set to `true` when the user cancels the running job. Reset to `false`
+    /// when a job starts. Each transfer waits on it alongside its reads.
+    cancel: watch::Sender<bool>,
 }
 
 impl JobState {
@@ -472,6 +477,7 @@ impl JobState {
             region: region.to_string(),
             pack: FileState::idle(),
             graph: FileState::idle(),
+            cancel: watch::channel(false).0,
         }
     }
 
@@ -512,6 +518,19 @@ pub enum RemoveOutcome {
     /// The filesystem refused the removal.
     Failed(String),
 }
+
+/// Result of asking the running download to stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CancelOutcome {
+    /// The running download stops at its next read.
+    Requested,
+    /// No download is running, so there is nothing to stop.
+    NotRunning,
+}
+
+/// Error a transfer reports when it is cancelled. `run_job` checks the cancel
+/// flag itself, so this text only reaches the logs.
+const CANCELLED_MESSAGE: &str = "download cancelled";
 
 /// Download manager bound to one `packs/` directory.
 pub struct OfflineInstaller {
@@ -963,6 +982,7 @@ impl OfflineInstaller {
             job.region = resolved.region.id.clone();
             job.pack = FileState::downloading();
             job.graph = FileState::downloading();
+            job.cancel.send_replace(false);
         }
 
         let installer = Arc::clone(self);
@@ -970,6 +990,35 @@ impl OfflineInstaller {
             installer.run_job(resolved).await;
         });
         StartOutcome::Started
+    }
+
+    /// Ask the running download to stop. Installed files are kept and the file
+    /// in progress is discarded. A request that arrives after the last file is
+    /// installed changes nothing.
+    pub fn cancel_running(&self) -> CancelOutcome {
+        let job = self.job.lock().unwrap_or_else(|poison| poison.into_inner());
+        if !job.running {
+            return CancelOutcome::NotRunning;
+        }
+        job.cancel.send_replace(true);
+        CancelOutcome::Requested
+    }
+
+    fn cancel_requested(&self) -> bool {
+        *self
+            .job
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .cancel
+            .borrow()
+    }
+
+    fn cancel_signal(&self) -> watch::Receiver<bool> {
+        self.job
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .cancel
+            .subscribe()
     }
 
     fn resolve_for_start(&self, region_id: &str) -> Result<Resolved, StartOutcome> {
@@ -1020,7 +1069,15 @@ impl OfflineInstaller {
         let catalog_mode = matches!(self.mode, Mode::Catalog(_));
 
         for artifact in &resolved.artifacts {
+            if self.cancel_requested() {
+                self.finish_cancelled();
+                return;
+            }
             if let Err(error) = self.download_one(&client, &resolved.dir, artifact).await {
+                if self.cancel_requested() {
+                    self.finish_cancelled();
+                    return;
+                }
                 tracing::warn!(
                     artifact = %artifact.installed_name,
                     %error,
@@ -1317,11 +1374,17 @@ impl OfflineInstaller {
         let mut buffer = vec![0_u8; DECOMPRESS_BUFFER_BYTES];
         let mut body = response;
 
+        let mut cancel = self.cancel_signal();
         loop {
-            let chunk = body
-                .chunk()
-                .await
-                .map_err(|error| format!("download of {url} failed: {error}"))?;
+            // Race the read against cancellation, so a stalled connection
+            // still stops at once. `wait_for` tests the current value first.
+            let received = tokio::select! {
+                received = body.chunk() => received,
+                _ = cancel.wait_for(|stopped| *stopped) => {
+                    return Err(CANCELLED_MESSAGE.to_string());
+                }
+            };
+            let chunk = received.map_err(|error| format!("download of {url} failed: {error}"))?;
             let Some(chunk) = chunk else {
                 break;
             };
@@ -1492,6 +1555,20 @@ impl OfflineInstaller {
             job.graph.error = Some(error.to_string());
         }
         self.finish_job(false);
+    }
+
+    /// A cancelled job ends without `Failed`. Installed files stay, and the file
+    /// in progress is reset so that it reads as not installed.
+    fn finish_cancelled(&self) {
+        tracing::info!("offline region download cancelled");
+        let mut guard = self.job.lock().unwrap_or_else(|poison| poison.into_inner());
+        let job = &mut *guard;
+        for state in [&mut job.pack, &mut job.graph] {
+            if state.phase != Phase::Installed {
+                *state = FileState::idle();
+            }
+        }
+        job.running = false;
     }
 
     fn finish_job(&self, success: bool) {
@@ -1998,6 +2075,21 @@ pub async fn download(
     }
 }
 
+/// `POST /map/offline/cancel`: stop the running download. Installed files are
+/// kept. The map guard requires the token, as it does for the download route.
+pub async fn cancel(Extension(installer): Extension<Arc<OfflineInstaller>>) -> Response {
+    match installer.cancel_running() {
+        CancelOutcome::Requested => {
+            (StatusCode::ACCEPTED, Json(installer.status().await)).into_response()
+        }
+        CancelOutcome::NotRunning => error_response(
+            StatusCode::CONFLICT,
+            "NO_DOWNLOAD_RUNNING",
+            "no download is running",
+        ),
+    }
+}
+
 /// The page may send an empty body (Moldova, backwards compatible) or exactly
 /// `{"region":"<id>"}`. URLs, names, sizes and hashes are never accepted.
 fn parse_download_region(body: &[u8]) -> Result<String, String> {
@@ -2326,11 +2418,19 @@ mod tests {
         let installer =
             OfflineInstaller::with_catalog(Some(dir.path().to_path_buf()), catalog, "gone");
 
-        installer.job.lock().unwrap().running = true;
+        installer
+            .job
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .running = true;
         assert_eq!(installer.remove_region("gone"), RemoveOutcome::Busy);
         assert!(dir.path().join("gone/gone.pmtiles").exists());
 
-        installer.job.lock().unwrap().running = false;
+        installer
+            .job
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .running = false;
         assert_eq!(installer.remove_region("gone"), RemoveOutcome::Removed);
         assert!(!dir.path().join("gone").exists());
     }
@@ -2726,6 +2826,78 @@ mod tests {
         assert_eq!(second.status(), StatusCode::CONFLICT);
         let status = wait_finished(&installer).await;
         assert!(status.pack.installed && status.graph.installed);
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_download_keeps_installed_files_and_drops_the_rest() {
+        let pack = b"small pack".to_vec();
+        let graph = (0..64 * 1024_u32)
+            .map(|index| (index.wrapping_mul(2_654_435_761) >> 13) as u8)
+            .collect::<Vec<_>>();
+        // The graph holds after its first chunk, and nothing releases it, so
+        // only the cancel can end that transfer.
+        let graph_hold = Arc::new(Notify::new());
+        let fixture = Fixture::with_graph_hold(
+            pack.clone(),
+            graph,
+            Duration::from_millis(5),
+            Some(Arc::clone(&graph_hold)),
+        )
+        .await;
+        let dir = tempfile::tempdir().expect("temp dir");
+        let installer = Arc::new(OfflineInstaller::with_plan(
+            Some(dir.path().to_path_buf()),
+            fixture.plan(),
+        ));
+
+        assert_eq!(installer.start(), StartOutcome::Started);
+        for _ in 0..500 {
+            if installer.status().await.graph.downloaded_bytes > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(installer.cancel_running(), CancelOutcome::Requested);
+        let status = wait_finished(&installer).await;
+
+        assert!(status.pack.installed, "the finished pack must be kept");
+        assert_eq!(std::fs::read(dir.path().join(PACK_FILE)).unwrap(), pack);
+        assert!(!status.graph.installed);
+        assert_eq!(status.graph.phase, Phase::Idle);
+        assert_eq!(status.graph.error, None, "a cancel is not a failure");
+        assert_eq!(status.graph.downloaded_bytes, 0);
+        assert!(!dir.path().join(GRAPH_FILE).exists());
+        assert!(!dir.path().join(format!(".{GRAPH_FILE}.part")).exists());
+        assert_eq!(installer.cancel_running(), CancelOutcome::NotRunning);
+    }
+
+    #[tokio::test]
+    async fn cancel_route_answers_202_while_running_then_409() {
+        let pack = vec![5_u8; 16 * 1024];
+        let graph = vec![6_u8; 4 * 1024];
+        let fixture = Fixture::new(pack, graph, Duration::from_millis(10)).await;
+        let dir = tempfile::tempdir().expect("temp dir");
+        let installer = Arc::new(OfflineInstaller::with_plan(
+            Some(dir.path().to_path_buf()),
+            fixture.plan(),
+        ));
+        let app = Router::new()
+            .route("/map/offline/cancel", post(cancel))
+            .layer(Extension(Arc::clone(&installer)));
+        let post_cancel = || {
+            axum::http::Request::builder()
+                .method(Method::POST)
+                .uri("/map/offline/cancel")
+                .body(Body::empty())
+                .unwrap()
+        };
+
+        assert_eq!(installer.start(), StartOutcome::Started);
+        let accepted = app.clone().oneshot(post_cancel()).await.unwrap();
+        assert_eq!(accepted.status(), StatusCode::ACCEPTED);
+        wait_finished(&installer).await;
+        let idle = app.oneshot(post_cancel()).await.unwrap();
+        assert_eq!(idle.status(), StatusCode::CONFLICT);
     }
 
     #[tokio::test]

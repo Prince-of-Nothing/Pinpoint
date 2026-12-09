@@ -14,8 +14,25 @@ fn server_dir() -> PathBuf {
         .join("server")
 }
 
+/// Every `.rs` file under `dir`, in a stable order.
+fn rust_sources_under(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for entry in fs::read_dir(dir).expect("directory is readable") {
+        let path = entry.expect("directory entry").path();
+        if path.is_dir() {
+            out.extend(rust_sources_under(&path));
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            out.push(path);
+        }
+    }
+    out.sort();
+    out
+}
+
 /// Every module of the HTTP layer as `(file name, source)`: the server's own files, not
-/// `state/` (the storage side) and not the schema migrations.
+/// `state/` (the storage side) and not the schema migrations. A module split into a folder
+/// (`auth_handlers/`) is one entry named `auth_handlers.rs`, with the sources of all its files,
+/// so the per-module counts below still cover it.
 fn http_layer() -> Vec<(String, String)> {
     let mut files = Vec::new();
     for entry in fs::read_dir(server_dir()).expect("src/server is readable") {
@@ -25,7 +42,20 @@ fn http_layer() -> Vec<(String, String)> {
             .expect("file name")
             .to_string_lossy()
             .into_owned();
-        if path.extension().is_some_and(|ext| ext == "rs") && name != "migrations.rs" {
+        if path.is_dir() {
+            // `state/` is the storage side and `migrations/` the schema; neither is HTTP.
+            if name == "state" || name == "migrations" {
+                continue;
+            }
+            let mut source = String::new();
+            for part in rust_sources_under(&path) {
+                source.push_str(&fs::read_to_string(&part).expect("source is readable"));
+                source.push('\n');
+            }
+            if !source.is_empty() {
+                files.push((format!("{name}.rs"), source));
+            }
+        } else if path.extension().is_some_and(|ext| ext == "rs") && name != "migrations.rs" {
             let source = fs::read_to_string(&path).expect("source is readable");
             files.push((name, source));
         }

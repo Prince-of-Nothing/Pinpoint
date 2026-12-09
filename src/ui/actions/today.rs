@@ -21,7 +21,9 @@ pub(super) async fn create_note(
         .await
     {
         Ok(_) => {
-            *note_saved.lock().unwrap() = Some((label, message));
+            *note_saved
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((label, message));
             app.set_notice(Some("Note saved.".to_string()));
         }
         Err(e) => app.set_error(Some(e.to_string())),

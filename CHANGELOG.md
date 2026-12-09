@@ -12,6 +12,65 @@ The per-item flagged list for this release is in
 
 ## [Unreleased]
 
+### Added
+- [FEATURE] Maps: a running offline download can be cancelled from the Maps panel. Files already installed are kept, and the file in progress is discarded.
+- [FEATURE] UI: a light (limestone) theme on native, chosen under Profile and settings. Dark stays the default. Every screen reads its colours through the active palette, so the choice applies everywhere.
+- [FEATURE] UI: the route and share sheets and the nav drawer share one frame (radius-lg, the surface, space-4 padding, a title row with a close control), and the web sheet and drawer share one base. The close control is now a round icon button, and Stop sharing and Sign out are danger buttons.
+- [FEATURE] UI: one button system with five variants (primary, secondary, danger, ghost, icon), on the web and natively. Legacy web button classes share the variant styles, the focus ring is a 2 px accent ring, and the danger actions (emergency alert, delete account) use the danger fill.
+- [FEATURE] Desktop: `pinpoint-desktop --version` (or `-V`) prints the version and exits; `--help` lists it.
+- [INFRA] Server: `PINPOINT_DB_MAX_CONNECTIONS`, `PINPOINT_DB_ACQUIRE_TIMEOUT_SECS` and `PINPOINT_DB_STATEMENT_TIMEOUT_MS` set the database pool size, the wait for a free connection and a statement limit. The defaults are the old ones (10 connections, 5 seconds, no statement limit), and a malformed value stops the start.
+- [INFRA] Tests: `tests/friendship_removal.rs` and `tests/session_lifecycle.rs` cover ending a friendship (the two people only, and a withdrawn request), and sign-in and logout (an unknown account and a wrong password get the same answer, logout ends one session, logout-all ends all). `tests/account_delete.rs` also checks that a deleted account leaves its friends' lists at once. They run on the in-memory store, so no Postgres is needed.
+- [INFRA] Tests: `tests/csrf_routes.rs` sends every state-changing `/api/` route a write with a valid session and no CSRF token, and expects a refusal. The routes are read from the source, so a new write route is covered without an edit to the test. The route reader moved to `tests/support/routes.rs`, which the API reference test also uses.
+
+### Changed
+- [DOCS] Design: component specs for the button, surface, segmented control, tab bar, chip, field, badge and sheet, in design/components. Each spec names its variants, states, accessibility and tokens, and lists the known gaps the code has today.
+- [INFRA] Design tokens: `design/tokens.json` is the one source for colours, scales, motion and shadows. `tools/design-tokens/generate.mjs` writes `web/app/tokens.css` and `src/ui/tokens.rs`, so the web and native palettes are generated rather than mirrored by hand.
+- [INFRA] Lints: the QR code module no longer allows every clippy lint. Its three small style findings are fixed, and only the two index-loop lints remain, each with its reason. The unexplained allows elsewhere now carry a reason, and the unused `PgRepository::from_pool` is removed.
+- [INFRA] Server: `auth_handlers.rs` is a module folder. `mfa.rs` holds TOTP, `password.rs` the password change and `anonymous.rs` the anonymous accounts and recovery; `mod.rs` keeps register, login, logout and sessions. Behaviour is unchanged. The architecture ratchet reads a module folder as one module, so its counts still cover all of it.
+- [DOCS] Security and deployment: the hardening checklist in `docs/SECURITY.md` names the evidence for each ticked item and is the one list; `DEPLOYMENT.md` section 4 points to it and keeps the operator steps.
+- [DOCS] Setup and troubleshooting: removed advice for things this repository does not have (the `WEBGPU_BACKEND` variable, `get_msvc.py`, the Podman and mock-API setups, and links to `USER_GUIDE.md` and `END_OF_SERVICE.md`). The lock-file advice no longer suggests `cargo update`. `SETUP.md` describes the desktop build and points Android and iOS to their own docs. The section numbers are fixed.
+- [DOCS] Release: `DEPLOYMENT.md` has a release checklist. It names the version metadata check, the release workflow and its tagging rule, and the Postgres tests that are run by hand.
+- [INFRA] Tests: `tests/changelog_flags.rs` fails when a bullet under `[Unreleased]` has no type flag.
+- [INFRA] Server and mobile: the shutdown messages, the audit-write failure and the Android launch error go through the logging module instead of stderr. The Android error was printed twice.
+- [INFRA] CI: the web-tests job runs every browser-free file in `web/app/test`. It used to be 23 hand-written steps plus a guard that failed on an unlisted file. A new test file now runs without an edit to `ci.yml`; `route-ui.mjs` and `search-ui.mjs` still need a browser and run nowhere yet.
+- [DOCS] Testing and security: `docs/TESTING.md` lists the newer checks and says that no CI job runs the Postgres tests, which skip themselves without `PINPOINT_TEST_PG_ADMIN_URL`. The threat model's session timeout (F-13) and the deployment checklist now match the 30-minute compose default, and `DEPLOYMENT.md` says what a malformed setting does.
+- [DOCS] README: the privacy bullet lists the outside requests the app makes (map tiles, search, routing and the opt-out release check), as `web/privacy.html` does, instead of saying the release check is the only one.
+- [DOCS] Quick start: `QUICKSTART.md` describes the Rust stack. It used to describe a Go backend on port 8000, an nginx client, a Python profile and a 1.0.0 release, and it told friends to open the server over plain HTTP, which the apps refuse.
+
+### Security
+- [SECURITY] Server: the CSRF token is compared in constant time. A tile request that fails at every source returns a fixed message, and the upstream detail goes to the log only. The CARTO key branch, which was dead code, is removed.
+- [SECURITY] Server: a request reloads only the data that changed, not every table. Migration 25 adds `pinpoint_domain_versions` and a trigger on each data table that bumps its version (audit M2). Not yet run against Postgres.
+- [SECURITY] Auth: a wrong password no longer locks an account for everyone. Failed sign-ins count per account and client address (five in 15 minutes, then twenty in a day), and per account from any address (fifty an hour). A refusal applies only to the address that failed, a correct sign-in is never counted, and the owner is not locked out from another address. Audit M3.
+- [SECURITY] Auth: setting up a second factor needs the account password. `POST /auth/mfa/enroll` takes `current_password`, checked under the password attempt limit, and the web and desktop clients send it. An account with no password is refused with `NO_PASSWORD`. This is the owner's decision after audit H1.
+- [SECURITY] Server: the public `sync-status` and `auth/providers` routes no longer reload the whole database on every call. They answer from settings and timestamps, and anyone can call them without signing in. Other requests still reload every domain. A per-domain version is the remaining fix. Audit M2, in part.
+- [SECURITY] Accounts: a save writes only the account columns this replica changed. It used to write the whole row from a copy that could be older than another replica's last write, so a password change or a deactivation made elsewhere could be undone. The write is checked against the saved baseline, and the baseline moves only after the commit. Audit M1.
+- [SECURITY] Map: the loopback friends list (`GET /map/friends`) needs the per-launch token. Any app on the device could read friends' names and coordinates from the loopback port without it. The map page sends the token on that read. Audit M5.
+- [SECURITY] Auth: setting up a new authenticator is refused while two-factor sign-in is on (409 `MFA_ENABLED`). A stolen session cookie used to replace the second factor, and that also switched MFA off, so the password alone was enough afterwards. Turning MFA off still needs a current code; a new authenticator after a lost one needs the admin reset. Audit H1.
+- [SECURITY] Auth: guesses at the current password in the password change and the email change share one limit per account: ten per 15 minutes, counted before any guess is checked. A refused request learns nothing about the password it sent. Audit M4.
+
+### Fixed
+- [FIX] Web: the map's basemap follows dark mode once the friend pins load. Before, the friend pins could leave a light basemap in dark mode until the theme was switched again.
+- [FIX] Web: stopping a share from its row can be undone for five seconds. The undo starts the share again with the same friend, direction, precision, label and pause state. A share that had already run out is not offered an undo. The service worker cache moves to v17. Accessibility review I-2.
+- [FIX] Desktop: the Today screen's map-centre label shows three decimals instead of five, and an empty trail offers a Go to Map button. The note still saves the exact centre. Accessibility review I-14 and I-15.
+- [FIX] UI: every close control (the sheets and the map and route headers) is spoken as Close, not as the multiplication sign.
+- [FIX] Web: text fields and textareas take the control edge, which meets 3:1 against the field in both themes. The divider border was too faint to mark a field.
+- [FIX] UI: the map category chips are 44 pt tall, the touch target. They were 40 pt; their fill, edge and radius are unchanged.
+- [FIX] UI: corner radii come from one scale (0, 8, 12, 14 px, pill and round), and padding, margin and gap come from the six space steps (4 to 32 px). Values that sat between steps move to the nearest one.
+- [FIX] UI: text sizes snap to one six-step type scale (12, 14, 15, 17, 20 and 26 pt or px), so nothing is below 12. Native sizes 11 pt and below become 12, and the web's odd rem sizes move to the nearest step.
+- [FIX] Web: the product stylesheets take every colour from the tokens. Amber becomes the `status-warning` token, sky and teal become the accent, and the route and search screens follow the app theme. A test fails on any colour literal outside `tokens.css` and the basemap illustration.
+- [FIX] Desktop: the 15 text labels that were 11 pt are 12 pt, the floor the accessibility review asked for. Layouts may shift by a pixel or two.
+- [FIX] Web: the search box and the route start and destination fields have accessible names. They had only placeholder text.
+- [FIX] Web: "Stop sharing" on the share sheet and the Revoke button on a sharing row ask before they stop a share, as saving a wider share already does. The map's SOS button is announced as "SOS, emergency alert", so the visible word is part of its name. The service worker cache moves to v15 so open clients load the change.
+- [FIX] Desktop: a Mutex that a panicking thread poisoned no longer panics every later caller. The 183 `lock().unwrap()` calls in the client now recover the guard, as the server already does, so one failed background task cannot crash the window.
+- [FIX] Build: with several binaries in the package, a bare `cargo run` stopped with "could not determine which binary to run", so `cargo run -- --backend <URL>` (in the README and QUICKSTART) failed. `default-run` now names `pinpoint-desktop`.
+- [INFRA] Tests: the ignored live API test targets the Rust server and the demo seed from `scripts/demo.ps1`. It used to target a Go backend that is no longer in the repo, with accounts that no longer exist. It passes against the demo server.
+- [FIX] Server: an unknown path or a wrong method gets the same JSON error as every other failure (`not_found` or `method_not_allowed`), not an empty 404 or 405. The request ID is echoed on those answers too, on every service.
+- [INFRA] Tests: the Markdown link check reads the files git tracks, so an untracked scratch folder in the checkout no longer fails the gate. The folder walk stays as the fallback without git.
+
+### Security
+- [SECURITY] Desktop: the audit logger no longer prints each event to the console. Its login and sign-up events carried the account's email address, which then reached stdout and any captured console. The events stay in the audit logger; no sink writes them out.
+- [SECURITY] Configuration: the server refuses to start, and names the variable, when `PINPOINT_SESSION_IDLE_MINUTES`, `PINPOINT_SESSION_MAX_DAYS`, `TRUST_PROXY` or `DATA_ENCRYPTION_KEY` is malformed. A bad value used to fall back to the default in silence, which could leave a longer session timeout in force.
+
 ## [4.0.0] - 2026-12-08
 
 ### Added

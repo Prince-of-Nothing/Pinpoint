@@ -31,10 +31,10 @@ Android / iOS    ─┘        (cookie + CSRF)      │              │
 | `app.rs`, `ui.rs`, `ui/` | Desktop state/screens (per-screen modules, including `messages.rs`) |
 | `models.rs` | Serde domain models + pure math (precision, freshness, message envelopes) |
 | `server/mod.rs` | Routers, `session_auth` middleware, tile proxy, health |
-| `server/auth_handlers.rs` | Register/login/logout/sessions/anonymous/MFA/password |
+| `server/auth_handlers/` | `mod.rs`: register, login, logout, sessions. `mfa.rs`: TOTP. `password.rs`: password change. `anonymous.rs`: anonymous accounts and recovery |
 | `server/messages_handlers.rs` | E2E message key registry, send/thread/inbox/read endpoints |
 | `server/state/` | Store facade: users, friendships, locations, sessions, messages |
-| `server/migrations.rs` | Postgres migrations 1-24 (`pinpoint_messages` in 17) |
+| `server/migrations.rs` | Postgres migrations 1-25 (`pinpoint_messages` in 17, `pinpoint_domain_versions` in 25) |
 | `security/` | One mechanism per file: password (Argon2id), session, CSRF, rate limit, encryption, audit, signing, MFA, OAuth primitives, `message_crypto` |
 | `patterns/` | Repository, Strategy, Command, State, Observer, Factory, Decorator, Proxy |
 | `map.rs`, `tilepacks.rs`, `bookmarks.rs` | Pins, offline tiles, on-device bookmarks |

@@ -80,11 +80,13 @@ function Assert-Application([string]$Name, [string]$Message) {
 }
 
 function Find-OfflineIndexBinary([string]$Root) {
+    # A CARGO_TARGET_DIR override moves the build output, so look there first.
+    $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $Root "target" }
     $candidates = @(
-        (Join-Path $Root "target/debug/pinpoint-offline-index.exe"),
-        (Join-Path $Root "target/debug/pinpoint-offline-index"),
-        (Join-Path $Root "target/release/pinpoint-offline-index.exe"),
-        (Join-Path $Root "target/release/pinpoint-offline-index")
+        (Join-Path $targetDir "debug/pinpoint-offline-index.exe"),
+        (Join-Path $targetDir "debug/pinpoint-offline-index"),
+        (Join-Path $targetDir "release/pinpoint-offline-index.exe"),
+        (Join-Path $targetDir "release/pinpoint-offline-index")
     )
     foreach ($candidate in $candidates) {
         if (Test-Path $candidate) { return $candidate }
@@ -315,7 +317,8 @@ try {
         }
         $code = Invoke-NativeCommand { & docker run --rm --entrypoint valhalla_build_tiles -v "${workDir}:/data" $cfg.images.valhalla -c "/data/$Region-valhalla.json" "/data/$Region.osm.pbf" }
         if ($code -ne 0) { throw "valhalla_build_tiles failed" }
-        $code = Invoke-NativeCommand { & tar -C $workDir -cf $valhalla "valhalla_tiles" }
+        # Run from the work folder with plain names: GNU tar reads a "C:" in an argument as a remote host.
+        $code = Invoke-NativeCommand { Push-Location $workDir; try { & tar -cf (Split-Path -Leaf $valhalla) "valhalla_tiles" } finally { Pop-Location } }
         if ($code -ne 0) { throw "valhalla tar failed" }
     }
 

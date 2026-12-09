@@ -154,7 +154,9 @@ impl PinpointAppUI {
         let online = !self.app.is_offline_mode();
         let (zoom, has_pins) = {
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (data.map_zoom, !data.locations.is_empty())
         };
         let mut zoom_delta = 0i8;
@@ -200,7 +202,11 @@ impl PinpointAppUI {
         theme::full_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(RichText::new(i18n::t(lang, key::MAP)).size(18.0).strong());
+                ui.label(
+                    RichText::new(i18n::t(lang, key::MAP))
+                        .size(crate::ui::tokens::type_scale::BODY_LG)
+                        .strong(),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if crate::platform::map_webview_supported() {
                         let visible = crate::platform::map_webview_visible();
@@ -235,8 +241,8 @@ impl PinpointAppUI {
                     }
                     ui.label(
                         RichText::new(format!("z{zoom}"))
-                            .size(12.0)
-                            .color(theme::MUTED),
+                            .size(crate::ui::tokens::type_scale::CAPTION)
+                            .color(theme::muted_col()),
                     );
                     if ui.button("−").on_hover_text("Zoom out (-)").clicked() {
                         zoom_delta = -1;
@@ -246,7 +252,9 @@ impl PinpointAppUI {
             ui.add_space(6.0);
             let map_height = (ui.available_height() - 34.0).max(170.0);
             let binding = self.app.data();
-            let mut data = binding.lock().unwrap();
+            let mut data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             map::render_map_with(
                 ui,
                 &mut data,
@@ -261,7 +269,7 @@ impl PinpointAppUI {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
                         RichText::new(crate::models::measure_label(&data.measure_points))
-                            .size(12.0)
+                            .size(crate::ui::tokens::type_scale::CAPTION)
                             .strong(),
                     );
                     if ui.button("Undo").clicked() {
@@ -276,7 +284,9 @@ impl PinpointAppUI {
         });
 
         let binding = self.app.data();
-        let mut data = binding.lock().unwrap();
+        let mut data = binding
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if zoom_delta != 0 {
             data.map_zoom = (data.map_zoom as i8 + zoom_delta).clamp(2, 18) as u8;
         }
@@ -303,7 +313,14 @@ impl PinpointAppUI {
 
     /// Consume one right-click action from the native map menu.
     fn handle_map_menu(&mut self, ctx: &egui::Context) {
-        let action = { self.app.data().lock().unwrap().map_menu_action.take() };
+        let action = {
+            self.app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .map_menu_action
+                .take()
+        };
         let Some(action) = action else {
             return;
         };
@@ -319,7 +336,9 @@ impl PinpointAppUI {
                 if self.route_planner.plan.origin.is_none() {
                     let origin = {
                         let binding = self.app.data();
-                        let data = binding.lock().unwrap();
+                        let data = binding
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
                         data.my_location
                             .as_ref()
                             .map(|loc| RoutePoint::new(loc.latitude, loc.longitude, "My location"))
@@ -340,7 +359,9 @@ impl PinpointAppUI {
             }
             MapMenuAction::MeasureFrom(lat, lon) => {
                 let data = self.app.data();
-                let mut data = data.lock().unwrap();
+                let mut data = data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 data.measure_mode = true;
                 data.measure_points.clear();
                 data.measure_points.push((lat, lon));
@@ -423,15 +444,17 @@ impl PinpointAppUI {
             theme::card_title(ui, i18n::t(lang, key::FRIENDS));
             ui.add_space(2.0);
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if data.friendships.is_empty() {
                 theme::caption(ui, i18n::t(lang, key::NO_FRIENDS));
             } else {
                 for friendship in &data.friendships {
                     let color = match friendship.status.as_str() {
-                        "pending" => theme::ACCENT,
-                        "accepted" => theme::SUCCESS,
-                        _ => theme::MUTED,
+                        "pending" => theme::accent_col(),
+                        "accepted" => theme::success_col(),
+                        _ => theme::muted_col(),
                     };
                     let label = format!(
                         "{} ↔ {}",
@@ -479,16 +502,18 @@ impl PinpointAppUI {
             theme::card_title(ui, i18n::t(lang, key::LOCATION_SHARING));
             ui.add_space(2.0);
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if data.shares.is_empty() {
                 theme::caption(ui, i18n::t(lang, key::NO_SHARING));
             } else {
                 for share in &data.shares {
                     let precision_color = match share.precision_level.as_str() {
-                        "exact" => theme::SUCCESS,
-                        "approximate" => theme::ACCENT,
-                        "city_only" => theme::DANGER,
-                        _ => theme::MUTED,
+                        "exact" => theme::success_col(),
+                        "approximate" => theme::accent_col(),
+                        "city_only" => theme::danger_col(),
+                        _ => theme::muted_col(),
                     };
                     let is_active = share.is_active;
                     let share_id = share.id;
@@ -524,7 +549,9 @@ impl PinpointAppUI {
             ui.add_space(2.0);
             let (results, error) = {
                 let binding = self.app.data();
-                let data = binding.lock().unwrap();
+                let data = binding
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 (data.search_results.clone(), data.search_error.clone())
             };
             let search = ui.add(
@@ -574,7 +601,9 @@ impl PinpointAppUI {
                         }
                         if ui.button("Directions").clicked() {
                             let data = self.app.data();
-                            let mut d = data.lock().unwrap();
+                            let mut d = data
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
                             d.selected_place = Some(place.clone());
                             d.map_center_lat = place.latitude;
                             d.map_center_lon = place.longitude;
@@ -605,14 +634,20 @@ impl PinpointAppUI {
                 }
             }
             if let Some(err) = error {
-                ui.colored_label(theme::DANGER, err);
+                ui.colored_label(theme::danger_col(), err);
             }
         });
 
         ui.add_space(10.0);
 
         // Navigation to friend locations.
-        let locations: Vec<FriendLocation> = self.app.data().lock().unwrap().locations.clone();
+        let locations: Vec<FriendLocation> = self
+            .app
+            .data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .locations
+            .clone();
         theme::full_card(ui, |ui| {
             theme::card_title(ui, i18n::t(lang, key::NAVIGATE_TO_FRIEND));
             ui.add_space(2.0);
@@ -636,7 +671,7 @@ impl PinpointAppUI {
                         if ui.button(i18n::t(lang, key::NAVIGATE)).clicked() {
                             let (lat, lon, name) = {
                                 let d = self.app.data();
-                                let d = d.lock().unwrap();
+                                let d = d.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                                 d.my_location
                                     .as_ref()
                                     .map(|l| (l.latitude, l.longitude, "My location".to_string()))
@@ -675,7 +710,9 @@ impl PinpointAppUI {
         // Offline tile packs for the current viewport.
         let (center_lat, center_lon, zoom) = {
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (data.map_center_lat, data.map_center_lon, data.map_zoom)
         };
         theme::full_card(ui, |ui| {
@@ -913,7 +950,9 @@ impl PinpointAppUI {
             if let Some((lat, lon)) = crate::platform::take_map_webview_click() {
                 self.map_view.webview_click = Some((lat, lon));
                 let binding = self.app.data();
-                let mut data = binding.lock().unwrap();
+                let mut data = binding
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 data.map_center_lat = lat;
                 data.map_center_lon = lon;
             }
@@ -921,7 +960,9 @@ impl PinpointAppUI {
 
         {
             let binding = self.app.data();
-            let mut data = binding.lock().unwrap();
+            let mut data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             crate::map::render_map_with(
                 ui,
                 &mut data,
@@ -935,8 +976,8 @@ impl PinpointAppUI {
         self.handle_map_click(ctx);
         self.handle_map_menu(ctx);
 
-        let panel_solid = theme::PANEL;
-        let border = theme::BORDER;
+        let panel_solid = theme::panel_col();
+        let border = theme::border_col();
 
         // Floating search pill (web `.search-form`) with the account action
         // beside it. The phone map has no separate header row.
@@ -978,14 +1019,21 @@ impl PinpointAppUI {
 
         // "Sharing with you" strip above the tab bar. It steps aside for the
         // drawer, the sheets, the route planner and the measure tool.
-        let measuring = self.app.data().lock().unwrap().measure_mode;
+        let measuring = self
+            .app
+            .data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .measure_mode;
         let strip_hidden =
             map_blocked || self.shell.nav_open || self.route_planner.plan.open || measuring;
         let mut strip_height = 0.0;
         if !strip_hidden {
             let entries = {
                 let data = self.app.data();
-                let data = data.lock().unwrap();
+                let data = data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 live_strip::strip_entries(&data.locations, chrono::Utc::now())
             };
             let (target, height) =
@@ -993,7 +1041,9 @@ impl PinpointAppUI {
             strip_height = height;
             if let Some(target) = target {
                 let data = self.app.data();
-                let mut data = data.lock().unwrap();
+                let mut data = data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 data.map_center_lat = target.latitude;
                 data.map_center_lon = target.longitude;
                 data.map_zoom = target.zoom;
@@ -1001,7 +1051,13 @@ impl PinpointAppUI {
         }
 
         // Category chips when there are no results (web `.category-chips`).
-        let results = self.app.data().lock().unwrap().search_results.clone();
+        let results = self
+            .app
+            .data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .search_results
+            .clone();
         if results.is_empty() {
             let mut chip_query: Option<&'static str> = None;
             egui::Area::new(egui::Id::new("mobile_map_chips"))
@@ -1013,11 +1069,13 @@ impl PinpointAppUI {
                     ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                     ui.horizontal_wrapped(|ui| {
                         for (label, query) in CATEGORY_CHIPS {
-                            let button = egui::Button::new(RichText::new(label).size(13.0))
-                                .fill(theme::float_fill())
-                                .stroke(egui::Stroke::new(1.0_f32, border))
-                                .corner_radius(egui::CornerRadius::same(20))
-                                .min_size(egui::vec2(0.0, 40.0));
+                            let button = egui::Button::new(
+                                RichText::new(label).size(crate::ui::tokens::type_scale::LABEL),
+                            )
+                            .fill(theme::float_fill())
+                            .stroke(egui::Stroke::new(1.0_f32, border))
+                            .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
+                            .min_size(egui::vec2(0.0, CHIP_MIN_HEIGHT));
                             if ui.add(button).clicked() {
                                 chip_query = Some(query);
                             }
@@ -1046,7 +1104,7 @@ impl PinpointAppUI {
                     egui::Frame::new()
                         .fill(panel_solid)
                         .stroke(egui::Stroke::new(1.0_f32, border))
-                        .corner_radius(egui::CornerRadius::same(12))
+                        .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
                         .inner_margin(egui::Margin::same(8))
                         .show(ui, |ui| {
                             egui::ScrollArea::vertical()
@@ -1071,7 +1129,9 @@ impl PinpointAppUI {
                 });
             if let Some(place) = chosen {
                 let binding = self.app.data();
-                let mut data = binding.lock().unwrap();
+                let mut data = binding
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 data.map_center_lat = place.latitude;
                 data.map_center_lon = place.longitude;
                 data.map_zoom = 15;
@@ -1092,7 +1152,12 @@ impl PinpointAppUI {
         let mut open_route = false;
         let mut toggle_webview = false;
         let mut share_webview = false;
-        let map_dark = self.app.data().lock().unwrap().map_dark;
+        let map_dark = self
+            .app
+            .data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .map_dark;
         let webview_visible = crate::platform::map_webview_visible();
         // The controls sit bottom right, as on the web, and step aside while a
         // sheet owns the bottom of the map.
@@ -1108,7 +1173,7 @@ impl PinpointAppUI {
                         .fill(theme::float_fill())
                         .stroke(egui::Stroke::new(1.0_f32, border))
                         .shadow(theme::float_shadow())
-                        .corner_radius(egui::CornerRadius::same(22))
+                        .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
                             ui.vertical(|ui| {
@@ -1174,13 +1239,17 @@ impl PinpointAppUI {
         }
         if zoom_delta != 0 {
             let binding = self.app.data();
-            let mut data = binding.lock().unwrap();
+            let mut data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let next = (data.map_zoom as i8 + zoom_delta).clamp(2, 18);
             data.map_zoom = next as u8;
         }
         if toggle_style {
             let binding = self.app.data();
-            let mut data = binding.lock().unwrap();
+            let mut data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.map_dark = !data.map_dark;
         }
         if locate {
@@ -1194,7 +1263,7 @@ impl PinpointAppUI {
             if self.route_planner.plan.origin.is_none() {
                 let (lat, lon, name) = {
                     let d = self.app.data();
-                    let d = d.lock().unwrap();
+                    let d = d.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                     d.my_location
                         .as_ref()
                         .map(|l| (l.latitude, l.longitude, "My location".to_string()))
@@ -1257,7 +1326,7 @@ impl PinpointAppUI {
         } else if let Some(place) = self.shell.selected_place.clone() {
             let distance_m = {
                 let d = self.app.data();
-                let d = d.lock().unwrap();
+                let d = d.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 crate::ui::route::haversine_m(
                     d.map_center_lat,
                     d.map_center_lon,
@@ -1272,7 +1341,11 @@ impl PinpointAppUI {
             if dispatch.close || dispatch.directions || dispatch.set_origin {
                 self.shell.selected_place = None;
                 self.shell.place_focus = false;
-                self.app.data().lock().unwrap().selected_place = None;
+                self.app
+                    .data()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .selected_place = None;
             }
             if dispatch.save_bookmark.is_some() {
                 self.app.refresh_bookmarks();
@@ -1333,9 +1406,9 @@ pub(crate) fn draw_mobile_map_search(
             ui.set_width(search_width);
             egui::Frame::new()
                 .fill(theme::float_fill())
-                .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
+                .stroke(egui::Stroke::new(1.0_f32, theme::border_col()))
                 .shadow(theme::float_shadow())
-                .corner_radius(egui::CornerRadius::same(26))
+                .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
                 .inner_margin(egui::Margin::symmetric(16, 8))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -1343,7 +1416,9 @@ pub(crate) fn draw_mobile_map_search(
                             egui::TextEdit::singleline(query)
                                 .id(egui::Id::new(SEARCH_INPUT_ID))
                                 .hint_text("Search places…")
-                                .font(egui::FontId::proportional(15.0))
+                                .font(egui::FontId::proportional(
+                                    crate::ui::tokens::type_scale::BODY,
+                                ))
                                 .frame(false)
                                 .char_limit(120)
                                 .desired_width((ui.available_width() - 52.0).max(100.0)),
@@ -1383,11 +1458,11 @@ pub(crate) fn draw_mobile_map_search(
                 let button = egui::Button::new(
                     RichText::new(i18n::t(lang, key::SIGN_IN))
                         .strong()
-                        .color(theme::ACCENT_INK),
+                        .color(theme::accent_ink_col()),
                 )
-                .fill(theme::ACCENT)
+                .fill(theme::accent_col())
                 .min_size(egui::vec2(account_width, 44.0))
-                .corner_radius(egui::CornerRadius::same(22));
+                .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG));
                 ui.add(button)
             };
             outcome.account_id = Some(response.id);
@@ -1414,19 +1489,26 @@ pub(crate) fn draw_publish_sheet_view(
         .show(ctx, |ui| {
             ui.set_width(width - 24.0);
             egui::Frame::new()
-                .fill(theme::PANEL)
-                .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
-                .corner_radius(egui::CornerRadius::same(12))
+                .fill(theme::panel_col())
+                .stroke(egui::Stroke::new(1.0_f32, theme::border_col()))
+                .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
                 .inner_margin(egui::Margin::same(12))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(i18n::t(lang, key::PUBLISH_MY_LOCATION))
-                                .size(16.0)
+                                .size(crate::ui::tokens::type_scale::BODY_LG)
                                 .strong(),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let close_button = ui.button("×");
+                            close_button.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::Button,
+                                    true,
+                                    crate::ui::theme::CLOSE_NAME,
+                                )
+                            });
                             if close_button.clicked() {
                                 action = Some(PublishSheetAction::Close);
                             }
@@ -1502,15 +1584,26 @@ pub(crate) fn draw_place_sheet_view(
         .show(ctx, |ui| {
             ui.set_width(width - 24.0);
             egui::Frame::new()
-                .fill(theme::PANEL)
-                .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
-                .corner_radius(egui::CornerRadius::same(12))
+                .fill(theme::panel_col())
+                .stroke(egui::Stroke::new(1.0_f32, theme::border_col()))
+                .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
                 .inner_margin(egui::Margin::same(12))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(&place.short_name).size(18.0).strong());
+                        ui.label(
+                            RichText::new(&place.short_name)
+                                .size(crate::ui::tokens::type_scale::BODY_LG)
+                                .strong(),
+                        );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let close_button = ui.button("×");
+                            close_button.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::Button,
+                                    true,
+                                    crate::ui::theme::CLOSE_NAME,
+                                )
+                            });
                             if close_button.clicked() {
                                 action = Some(PlaceSheetAction::Close);
                             }
@@ -1525,16 +1618,16 @@ pub(crate) fn draw_place_sheet_view(
                     });
                     ui.label(
                         RichText::new(&place.display_name)
-                            .size(12.0)
-                            .color(theme::MUTED),
+                            .size(crate::ui::tokens::type_scale::CAPTION)
+                            .color(theme::muted_col()),
                     );
                     ui.label(
                         RichText::new(format!(
                             "{} from map centre",
                             crate::ui::route::format_distance(distance_m)
                         ))
-                        .size(11.0)
-                        .color(theme::MUTED),
+                        .size(crate::ui::tokens::type_scale::CAPTION)
+                        .color(theme::muted_col()),
                     );
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
@@ -1639,6 +1732,9 @@ pub(crate) enum MapIcon {
 }
 
 /// The category chips under the search pill: a label and the query it runs.
+/// The category chips' minimum height: the 44 pt touch target.
+pub(crate) const CHIP_MIN_HEIGHT: f32 = 44.0;
+
 const CATEGORY_CHIPS: [(&str, &str); 9] = [
     ("Food", "restaurant"),
     ("Cafe", "cafe"),
@@ -1678,27 +1774,31 @@ fn map_icon_cell(ui: &mut egui::Ui, icon: MapIcon, tip: &str, divider: bool) -> 
     if hover > 0.0 {
         let alpha = (255.0 * hover).round() as u8;
         let tint = egui::Color32::from_rgba_unmultiplied(
-            theme::PANEL_2.r(),
-            theme::PANEL_2.g(),
-            theme::PANEL_2.b(),
+            theme::panel2_col().r(),
+            theme::panel2_col().g(),
+            theme::panel2_col().b(),
             alpha,
         );
-        painter.rect_filled(rect.shrink(4.0), egui::CornerRadius::same(12), tint);
+        painter.rect_filled(
+            rect.shrink(4.0),
+            egui::CornerRadius::same(crate::ui::tokens::radius::MD),
+            tint,
+        );
     }
     if divider {
         painter.hline(
             egui::Rangef::new(rect.left() + 8.0, rect.right() - 8.0),
             rect.bottom(),
-            egui::Stroke::new(1.0_f32, theme::BORDER),
+            egui::Stroke::new(1.0_f32, theme::border_col()),
         );
     }
-    paint_map_icon(painter, icon, rect.center(), theme::TEXT);
+    paint_map_icon(painter, icon, rect.center(), theme::text_col());
     // Keyboard focus on a painted icon: a 2 px accent ring.
     if response.has_focus() {
         painter.rect_stroke(
             rect.shrink(4.0),
-            egui::CornerRadius::same(12),
-            egui::Stroke::new(2.0_f32, theme::ACCENT),
+            egui::CornerRadius::same(crate::ui::tokens::radius::MD),
+            egui::Stroke::new(2.0_f32, theme::accent_col()),
             egui::StrokeKind::Inside,
         );
     }
@@ -1739,7 +1839,7 @@ fn paint_map_icon(painter: &egui::Painter, icon: MapIcon, center: egui::Pos2, in
         }
         MapIcon::WebView { shown } => {
             let square = egui::Rect::from_center_size(center, egui::vec2(13.0, 13.0));
-            let rounding = egui::CornerRadius::same(2);
+            let rounding = egui::CornerRadius::same(crate::ui::tokens::radius::NONE);
             if shown {
                 painter.rect_filled(square, rounding, ink);
             } else {

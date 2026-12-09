@@ -9,8 +9,38 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::security_events::{self, Signal};
-use super::state::{AppState, PasswordSaved, MFA_CODE_LIMIT};
+use super::state::{AppState, PasswordSaved, MFA_CODE_LIMIT, PASSWORD_CHECK_LIMIT};
 use super::{error_envelope, error_with_status, CurrentUser, IntoResponse};
+
+mod anonymous;
+mod mfa;
+mod password;
+
+pub use anonymous::*;
+pub(crate) use mfa::mfa_code_throttled;
+pub use mfa::*;
+pub use password::*;
+
+/// Refuse a guess at the current password once the account's window is full. Like the
+/// authenticator-code limit it runs before the password is checked, so a refused request
+/// learns nothing about the password it sent. Used by the password change and the email change.
+pub(crate) async fn password_check_throttled(
+    state: &AppState,
+    user_id: i64,
+) -> Option<axum::response::Response> {
+    let wait = state
+        .throttle_shared(
+            "password-check",
+            &format!("user:{user_id}"),
+            PASSWORD_CHECK_LIMIT,
+        )
+        .await?;
+    security_events::record(Signal::RateLimited, Some(user_id), "/api/v1/auth/password");
+    Some(crate::server::rate_limited(
+        wait,
+        "Too many password attempts. Try again later.",
+    ))
+}
 
 /// One valid Argon2id hash used only to equalize login timing for unknown or
 /// inactive accounts. It is never compared for access, so it hashes a random
@@ -174,25 +204,24 @@ pub(super) fn unauthenticated() -> axum::response::Response {
         .into_response()
 }
 
-/// Count one failed sign-in and lock the account for 15 minutes after five in a row.
-fn record_failed_login(state: &AppState, user_id: i64) {
-    let mut store = state
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut locked = false;
-    if let Some(u) = store.users.iter_mut().find(|u| u.id == user_id) {
-        u.failed_login_attempts = u.failed_login_attempts.saturating_add(1);
-        if u.failed_login_attempts >= 5 {
-            u.locked_until =
-                Some((chrono::Utc::now() + chrono::Duration::minutes(15)).to_rfc3339());
-            locked = true;
+/// The client address the auth limits key on. The session middleware sets it for `/auth` routes.
+#[derive(Clone)]
+pub(crate) struct ClientAddress(pub(crate) String);
+
+/// Count one failed sign-in. It counts against this account and this client address, and
+/// against the account overall (audit M3). No account is locked for everyone: a refusal
+/// applies only to the address that failed, and a looser account ceiling catches a spread.
+async fn record_failed_login(state: &AppState, user_id: i64, client: &str) {
+    {
+        let mut store = state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(u) = store.users.iter_mut().find(|u| u.id == user_id) {
+            u.failed_login_attempts = u.failed_login_attempts.saturating_add(1);
         }
     }
-    drop(store);
-    if locked {
-        security_events::record(Signal::AccountLocked, Some(user_id), "/api/v1/auth/login");
-    }
+    state.record_sign_in_failure(user_id, client).await;
 }
 
 /// `POST /auth/login` — password verification + real session cookie.
@@ -200,8 +229,12 @@ pub async fn login(
     State(state): State<AppState>,
     headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
+    client: Option<Extension<ClientAddress>>,
     Json(body): Json<Value>,
 ) -> axum::response::Response {
+    let client = client
+        .map(|Extension(address)| address.0)
+        .unwrap_or_else(|| "unknown".to_string());
     let email = body
         .get("email")
         .and_then(Value::as_str)
@@ -236,19 +269,15 @@ pub async fn login(
         security_events::record(Signal::SignInFailed, Some(user.id), "/api/v1/auth/login");
         return invalid();
     }
-    // Lockout check.
-    if let Some(until) = &user.locked_until {
-        if until.as_str() > "2026-01-01T00:00:00Z" {
-            let now = chrono::Utc::now().to_rfc3339();
-            if until.as_str() > now.as_str() {
-                security_events::record(Signal::AccountLocked, Some(user.id), "/api/v1/auth/login");
-                return (
-                    StatusCode::TOO_MANY_REQUESTS,
-                    Json(json!({"error": {"code": "ACCOUNT_LOCKED", "message": "Account temporarily locked. Try again later."}})),
-                )
-                    .into_response();
-            }
-        }
+    // Failures are counted per account and client address, and per account overall. A
+    // refused sign-in is not checked against the password, and no account is locked for
+    // everyone (audit M3).
+    if let Some(wait) = state.sign_in_wait(user.id, &client).await {
+        security_events::record(Signal::AccountLocked, Some(user.id), "/api/v1/auth/login");
+        return crate::server::rate_limited(
+            wait,
+            "Too many failed sign-ins from this address. Try again later.",
+        );
     }
     let ok = match &user.password_hash {
         Some(h) => crate::security::password::verify_password(password, h),
@@ -257,7 +286,7 @@ pub async fn login(
     let user_id = user.id;
     if !ok {
         security_events::record(Signal::SignInFailed, Some(user_id), "/api/v1/auth/login");
-        record_failed_login(&state, user_id);
+        record_failed_login(&state, user_id, &client).await;
         return invalid();
     }
     // Transparent upgrade: legacy PBKDF2 hashes are re-hashed to Argon2id.
@@ -311,7 +340,7 @@ pub async fn login(
             None => {
                 // A wrong or replayed code counts toward the lockout, like a wrong password.
                 security_events::record(Signal::MfaFailed, Some(user_id), "/api/v1/auth/login");
-                record_failed_login(&state, user_id);
+                record_failed_login(&state, user_id, &client).await;
                 return (
                     StatusCode::UNAUTHORIZED,
                     Json(json!({"error": {"code": "MFA_REQUIRED", "message": "A valid 6-digit authenticator code is required."}})),
@@ -536,7 +565,6 @@ pub async fn me(
     }
 }
 
-/// `POST /auth/mfa/enroll` — generate a TOTP secret for the session user.
 /// The TOTP state of a user: `(secret, enabled, last_step)`. Postgres is the
 /// source when it is configured, so every replica sees the same enrolment.
 pub(super) async fn mfa_state(
@@ -553,337 +581,6 @@ pub(super) async fn mfa_state(
     store
         .find_user_by_id(user_id)
         .map(|u| (u.totp_secret.clone(), u.mfa_enabled, u.mfa_last_step))
-}
-
-/// Mirrors a change into the in-memory copy used by this replica's handlers.
-fn set_mfa_memory(
-    state: &AppState,
-    user_id: i64,
-    secret: Option<String>,
-    enabled: bool,
-    step: u64,
-) {
-    let mut store = state
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(u) = store.users.iter_mut().find(|u| u.id == user_id) {
-        u.totp_secret = secret;
-        u.mfa_enabled = enabled;
-        u.mfa_last_step = step;
-    }
-}
-
-/// `POST /auth/mfa/enroll` — generate a TOTP secret for the session user.
-pub async fn mfa_enroll(
-    State(state): State<AppState>,
-    cu: Option<Extension<CurrentUser>>,
-) -> impl IntoResponse {
-    let Some(Extension(cu)) = cu else {
-        return unauthenticated();
-    };
-    let email = {
-        let store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match store.find_user_by_id(cu.user_id) {
-            Some(me) => me.email.clone(),
-            None => return unauthenticated(),
-        }
-    };
-    let secret = crate::security::mfa::generate_secret();
-    let uri = crate::security::mfa::otpauth_uri(&secret, &email, "Pinpoint");
-    if !state.sql_set_totp_secret(cu.user_id, &secret).await {
-        return error_envelope(
-            "MFA_UNAVAILABLE",
-            "Two-factor setup could not be saved. Try again.",
-        );
-    }
-    set_mfa_memory(&state, cu.user_id, Some(secret.clone()), false, 0);
-    // The same URI as a QR code, so an authenticator app can scan it. `null` only when
-    // the URI is too long for the QR generator, which the manual key covers.
-    let qr_svg = crate::security::qrcode::qr_svg(&uri);
-    // `manual_key` is the base32 form authenticator apps read when a person types the
-    // key. `secret` stays base64, the form the server stores, for existing clients.
-    let manual_key = crate::security::mfa::manual_key(&secret).unwrap_or_default();
-    (
-        StatusCode::OK,
-        Json(json!({
-            "secret": secret,
-            "manual_key": manual_key,
-            "otpauth_uri": uri,
-            "qr_svg": qr_svg,
-        })),
-    )
-        .into_response()
-}
-
-/// The one answer for a wrong or already-used authenticator code.
-fn invalid_mfa_code() -> axum::response::Response {
-    (
-        StatusCode::UNAUTHORIZED,
-        Json(json!({"error": {"code": "INVALID_MFA_CODE", "message": "Invalid or already-used authenticator code."}})),
-    )
-        .into_response()
-}
-
-/// Refuse an authenticator-code guess once the account's window is full. The check
-/// runs before any code is verified, so a refused request learns nothing, not even
-/// whether the code it sent was right.
-async fn mfa_code_throttled(state: &AppState, user_id: i64) -> Option<axum::response::Response> {
-    let wait = state
-        .throttle_shared("mfa-code", &format!("user:{user_id}"), MFA_CODE_LIMIT)
-        .await?;
-    security_events::record(Signal::RateLimited, Some(user_id), "/api/v1/auth/mfa");
-    Some(super::rate_limited(
-        wait,
-        "Too many authenticator code attempts. Try again later.",
-    ))
-}
-
-/// `POST /auth/mfa/verify` {code} — confirm enrolment / consume the step.
-pub async fn mfa_verify(
-    State(state): State<AppState>,
-    cu: Option<Extension<CurrentUser>>,
-    Json(body): Json<Value>,
-) -> impl IntoResponse {
-    let Some(Extension(cu)) = cu else {
-        return unauthenticated();
-    };
-    let code = body.get("code").and_then(Value::as_str).unwrap_or("");
-    if let Some(refused) = mfa_code_throttled(&state, cu.user_id).await {
-        return refused;
-    }
-    let now = chrono::Utc::now().timestamp() as u64;
-    let Some((secret, _enabled, last_step)) = mfa_state(&state, cu.user_id).await else {
-        return unauthenticated();
-    };
-    let Some(secret) = secret else {
-        return error_envelope("MFA_NOT_ENROLLED", "No MFA secret to verify.");
-    };
-    let accepted =
-        crate::security::mfa::verify_totp(&secret, code, now).filter(|step| *step > last_step);
-    let Some(step) = accepted else {
-        security_events::record(
-            Signal::MfaFailed,
-            Some(cu.user_id),
-            "/api/v1/auth/mfa/verify",
-        );
-        return invalid_mfa_code();
-    };
-    // Enables MFA only if this request is the one that consumes the step.
-    if !state.sql_accept_totp_step(cu.user_id, step, true).await {
-        return invalid_mfa_code();
-    }
-    set_mfa_memory(&state, cu.user_id, Some(secret), true, step);
-    super::admin_handlers::record_admin_action(
-        &state,
-        cu.user_id,
-        "user.mfa_enable",
-        &format!("user:{}", cu.user_id),
-        None,
-    )
-    .await;
-    (StatusCode::OK, Json(json!({ "mfa_enabled": true }))).into_response()
-}
-
-/// `GET /auth/mfa/status`.
-pub async fn mfa_status(
-    State(state): State<AppState>,
-    cu: Option<Extension<CurrentUser>>,
-) -> impl IntoResponse {
-    let Some(Extension(cu)) = cu else {
-        return unauthenticated();
-    };
-    let enabled = mfa_state(&state, cu.user_id)
-        .await
-        .map(|(_, enabled, _)| enabled)
-        .unwrap_or(false);
-    (StatusCode::OK, Json(json!({ "mfa_enabled": enabled }))).into_response()
-}
-
-/// `POST /auth/mfa/disable` - disable MFA after proving a current TOTP code.
-///
-/// A live session alone is not enough: a stolen cookie must not remove the
-/// second factor. The code uses the same replay guard as `/auth/mfa/verify`.
-pub async fn mfa_disable(
-    State(state): State<AppState>,
-    cu: Option<Extension<CurrentUser>>,
-    Json(body): Json<Value>,
-) -> impl IntoResponse {
-    let Some(Extension(cu)) = cu else {
-        return unauthenticated();
-    };
-    let code = body.get("code").and_then(Value::as_str).unwrap_or("");
-    if let Some(refused) = mfa_code_throttled(&state, cu.user_id).await {
-        return refused;
-    }
-    let now = chrono::Utc::now().timestamp() as u64;
-    let Some((secret, _enabled, last_step)) = mfa_state(&state, cu.user_id).await else {
-        return unauthenticated();
-    };
-    let Some(secret) = secret else {
-        return error_envelope("MFA_NOT_ENROLLED", "No MFA secret to disable.");
-    };
-    let accepted =
-        crate::security::mfa::verify_totp(&secret, code, now).filter(|step| *step > last_step);
-    let Some(step) = accepted else {
-        security_events::record(
-            Signal::MfaFailed,
-            Some(cu.user_id),
-            "/api/v1/auth/mfa/disable",
-        );
-        return invalid_mfa_code();
-    };
-    // Consumes the step, then clears the secret, so a code cannot be replayed.
-    if !state.sql_accept_totp_step(cu.user_id, step, false).await
-        || !state.sql_clear_totp(cu.user_id).await
-    {
-        return invalid_mfa_code();
-    }
-    set_mfa_memory(&state, cu.user_id, None, false, 0);
-    super::admin_handlers::record_admin_action(
-        &state,
-        cu.user_id,
-        "user.mfa_disable",
-        &format!("user:{}", cu.user_id),
-        None,
-    )
-    .await;
-    (StatusCode::OK, Json(json!({ "mfa_enabled": false }))).into_response()
-}
-
-/// `POST /auth/password/change` and `/auth/password/force-change`.
-pub async fn change_password(
-    State(state): State<AppState>,
-    cu: Option<Extension<CurrentUser>>,
-    Json(body): Json<Value>,
-) -> impl IntoResponse {
-    let Some(Extension(cu)) = cu else {
-        return unauthenticated();
-    };
-    let new_password = body
-        .get("new_password")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let current_password = body
-        .get("current_password")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let confirm = body
-        .get("confirm_password")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    if new_password != confirm {
-        return error_envelope("VALIDATION_FAILED", "new passwords do not match");
-    }
-    if !crate::security::validation::validate_password(new_password).is_valid() {
-        return error_envelope(
-            "VALIDATION_FAILED",
-            "password must be at least 8 characters",
-        );
-    }
-    // Argon2 takes tens of milliseconds, and the store lock is shared by every request.
-    // Read the stored hash under the lock, verify and hash outside it, then swap the
-    // new hash in only if the account still holds the hash that was verified.
-    let (verified_hash, verified_must_change) = {
-        let store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(user) = store.users.iter().find(|u| u.id == cu.user_id) else {
-            return unauthenticated();
-        };
-        (user.password_hash.clone(), user.must_change_password)
-    };
-    // A normal change must prove the current password; the force-change path is for
-    // accounts the server already flagged as must-change and has no current password
-    // to check.
-    if !verified_must_change {
-        let Some(hash) = verified_hash.as_deref() else {
-            return error_envelope("VALIDATION_FAILED", "This account has no password.");
-        };
-        if current_password.is_empty()
-            || !crate::security::password::verify_password(current_password, hash)
-        {
-            security_events::record(
-                Signal::PasswordChangeFailed,
-                Some(cu.user_id),
-                "/api/v1/auth/password/change",
-            );
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({"error": {"code": "INVALID_CREDENTIALS", "message": "Current password is incorrect."}})),
-            )
-                .into_response();
-        }
-    }
-    let new_hash = crate::security::password::hash_password(
-        new_password,
-        crate::security::password::DEFAULT_ITERS,
-    );
-    // One AppState operation saves the change: PostgreSQL first, then this replica's
-    // memory. The store reloads from PostgreSQL every few seconds, so a hash held only
-    // in memory is lost at the next reload: the old password comes back and the new
-    // one stops working.
-    match state
-        .change_password_hash(
-            cu.user_id,
-            (verified_hash.as_deref(), verified_must_change),
-            new_hash,
-        )
-        .await
-    {
-        PasswordSaved::Saved => {}
-        PasswordSaved::Missing => return unauthenticated(),
-        PasswordSaved::Stale => {
-            return error_with_status(
-                StatusCode::CONFLICT,
-                "PASSWORD_CHANGED",
-                "The password changed while this request was running. Sign in again and retry.",
-            );
-        }
-        PasswordSaved::Unavailable => {
-            return error_with_status(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "STORE_UNAVAILABLE",
-                "The new password could not be saved. Nothing changed; try again.",
-            );
-        }
-    }
-    super::admin_handlers::record_admin_action(
-        &state,
-        cu.user_id,
-        "user.password_change",
-        &format!("user:{}", cu.user_id),
-        verified_must_change.then_some("forced"),
-    )
-    .await;
-    // Revoke every session for the user (regular + forced change). The new password
-    // is saved; if the old sessions could not be revoked, say so instead of claiming success.
-    if !state.delete_user_sessions(cu.user_id).await {
-        return error_with_status(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "SESSIONS_NOT_REVOKED",
-            "The password changed, but other sessions could not be signed out. Sign out everywhere again.",
-        );
-    }
-    let mut resp = (
-        StatusCode::OK,
-        Json(json!({"message": "Password changed."})),
-    )
-        .into_response();
-    append_clear_cookies(&mut resp);
-    resp
-}
-
-pub async fn force_change_password(
-    State(state): State<AppState>,
-    cu: Option<Extension<CurrentUser>>,
-    Json(body): Json<Value>,
-) -> impl IntoResponse {
-    change_password(State(state), cu, Json(body)).await
 }
 
 /// Public session descriptor. The full session id is a bearer secret, so only
@@ -995,269 +692,6 @@ pub async fn logout_all(
         .into_response();
     append_clear_cookies(&mut resp);
     resp
-}
-
-// ---------------------------------------------------------------------------
-// Anonymous (device-bound) accounts — ADR-0009 phase 2
-// ---------------------------------------------------------------------------
-
-/// Strip formatting so a user can type the code with or without dashes/spaces.
-fn normalize_recovery_code(code: &str) -> String {
-    code.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .map(|c| c.to_ascii_uppercase())
-        .collect()
-}
-
-/// 160-bit one-time recovery code, shown once, stored only as a hash.
-/// A plain SHA-256 is enough here (unlike passwords): the code is uniformly
-/// random, so there is no dictionary to brute-force.
-fn generate_recovery_code() -> String {
-    let mut bytes = [0u8; 20];
-    rand::thread_rng().fill_bytes(&mut bytes);
-    let hex: String = bytes.iter().map(|b| format!("{:02X}", b)).collect();
-    hex.as_bytes()
-        .chunks(4)
-        .map(|c| std::str::from_utf8(c).unwrap_or_default())
-        .collect::<Vec<_>>()
-        .join("-")
-}
-
-fn recovery_code_hash(code: &str) -> String {
-    let normalized = normalize_recovery_code(code);
-    let digest = Sha256::digest(normalized.as_bytes());
-    digest.iter().map(|b| format!("{:02x}", b)).collect()
-}
-
-fn anonymous_response(
-    status: StatusCode,
-    user: &crate::models::User,
-    csrf: &str,
-    session_id: &str,
-    recovery_code: &str,
-    secure: bool,
-) -> axum::response::Response {
-    let mut resp = (
-        status,
-        Json(json!({
-            "token_type": "session",
-            "expires_in": super::state::session_idle_seconds(),
-            "csrf_token": csrf,
-            "user": user_json(user),
-            "recovery_code": recovery_code,
-            "recovery_notice": "Store this code now. It is shown once and is the only way to recover this anonymous account.",
-        })),
-    )
-        .into_response();
-    let (csrf_header, cookie_header) =
-        match session_headers(csrf, &session_cookie(session_id, secure)) {
-            Ok(headers) => headers,
-            Err(failure) => return failure,
-        };
-    resp.headers_mut().insert("X-CSRF-Token", csrf_header);
-    resp.headers_mut().insert("Set-Cookie", cookie_header);
-    resp
-}
-
-/// `POST /auth/anonymous` — create a device-bound anonymous account.
-pub async fn anonymous(
-    State(state): State<AppState>,
-    cu: Option<Extension<CurrentUser>>,
-    headers: HeaderMap,
-    OriginalUri(uri): OriginalUri,
-    Json(body): Json<Value>,
-) -> axum::response::Response {
-    // One active session per install: a repeated tap must not create a second
-    // anonymous account or a second session.
-    if cu.is_some() {
-        return (
-            StatusCode::CONFLICT,
-            Json(json!({"error": {"code": "ALREADY_SIGNED_IN", "message": "A session is already active. Sign out before creating another anonymous account."}})),
-        )
-            .into_response();
-    }
-    let device_name = body
-        .get("device_name")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("Anonymous device")
-        .to_string();
-    let name_check = crate::security::validation::validate_name(&device_name);
-    if !name_check.is_valid() {
-        return error_envelope("VALIDATION_FAILED", &name_check.errors.join("; "));
-    }
-    let public_key = body
-        .get("public_key")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    if public_key.as_deref().is_some_and(|key| {
-        key.chars().count() > 512 || crate::security::validation::contains_display_control(key)
-    }) {
-        return error_envelope("VALIDATION_FAILED", "public_key is invalid");
-    }
-    let recovery_code = generate_recovery_code();
-    let recovery_hash = recovery_code_hash(&recovery_code);
-
-    // The row is written before the session exists, so a session never points
-    // at an account that Postgres does not hold.
-    let id = match state
-        .sql_insert_anonymous_user(&device_name, public_key.as_deref(), &recovery_hash)
-        .await
-    {
-        Ok(id) => id,
-        Err(_) => {
-            return error_with_status(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "STORE_UNAVAILABLE",
-                "The account could not be created. Try again.",
-            );
-        }
-    };
-    let account_nonce = state.account_nonce_for(id).await;
-    let username = state.new_account_handle(id).await;
-    let user = crate::models::User {
-        id,
-        username,
-        account_nonce,
-        // Unroutable by design: an anonymous account has no email inbox.
-        email: format!("anon-{id}@device.pinpoint.invalid"),
-        full_name: device_name,
-        role: "resident".into(),
-        is_active: true,
-        must_change_password: false,
-        password_hash: None,
-        totp_secret: None,
-        mfa_enabled: false,
-        mfa_last_step: 0,
-        failed_login_attempts: 0,
-        locked_until: None,
-        auth_method: "anonymous".into(),
-        public_key,
-        recovery_code_hash: Some(recovery_hash),
-        identity_subject: None,
-        admin_reset_pending: false,
-    };
-    {
-        let mut store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        store.next_user_id = store.next_user_id.max(id + 1);
-        store.users.push(user.clone());
-    }
-
-    let (session_id, csrf) = state.create_session(id, "anonymous", false).await;
-    anonymous_response(
-        StatusCode::CREATED,
-        &user,
-        &csrf,
-        &session_id,
-        &recovery_code,
-        request_is_secure(&headers, &uri),
-    )
-}
-
-/// `POST /auth/anonymous/recover` — restore an anonymous account on a new
-/// device with a recovery code. The code rotates on every use (single-use).
-pub async fn anonymous_recover(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    OriginalUri(uri): OriginalUri,
-    Json(body): Json<Value>,
-) -> axum::response::Response {
-    let code = body
-        .get("recovery_code")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    if normalize_recovery_code(code).len() < 32 {
-        security_events::record(
-            Signal::RecoveryFailed,
-            None,
-            "/api/v1/auth/anonymous/recover",
-        );
-        return (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"error": {"code": "INVALID_RECOVERY_CODE", "message": "Invalid recovery code."}})),
-        )
-            .into_response();
-    }
-    let hash = recovery_code_hash(code);
-    let new_code = generate_recovery_code();
-    let new_hash = recovery_code_hash(&new_code);
-
-    let user = {
-        let store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(found) = store.users.iter().find(|u| {
-            u.auth_method == "anonymous" && u.recovery_code_hash.as_deref() == Some(hash.as_str())
-        }) else {
-            security_events::record(
-                Signal::RecoveryFailed,
-                None,
-                "/api/v1/auth/anonymous/recover",
-            );
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({"error": {"code": "INVALID_RECOVERY_CODE", "message": "Invalid recovery code."}})),
-            )
-                .into_response();
-        };
-        found.clone()
-    };
-    // One conditional UPDATE rotates the code only while the old one is still
-    // current, so a recovery code works once, even across replicas.
-    match state
-        .sql_rotate_recovery_code(user.id, &hash, &new_hash)
-        .await
-    {
-        Ok(true) => {}
-        Ok(false) => {
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({"error": {"code": "INVALID_RECOVERY_CODE", "message": "Invalid recovery code."}})),
-            )
-                .into_response();
-        }
-        Err(_) => {
-            return error_with_status(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "STORE_UNAVAILABLE",
-                "Recovery is unavailable right now. Try again.",
-            );
-        }
-    }
-    {
-        let mut store = state
-            .store
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(stored) = store.users.iter_mut().find(|u| u.id == user.id) {
-            stored.recovery_code_hash = Some(new_hash);
-        }
-    }
-
-    super::admin_handlers::record_admin_action(
-        &state,
-        user.id,
-        "user.recover",
-        &format!("user:{}", user.id),
-        None,
-    )
-    .await;
-    let (session_id, csrf) = state.create_session(user.id, "anonymous", false).await;
-    anonymous_response(
-        StatusCode::OK,
-        &user,
-        &csrf,
-        &session_id,
-        &new_code,
-        request_is_secure(&headers, &uri),
-    )
 }
 
 #[cfg(test)]
@@ -1674,7 +1108,14 @@ mod registration_tests {
             }
         }
 
-        let response = post_json(&app, "/api/v1/auth/mfa/enroll", &cookie, &csrf, json!({})).await;
+        let response = post_json(
+            &app,
+            "/api/v1/auth/mfa/enroll",
+            &cookie,
+            &csrf,
+            json!({"current_password": "StrongPass!2026"}),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::OK);
         let secret = json_body(response).await["secret"]
             .as_str()
@@ -1747,7 +1188,14 @@ mod registration_tests {
             .unwrap()
             .to_string();
 
-        let response = post_json(&app, "/api/v1/auth/mfa/enroll", &cookie, &csrf, json!({})).await;
+        let response = post_json(
+            &app,
+            "/api/v1/auth/mfa/enroll",
+            &cookie,
+            &csrf,
+            json!({"current_password": "StrongPass!2026"}),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::OK);
         let body = json_body(response).await;
         let manual_key = body["manual_key"].as_str().unwrap();
@@ -1793,7 +1241,14 @@ mod registration_tests {
             .unwrap()
             .to_string();
 
-        let response = post_json(&app, "/api/v1/auth/mfa/enroll", &cookie, &csrf, json!({})).await;
+        let response = post_json(
+            &app,
+            "/api/v1/auth/mfa/enroll",
+            &cookie,
+            &csrf,
+            json!({"current_password": "StrongPass!2026"}),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::OK);
         let secret = json_body(response).await["secret"]
             .as_str()
@@ -1934,7 +1389,14 @@ mod registration_tests {
         let registration = json_body(response).await;
         let csrf = registration["csrf_token"].as_str().unwrap().to_string();
 
-        let response = post_json(&app, "/api/v1/auth/mfa/enroll", &cookie, &csrf, json!({})).await;
+        let response = post_json(
+            &app,
+            "/api/v1/auth/mfa/enroll",
+            &cookie,
+            &csrf,
+            json!({"current_password": "StrongPass!2026"}),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::OK);
         let enrollment = json_body(response).await;
         let secret = enrollment["secret"].as_str().unwrap().to_string();

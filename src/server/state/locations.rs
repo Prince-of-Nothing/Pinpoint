@@ -149,7 +149,7 @@ impl AppState {
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         store: &Store,
-    ) {
+    ) -> Result<(), sqlx::Error> {
         // Shares are written by sql_upsert_share/sql_delete_share only. A
         // whole-store snapshot would resurrect a share deleted by another
         // request or replica after the explicit DELETE.
@@ -158,25 +158,24 @@ impl AppState {
         // publish (and the location is the table's single row per user).
         if self.owner.owns_checkins() {
             for c in &store.check_ins {
-                if let Err(error) = sqlx::query("INSERT INTO pinpoint_checkins (id, user_id, user_name, latitude, longitude, note, kind, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (id) DO UPDATE SET user_id = EXCLUDED.user_id, user_name = EXCLUDED.user_name, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, note = EXCLUDED.note, kind = EXCLUDED.kind, created_at = EXCLUDED.created_at")
+                sqlx::query("INSERT INTO pinpoint_checkins (id, user_id, user_name, latitude, longitude, note, kind, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (id) DO UPDATE SET user_id = EXCLUDED.user_id, user_name = EXCLUDED.user_name, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, note = EXCLUDED.note, kind = EXCLUDED.kind, created_at = EXCLUDED.created_at")
                     .bind(c.id).bind(c.user_id).bind(&c.user_name).bind(c.latitude).bind(c.longitude).bind(&c.note).bind(&c.kind).bind(&c.created_at)
-                    .execute(&mut **tx).await {
-            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
-        }
+                    .execute(&mut **tx)
+                    .await?;
             }
         }
         if self.owner.owns_emergencies() {
             for e in &store.emergencies {
-                if let Err(error) = sqlx::query("INSERT INTO pinpoint_emergencies (id, user_id, user_name, latitude, longitude, created_at, resolved) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO UPDATE SET user_id = EXCLUDED.user_id, user_name = EXCLUDED.user_name, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, created_at = EXCLUDED.created_at, resolved = EXCLUDED.resolved")
+                sqlx::query("INSERT INTO pinpoint_emergencies (id, user_id, user_name, latitude, longitude, created_at, resolved) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO UPDATE SET user_id = EXCLUDED.user_id, user_name = EXCLUDED.user_name, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, created_at = EXCLUDED.created_at, resolved = EXCLUDED.resolved")
                     .bind(e.id).bind(e.user_id).bind(&e.user_name).bind(e.latitude).bind(e.longitude).bind(&e.created_at).bind(e.resolved)
-                    .execute(&mut **tx).await {
-            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
-        }
+                    .execute(&mut **tx)
+                    .await?;
             }
         }
         // No delete-missing: deletions go through sql_delete_* (explicit)
         // so a stale snapshot can never erase a row another replica just
         // committed.
+        Ok(())
     }
 
     pub async fn sql_upsert_location(&self, location: &FriendLocation) {

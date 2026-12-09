@@ -61,6 +61,7 @@ pub trait AuditSink: Send + Sync {
 /// File-based audit sink.
 pub struct FileAuditSink {
     writer: Mutex<Option<BufWriter<File>>>,
+    // Kept with the sink so its file is named in a debugger; the writes go through `writer`.
     #[allow(dead_code)]
     path: PathBuf,
 }
@@ -168,7 +169,9 @@ impl AuditLogger {
         }
         for sink in &self.sinks {
             if let Err(e) = sink.write(event) {
-                eprintln!("[AUDIT] Failed to write audit event: {e}");
+                // The event itself is not repeated here: it names the account, and this line
+                // may end up in a log file.
+                tracing::warn!(error = %e, "failed to write an audit event");
             }
         }
     }

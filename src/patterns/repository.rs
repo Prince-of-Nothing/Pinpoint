@@ -294,11 +294,6 @@ mod postgres_impl {
             Ok(Self { pool })
         }
 
-        #[allow(dead_code)]
-        pub fn from_pool(pool: sqlx::PgPool) -> Self {
-            Self { pool }
-        }
-
         fn block_on<T, F>(&self, fut: F) -> RepositoryResult<T>
         where
             F: Future<Output = RepositoryResult<T>> + Send,
@@ -861,7 +856,10 @@ mod tests {
         let repo = std::sync::Arc::new(InMemoryRepository::new());
         let poisoner = repo.clone();
         let _ = std::thread::spawn(move || {
-            let _guard = poisoner.users.lock().unwrap();
+            let _guard = poisoner
+                .users
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             panic!("poison the users lock");
         })
         .join();

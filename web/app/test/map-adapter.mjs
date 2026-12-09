@@ -252,7 +252,7 @@ try {
   let puppeteer = null;
   if (!STATIC_ONLY) {
     try {
-      puppeteer = require("puppeteer");
+      puppeteer = require("puppeteer-core");
     } catch {
       console.log(
         "SKIP  browser: puppeteer is not installed (set NODE_PATH or run --static-only)",
@@ -266,7 +266,7 @@ try {
     browserRan = true;
     mkdirSync(path.dirname(SCREENSHOT), { recursive: true });
 
-    const browser = await puppeteer.launch({
+    const browser = await puppeteer.launch({ executablePath: process.env.PINPOINT_BROWSER_PATH || undefined,
       headless: true,
       args: [
         "--no-sandbox",
@@ -292,10 +292,16 @@ try {
       page.on("console", (message) => {
         if (message.type() === "error") consoleErrors.push(message.text());
       });
+      const abortedRequests = [];
       page.on("requestfailed", (request) => {
-        failedRequests.push(
-          `${request.url()} (${request.failure()?.errorText ?? "unknown"})`,
-        );
+        const reason = request.failure()?.errorText ?? "unknown";
+        // MapLibre cancels a range read that the view no longer needs. That is the page's own
+        // choice, not a failed load, so it is reported but does not fail the check.
+        if (reason === "net::ERR_ABORTED") {
+          abortedRequests.push(request.url());
+          return;
+        }
+        failedRequests.push(`${request.url()} (${reason})`);
       });
       page.on("request", (request) => {
         const url = request.url();

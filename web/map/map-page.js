@@ -70,6 +70,7 @@
     const mapsProgress = document.getElementById("maps-progress");
     const mapsProgressText = document.getElementById("maps-progress-text");
     const mapsProgressBar = document.getElementById("maps-progress-bar");
+    const mapsCancel = document.getElementById("maps-cancel");
     const mapsError = document.getElementById("maps-error");
     const onlineToggle = document.getElementById("online-map");
     const onlineError = document.getElementById("online-error");
@@ -747,6 +748,37 @@
       }
     }
 
+    async function cancelRegionDownload() {
+      mapsCancel.disabled = true;
+      mapsCancel.textContent = "Cancelling…";
+      actionError = "";
+      mapsError.hidden = true;
+      try {
+        const response = await fetch("/map/offline/cancel", {
+          method: "POST",
+          cache: "no-store",
+          headers: {
+            Accept: "application/json",
+            [MAP_TOKEN_HEADER]: mapToken,
+          },
+        });
+        // 409 means the job already ended, so the next poll shows that.
+        if (response.status !== 202 && response.status !== 409) {
+          throw new Error(`Cancel failed (HTTP ${response.status}).`);
+        }
+        schedulePoll(POLL_MS);
+      } catch (error) {
+        mapsCancel.disabled = false;
+        mapsCancel.textContent = "Cancel download";
+        actionError = error?.message || "The download could not be cancelled.";
+        mapsError.hidden = false;
+        mapsError.textContent = actionError;
+        mapsPanel.dataset.state = "error";
+      }
+    }
+
+    mapsCancel.addEventListener("click", () => void cancelRegionDownload());
+
     function markRegionInstalled(regionId) {
       const region = catalogRegions.find((entry) => entry.id === regionId);
       if (!region) return;
@@ -798,6 +830,7 @@
       if (running) {
         const label = region?.name || regionId || "Offline map";
         mapsProgress.hidden = false;
+        mapsCancel.hidden = false;
         mapsProgressText.textContent = `${phase || "Downloading"} ${label} · ${formatBytes(done)} of ${formatBytes(expected)}`;
         mapsProgressBar.max = Math.max(1, expected);
         mapsProgressBar.value = Math.min(expected || 1, done);
@@ -805,6 +838,9 @@
       } else {
         mapsProgress.hidden = true;
         mapsProgressBar.value = 0;
+        mapsCancel.hidden = true;
+        mapsCancel.disabled = false;
+        mapsCancel.textContent = "Cancel download";
       }
 
       const statusError = String(pack.error || graph.error || "");
@@ -1039,7 +1075,11 @@
 
     async function refreshFriends() {
       try {
-        const response = await fetch("/map/friends", { cache: "no-store" });
+        // The list names friends and their coordinates, so the read carries the launch token (M5).
+        const response = await fetch("/map/friends", {
+          cache: "no-store",
+          headers: { [MAP_TOKEN_HEADER]: mapToken },
+        });
         if (!response.ok) return;
         const list = await response.json();
         friendList = Array.isArray(list) ? list : [];

@@ -39,45 +39,112 @@ fn hash_session_id(raw: &str) -> String {
 /// the docs show how to tighten it (30 min) for a public host.
 const DEFAULT_IDLE_MINUTES: i64 = 120;
 
-fn idle_minutes_from(value: Option<&str>) -> i64 {
-    value
-        .and_then(|v| v.trim().parse::<i64>().ok())
-        .filter(|m| *m > 0)
-        .unwrap_or(DEFAULT_IDLE_MINUTES)
+/// Longest idle timeout a deployment may set: one year.
+const MAX_IDLE_MINUTES: i64 = 525_600;
+
+/// Absolute session ceiling in days when `PINPOINT_SESSION_MAX_DAYS` is unset.
+const DEFAULT_MAX_DAYS: i64 = 30;
+
+/// Longest absolute ceiling a deployment may set: ten years.
+const MAX_MAX_DAYS: i64 = 3_650;
+
+/// Read `PINPOINT_SESSION_IDLE_MINUTES`. Unset or blank keeps the default. Any other
+/// value must be a whole number of minutes in range, so a typo cannot quietly leave a
+/// longer timeout in force. `validate_security_env` runs this check before the server starts.
+pub(super) fn parse_idle_minutes(value: Option<&str>) -> Result<i64, String> {
+    parse_bounded(
+        value,
+        "PINPOINT_SESSION_IDLE_MINUTES",
+        "minutes",
+        DEFAULT_IDLE_MINUTES,
+        MAX_IDLE_MINUTES,
+    )
+}
+
+/// Read `PINPOINT_SESSION_MAX_DAYS`, under the same rules as the idle timeout.
+pub(super) fn parse_max_days(value: Option<&str>) -> Result<i64, String> {
+    parse_bounded(
+        value,
+        "PINPOINT_SESSION_MAX_DAYS",
+        "days",
+        DEFAULT_MAX_DAYS,
+        MAX_MAX_DAYS,
+    )
+}
+
+fn parse_bounded(
+    value: Option<&str>,
+    name: &str,
+    unit: &str,
+    default: i64,
+    max: i64,
+) -> Result<i64, String> {
+    let Some(raw) = value.map(str::trim).filter(|raw| !raw.is_empty()) else {
+        return Ok(default);
+    };
+    match raw.parse::<i64>() {
+        Ok(number) if (1..=max).contains(&number) => Ok(number),
+        _ => Err(format!(
+            "{name} must be a whole number of {unit} from 1 to {max}, got {raw:?}. Unset it to use the default of {default}."
+        )),
+    }
 }
 
 fn session_ttl() -> ChronoDuration {
     let value = std::env::var("PINPOINT_SESSION_IDLE_MINUTES").ok();
-    ChronoDuration::minutes(idle_minutes_from(value.as_deref()))
+    // The server refuses to start on a bad value, so the default only applies to a
+    // process that never read the setting.
+    ChronoDuration::minutes(parse_idle_minutes(value.as_deref()).unwrap_or(DEFAULT_IDLE_MINUTES))
 }
 
 #[cfg(test)]
 mod idle_timeout_tests {
-    use super::{idle_minutes_from, DEFAULT_IDLE_MINUTES};
+    use super::{parse_idle_minutes, parse_max_days, DEFAULT_IDLE_MINUTES, DEFAULT_MAX_DAYS};
 
     #[test]
     fn the_default_idle_timeout_is_two_hours() {
         assert_eq!(DEFAULT_IDLE_MINUTES, 120);
-        assert_eq!(idle_minutes_from(None), 120);
+        assert_eq!(parse_idle_minutes(None), Ok(120));
+        assert_eq!(parse_idle_minutes(Some("   ")), Ok(120), "blank is unset");
     }
 
     #[test]
-    fn a_configured_value_overrides_the_default_and_bad_values_fall_back() {
-        assert_eq!(idle_minutes_from(Some(" 30 ")), 30);
-        assert_eq!(idle_minutes_from(Some("0")), 120, "zero is not a timeout");
-        assert_eq!(idle_minutes_from(Some("soon")), 120);
+    fn a_configured_value_overrides_the_default() {
+        assert_eq!(parse_idle_minutes(Some(" 30 ")), Ok(30));
+    }
+
+    #[test]
+    fn a_bad_idle_value_is_refused_and_never_replaced_by_the_default() {
+        for bad in [
+            "0",
+            "-5",
+            "soon",
+            "30m",
+            "1.5",
+            "525601",
+            "99999999999999999999",
+        ] {
+            let error = parse_idle_minutes(Some(bad)).expect_err(bad);
+            assert!(error.contains("PINPOINT_SESSION_IDLE_MINUTES"), "{error}");
+        }
+    }
+
+    #[test]
+    fn the_absolute_ceiling_follows_the_same_rules() {
+        assert_eq!(DEFAULT_MAX_DAYS, 30);
+        assert_eq!(parse_max_days(None), Ok(30));
+        assert_eq!(parse_max_days(Some("7")), Ok(7));
+        assert!(parse_max_days(Some("0")).is_err());
+        assert!(parse_max_days(Some("3651")).is_err());
+        assert!(parse_max_days(Some("a month")).is_err());
     }
 }
 
 /// Absolute ceiling for a session, independent of activity.
 /// `PINPOINT_SESSION_MAX_DAYS` overrides it; defaults to 30 days.
 fn session_max_lifetime() -> ChronoDuration {
-    let days = std::env::var("PINPOINT_SESSION_MAX_DAYS")
-        .ok()
-        .and_then(|v| v.trim().parse::<i64>().ok())
-        .filter(|d| *d > 0)
-        .unwrap_or(30);
-    ChronoDuration::days(days)
+    let value = std::env::var("PINPOINT_SESSION_MAX_DAYS").ok();
+    ChronoDuration::days(parse_max_days(value.as_deref()).unwrap_or(DEFAULT_MAX_DAYS))
 }
 
 /// Idle timeout in seconds, for the auth response's `expires_in` hint.

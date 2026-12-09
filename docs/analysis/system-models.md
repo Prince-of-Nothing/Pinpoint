@@ -393,7 +393,7 @@ flowchart TB
 
 | Use case | Code | Test |
 |---|---|---|
-| UC-01..03 | `src/server/auth_handlers.rs`, `src/server/state/sessions.rs` | `tests/router_probe.rs`, `tests/auth_password.rs` |
+| UC-01..03 | `src/server/auth_handlers/`, `src/server/state/sessions.rs` | `tests/router_probe.rs`, `tests/auth_password.rs` |
 | UC-06 | `src/server/users_handlers.rs` | `tests/router_probe.rs` |
 | UC-07..10 | `src/server/locations_handlers.rs` | `tests/location_consent.rs` |
 | UC-11..13 | `src/server/locations_handlers.rs` | `tests/today.rs` |

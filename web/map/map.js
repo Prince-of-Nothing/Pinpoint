@@ -478,7 +478,14 @@ export function createMap({
   }
 
   function applyTheme() {
-    if (!map || !map.isStyleLoaded()) return;
+    if (!map) return;
+    if (!map.isStyleLoaded()) {
+      // A source or layer added after load (the friend pins) makes the style report "not
+      // loaded" for a moment. Apply the theme once the map is idle, so the basemap never stays
+      // light in dark mode.
+      map.once("idle", applyTheme);
+      return;
+    }
     for (const [layerId, [property, value]] of Object.entries(THEME_PAINT[theme])) {
       if (map.getLayer(layerId)) map.setPaintProperty(layerId, property, value);
     }

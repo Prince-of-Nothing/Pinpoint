@@ -447,6 +447,8 @@ export function initSharing({ api, setStatus, getUser, onChanged }) {
       close();
       return;
     }
+    // Stopping is one tap on "Stop sharing", so ask first, as saving a wider share does.
+    if (!window.confirm("Stop sharing this location? Your friend stops seeing it now. You can start sharing again later.")) return;
     try {
       await api(`/api/v1/locations/shares/${current.id}`, { method: "DELETE" });
       setStatus("Sharing revoked.");

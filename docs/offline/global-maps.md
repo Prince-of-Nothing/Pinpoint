@@ -53,7 +53,10 @@ How the app gets a pack:
    `packs/<region>/.<name>.part`; the server checks transfer length and SHA-256,
    decompresses if needed, checks installed length and SHA-256, then atomically
    renames. A bad or partial file is deleted and never replaces a working one.
-4. `GET /map/offline/status` reports the one active job and its `region`.
+4. `POST /map/offline/cancel` stops the active job (202; 409 if none is running).
+   Files already installed stay. The file in progress is deleted, and its
+   status goes back to not installed without an error.
+5. `GET /map/offline/status` reports the one active job and its `region`.
    `GET /map/config` returns the active region's PMTiles URL, graph URL, bbox
    and installed regions; with no pack it uses the bundled Monaco fixture.
    `/packs/:region/:name` serves installed files with Range support.

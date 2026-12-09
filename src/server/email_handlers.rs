@@ -100,6 +100,11 @@ pub async fn request_change(
             "This account signs in without a password, so its email cannot change here.",
         );
     };
+    // Guesses at the current password are counted before any is checked (M4).
+    if let Some(refused) = super::auth_handlers::password_check_throttled(&state, cu.user_id).await
+    {
+        return refused;
+    }
     if current_password.is_empty()
         || !crate::security::password::verify_password(current_password, hash)
     {
@@ -116,6 +121,10 @@ pub async fn request_change(
         );
     }
     if user.mfa_enabled {
+        // Authenticator-code guesses share the sign-in limit, counted before any is checked.
+        if let Some(refused) = super::auth_handlers::mfa_code_throttled(&state, cu.user_id).await {
+            return refused;
+        }
         let now = chrono::Utc::now().timestamp() as u64;
         let Some((Some(secret), _, last_step)) = mfa_state(&state, cu.user_id).await else {
             return error_with_status(

@@ -180,10 +180,10 @@ impl super::PinpointAppUI {
         sheet: &mut ShareSheet,
         compact: bool,
     ) -> ShareSheetOutcome {
-        let panel = theme::PANEL.gamma_multiply(0.98);
-        let border = theme::BORDER;
-        let muted = theme::MUTED;
-        let accent = theme::ACCENT;
+        let panel = theme::panel_col().gamma_multiply(0.98);
+        let border = theme::border_col();
+        let muted = theme::muted_col();
+        let accent = theme::accent_col();
         let mut save = false;
         let mut stop = false;
         let mut close = false;
@@ -203,38 +203,23 @@ impl super::PinpointAppUI {
                 } else {
                     380.0
                 });
-                egui::Frame::new()
-                    .fill(panel)
-                    .stroke(egui::Stroke::new(1.0_f32, border))
-                    .corner_radius(egui::CornerRadius::same(12))
-                    .inner_margin(egui::Margin::same(12))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(format!("Share with {}", sheet.friend_name))
-                                    .size(17.0)
-                                    .strong(),
-                            );
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    let close_button = ui.button("×");
-                                    if close_button.clicked() {
-                                        close = true;
-                                    }
-                                    close_id = Some(close_button.id);
-                                    ui.memory_mut(|memory| {
-                                        memory.interested_in_focus(
-                                            close_button.id,
-                                            close_button.layer_id,
-                                        );
-                                    });
-                                },
-                            );
-                        });
+                let friend_name = sheet.friend_name.clone();
+                let close_button = theme::sheet_frame(
+                    ui,
+                    theme::sheet_corners(),
+                    panel,
+                    border,
+                    |ui| {
+                        ui.label(
+                            RichText::new(format!("Share with {}", friend_name))
+                                .size(crate::ui::tokens::type_scale::BODY_LG)
+                                .strong(),
+                        );
+                    },
+                    |ui| {
                         ui.label(
                             RichText::new("Only what you allow below is shared with this friend.")
-                                .size(11.0)
+                                .size(crate::ui::tokens::type_scale::CAPTION)
                                 .color(muted),
                         );
                         ui.add_space(6.0);
@@ -301,23 +286,30 @@ impl super::PinpointAppUI {
                             }
                         });
                         ui.add_space(6.0);
-                        ui.label(RichText::new(&sheet.incoming).size(11.0).color(muted));
+                        ui.label(
+                            RichText::new(&sheet.incoming)
+                                .size(crate::ui::tokens::type_scale::CAPTION)
+                                .color(muted),
+                        );
                         ui.add_space(6.0);
                         ui.horizontal_wrapped(|ui| {
-                            let save_button = ui.button("Save sharing");
+                            let save_button =
+                                theme::button(ui, "Save sharing", theme::ButtonVariant::Primary);
                             if save_button.clicked() {
                                 save = true;
                             }
                             save_id = Some(save_button.id);
-                            let stop_button = ui.add_enabled(
-                                sheet.share_id.is_some(),
-                                egui::Button::new("Stop sharing"),
-                            );
+                            let stop_button = ui
+                                .add_enabled_ui(sheet.share_id.is_some(), |ui| {
+                                    theme::button(ui, "Stop sharing", theme::ButtonVariant::Danger)
+                                })
+                                .inner;
                             if stop_button.clicked() {
                                 stop = true;
                             }
                             stop_id = Some(stop_button.id);
-                            if ui.button("Close").clicked() {
+                            if theme::button(ui, "Close", theme::ButtonVariant::Secondary).clicked()
+                            {
                                 close = true;
                             }
                         });
@@ -326,10 +318,18 @@ impl super::PinpointAppUI {
                                 "Currently: {}",
                                 if sheet.enabled { "sharing" } else { "paused" }
                             ))
-                            .size(12.0)
+                            .size(crate::ui::tokens::type_scale::CAPTION)
                             .color(accent),
                         );
-                    });
+                    },
+                );
+                if close_button.clicked() {
+                    close = true;
+                }
+                close_id = Some(close_button.id);
+                ui.memory_mut(|memory| {
+                    memory.interested_in_focus(close_button.id, close_button.layer_id);
+                });
             });
 
         ShareSheetOutcome {

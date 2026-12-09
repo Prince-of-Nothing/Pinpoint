@@ -29,9 +29,10 @@ cargo run --bin pinpoint-server
 ```
 
 - With Compose, Postgres has no host port by default. To run the server natively against the Compose database, start it with `docker compose -f docker-compose.yml -f docker-compose.dev-db.yml up -d db`, which publishes it on `127.0.0.1:5432` only.
-- Migrations v1-24 are applied at startup, by each service as its own role. A role that does not own a table skips the statements whose index or column already exists and leaves the rest to the table's owner; a migration stays unrecorded, with a log line, until that owner's service has finished it.
+- Migrations v1-25 are applied at startup, by each service as its own role. A role that does not own a table skips the statements whose index or column already exists and leaves the rest to the table's owner; a migration stays unrecorded, with a log line, until that owner's service has finished it.
 - Sessions become PostgreSQL-authoritative: every authenticated `/api/` request reads the session row, so a revocation on another replica takes effect on the next request.
-- Session lifetime: `PINPOINT_SESSION_IDLE_MINUTES` and `PINPOINT_SESSION_MAX_DAYS` (default 30). The compose stack sets the idle limit to 30 minutes unless `.env` says otherwise; the server on its own defaults to 120 minutes.
+- Session lifetime: `PINPOINT_SESSION_IDLE_MINUTES` and `PINPOINT_SESSION_MAX_DAYS` (default 30). The compose stack sets the idle limit to 30 minutes unless `.env` says otherwise; the server on its own defaults to 120 minutes. A malformed value, such as `soon`, `0` or a limit past one year (idle) or ten years (absolute), stops the server at startup and names the variable. It never falls back to the default. The same holds for `TRUST_PROXY` (accepts `1`, `true`, `yes`, `0`, `false`, `no`, or unset) and `DATA_ENCRYPTION_KEY`.
+- Database pool, per service: `PINPOINT_DB_MAX_CONNECTIONS` (default 10, from 1 to 200), `PINPOINT_DB_ACQUIRE_TIMEOUT_SECS` (default 5, from 1 to 300) and `PINPOINT_DB_STATEMENT_TIMEOUT_MS` (default 0, no limit; up to one hour). Each new connection applies the statement limit, so a runaway query ends with an error. The migrate and admin tools keep their own small pools.
 - The private trail is pruned hourly after 7 days.
 
 ## 3. Full stack with Docker Compose
@@ -91,6 +92,8 @@ powershell -ExecutionPolicy Bypass -File scripts/restore-db.ps1 `
 The restore script checks the `PGDMP` archive header and runs `pg_restore --clean --if-exists --no-owner`, which **replaces the current objects**. Stop the application services first, rehearse on a disposable database, and keep the passphrase stored separately from the backups. The restore script also accepts a `.dump.enc` file copied out of the `db-backup` volume.
 
 ## 4. Production checklist
+
+The hardening checklist in [`docs/SECURITY.md`](SECURITY.md) is the one list of what must be true before a public deployment. The steps below are the operator's part of it.
 
 - Use the `public` profile above (Caddy terminates TLS and the gateway trusts only its forwarding headers) and enable HSTS at the proxy. HTTPS sessions use `__Host-pinpoint_session` with `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/` and no `Domain`.
 - Set `DATABASE_URL` to a managed Postgres instance; enable backups and monitoring. The server applies migrations.
@@ -164,6 +167,18 @@ cargo audit
 - `tests/contract.rs` pins the wire contract; `tests/router_probe.rs` pins routes, authorization, headers and the security behaviors.
 - Manual smoke: register two accounts, send and accept a friend request, start a share, publish, read the friend location, revoke it, then verify the friend location disappears.
 - Never commit secrets or real user data; tests use fictional `@example.invalid` accounts.
+
+## Release checklist
+
+Use this for each release. The workflow `.github/workflows/release.yml` does the publishing; this
+list is what has to be true before the merge.
+
+1. On `Beta`, the verification commands above are green, and the Postgres tests have been run by hand (see `docs/TESTING.md`), because no CI job runs them.
+2. Move the `[Unreleased]` entries of `CHANGELOG.md` under a new `## [X.Y.Z] - date` heading, and set `version` in `Cargo.toml` to `X.Y.Z`. That is the release commit, flagged `[RELEASE] vX.Y.Z`.
+3. Check the version metadata: `pwsh -File scripts/check-release.ps1 -SkipHealth -SkipApk` must exit 0. Against a running server and a built APK, run it without the skip switches, with `-Base` and `-Apk`.
+4. Open one pull request from `Beta` to `main` with the `[RELEASE] vX.Y.Z` title, and merge it with a merge commit, not a squash.
+5. The merge runs `release.yml`. It reads the version from `Cargo.toml`, builds and signs the Android APKs, runs `check-release.ps1 -Apk` against the APK it built, and tags `vX.Y.Z` and publishes the release when that version has no tag yet. A version that already has a tag publishes nothing. Do not tag by hand.
+6. Check the release page: the assets, the notes and the version. The weekly browser checks run on their own schedule and are not part of the release gate.
 
 ## 9. Honest limitations
 

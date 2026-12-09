@@ -346,11 +346,11 @@ impl DiagnosticsBackend for FailoverBackend {
 }
 
 impl MfaBackend for FailoverBackend {
-    fn mfa_enroll<'a>(&'a self) -> BackendFuture<'a, (String, String)> {
+    fn mfa_enroll<'a>(&'a self, password: &'a str) -> BackendFuture<'a, (String, String)> {
         Box::pin(async move {
             self.try_all("mfa_enroll", |b| {
                 let b = b.clone();
-                async move { b.mfa_enroll().await }
+                async move { b.mfa_enroll(password).await }
             })
             .await
         })
@@ -391,7 +391,7 @@ impl super::LiveBackend for FailoverBackend {
     fn open_event_stream<'a>(
         &'a self,
         path: &'a str,
-    ) -> super::BackendFuture<'a, reqwest::Response> {
+    ) -> super::BackendFuture<'a, super::EventStream> {
         Box::pin(async move {
             self.try_all("open_event_stream", |b| {
                 let b = b.clone();

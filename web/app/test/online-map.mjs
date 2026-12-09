@@ -338,7 +338,7 @@ try {
   let puppeteer = null;
   if (!STATIC_ONLY) {
     try {
-      puppeteer = require("puppeteer");
+      puppeteer = require("puppeteer-core");
     } catch {
       console.log(
         "SKIP  browser: puppeteer is not installed (set NODE_PATH or run --static-only)",
@@ -350,7 +350,7 @@ try {
 
   if (puppeteer) {
     browserRan = true;
-    const browser = await puppeteer.launch({
+    const browser = await puppeteer.launch({ executablePath: process.env.PINPOINT_BROWSER_PATH || undefined,
       headless: true,
       args: [
         "--no-sandbox",

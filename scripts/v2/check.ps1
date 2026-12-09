@@ -25,6 +25,24 @@ $script:failed = @()
 $script:skipped = @()
 $script:passed = @()
 
+# The browser tests drive an installed browser through puppeteer-core, which downloads no
+# Chromium. Unless the environment names one, use the first installed Brave, Chrome or Edge, and
+# find puppeteer-core in data/web-tools.
+if (-not $env:PINPOINT_BROWSER_PATH) {
+    $browserCandidates = @(
+        (Join-Path $env:ProgramFiles "BraveSoftware\Brave-Browser\Application\brave.exe"),
+        (Join-Path ${env:ProgramFiles(x86)} "BraveSoftware\Brave-Browser\Application\brave.exe"),
+        (Join-Path $env:ProgramFiles "Google\Chrome\Application\chrome.exe"),
+        (Join-Path $env:ProgramFiles "Microsoft\Edge\Application\msedge.exe")
+    )
+    $foundBrowser = $browserCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($foundBrowser) { $env:PINPOINT_BROWSER_PATH = $foundBrowser }
+}
+$webTools = Join-Path $root "data\web-tools\node_modules"
+if (Test-Path $webTools) {
+    $env:NODE_PATH = if ($env:NODE_PATH) { "$webTools;$env:NODE_PATH" } else { $webTools }
+}
+
 function Write-Section([string]$Name) {
     Write-Host ""
     Write-Host "=== $Name ==="
@@ -72,6 +90,37 @@ function Invoke-Cargo {
     }
 }
 
+# Deletes the Pinpoint package's own build outputs from the gate's target directory, so the
+# tests link a fresh build. Cargo once kept linking an older build of this package (the sign-in
+# limit tests then ran pre-M3 code), and the failures looked like real regressions. Only the
+# package's artifacts go; external crates stay cached, so the rebuild is just this package.
+# Refuses to run while cargo or rustc is active, since a removed file could be in use.
+function Clear-StalePinpointBuilds {
+    if (Get-Process -Name cargo, rustc -ErrorAction SilentlyContinue) {
+        throw "cargo or rustc is running; stop it before the gate clears stale Pinpoint builds"
+    }
+    $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root "target" }
+    foreach ($buildProfile in @("debug", "release")) {
+        $base = Join-Path $target $buildProfile
+        if (-not (Test-Path $base)) { continue }
+        $removed = 0
+        foreach ($folder in @("deps", ".fingerprint", "incremental", "build")) {
+            $dir = Join-Path $base $folder
+            if (-not (Test-Path $dir)) { continue }
+            Get-ChildItem -LiteralPath $dir -Filter "*pinpoint*" -Force -ErrorAction SilentlyContinue |
+                ForEach-Object {
+                    # An entry can vanish between the listing and the removal (a compiler's temp file),
+                    # and that is not a failure: the goal is only that it is gone.
+                    Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+                    $removed++
+                }
+        }
+        Write-Host "cleared $removed Pinpoint build entries from $base"
+    }
+    # Clear any exit code left by an earlier native command, so the step is judged on its own.
+    $global:LASTEXITCODE = 0
+}
+
 function Assert-TestFile([string]$RelativePath) {
     $path = Join-Path $root $RelativePath
     if (-not (Test-Path $path)) {
@@ -98,6 +147,10 @@ if (-not $env:NODE_PATH) {
 }
 
 if (-not $SkipRust) {
+    # Four parallel jobs, not one per core: on the owner's 12-core PC a full parallel build exhausted
+    # the paging file mid-link (os error 1455), and rustc then reported false type errors.
+    if (-not $env:CARGO_BUILD_JOBS) { $env:CARGO_BUILD_JOBS = "4" }
+    Invoke-GateStep "Clear stale Pinpoint builds" { Clear-StalePinpointBuilds }
     Invoke-GateStep "Rust format" { Invoke-Cargo $root @("fmt", "--all", "--", "--check") }
     Invoke-GateStep "Rust clippy" { Invoke-Cargo $root @("clippy", "--all-targets", "--", "-D", "warnings") }
     Invoke-GateStep "Rust build" { Invoke-Cargo $root @("build", "--locked") }

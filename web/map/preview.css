@@ -509,6 +509,26 @@ main {
   accent-color: var(--accent);
 }
 
+.maps-progress__cancel {
+  margin-top: 7px;
+  padding: 5px 9px;
+  border: 1px solid var(--panel-border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: 600 11px/1.2 ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.maps-progress__cancel[hidden] {
+  display: none;
+}
+
+.maps-progress__cancel:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 /* Compact offline-pack card. It only talks to the local map server and never
    fetches a release asset from the page itself. */
 .offline-panel {

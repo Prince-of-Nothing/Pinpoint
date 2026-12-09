@@ -39,11 +39,13 @@ function New-VerifyFixture {
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
 
     $repo = Resolve-Path (Join-Path $PSScriptRoot "../../..")
+    # A CARGO_TARGET_DIR override moves the build output, so look there first.
+    $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repo "target" }
     $bin = @(
-        (Join-Path $repo "target/debug/pinpoint-offline-index.exe"),
-        (Join-Path $repo "target/debug/pinpoint-offline-index"),
-        (Join-Path $repo "target/release/pinpoint-offline-index.exe"),
-        (Join-Path $repo "target/release/pinpoint-offline-index")
+        (Join-Path $targetDir "debug/pinpoint-offline-index.exe"),
+        (Join-Path $targetDir "debug/pinpoint-offline-index"),
+        (Join-Path $targetDir "release/pinpoint-offline-index.exe"),
+        (Join-Path $targetDir "release/pinpoint-offline-index")
     ) | Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $bin) {
         throw "offline index binary not found; run cargo build --features offline-build --bin pinpoint-offline-index"
@@ -60,7 +62,10 @@ function New-VerifyFixture {
     $tileDir = Join-Path $Dir "valhalla_tiles/0/000/000"
     New-Item -ItemType Directory -Force -Path $tileDir | Out-Null
     Set-Content -Path (Join-Path $tileDir "000.gph") -Value "gph" -NoNewline
-    & tar -cf $tar -C $Dir "valhalla_tiles"
+    # Run tar from inside the folder with a plain name: GNU tar (first on PATH with Git for
+    # Windows) reads a "C:" in an argument as a remote host and fails on an absolute path.
+    Push-Location $Dir
+    try { & tar -cf "moldova-valhalla.tar" "valhalla_tiles" } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw "fixture tar failed" }
 
     $graph = Join-Path $Dir "moldova.graph.bin"

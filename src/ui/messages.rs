@@ -10,7 +10,12 @@ use eframe::egui::{self, RichText};
 
 impl PinpointAppUI {
     pub fn draw_messages_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let pending = self.messages.draft_restore.lock().unwrap().take();
+        let pending = self
+            .messages
+            .draft_restore
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         restore_message_draft(&mut self.messages.draft, pending);
         if !self.messages.loaded {
             self.messages.loaded = true;
@@ -48,7 +53,9 @@ impl PinpointAppUI {
 
         let (conversations, peer, messages, unread) = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (
                 data.message_conversations.clone(),
                 data.message_peer.clone(),
@@ -92,8 +99,8 @@ impl PinpointAppUI {
             if unread > 0 {
                 ui.label(
                     RichText::new(format!("{unread} unread"))
-                        .size(12.0)
-                        .color(theme::ACCENT),
+                        .size(crate::ui::tokens::type_scale::CAPTION)
+                        .color(theme::accent_col()),
                 );
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -123,16 +130,19 @@ impl PinpointAppUI {
                     } else {
                         conversation.full_name.clone()
                     };
-                    let button =
-                        egui::Button::new(RichText::new(label).size(14.0).color(theme::TEXT))
-                            .fill(if conversation.unread > 0 {
-                                theme::PANEL_2
-                            } else {
-                                theme::PANEL
-                            })
-                            .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
-                            .corner_radius(egui::CornerRadius::same(10))
-                            .min_size(egui::vec2(ui.available_width(), 44.0));
+                    let button = egui::Button::new(
+                        RichText::new(label)
+                            .size(crate::ui::tokens::type_scale::LABEL)
+                            .color(theme::text_col()),
+                    )
+                    .fill(if conversation.unread > 0 {
+                        theme::panel2_col()
+                    } else {
+                        theme::panel_col()
+                    })
+                    .stroke(egui::Stroke::new(1.0_f32, theme::border_col()))
+                    .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
+                    .min_size(egui::vec2(ui.available_width(), 44.0));
                     if ui.add(button).clicked() {
                         self.select_message_friend(conversation.user_id, ctx);
                     }
@@ -173,7 +183,12 @@ impl PinpointAppUI {
         }
         let my_id = {
             let data = self.app.data();
-            let id = data.lock().unwrap().user.as_ref().map(|user| user.id);
+            let id = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .user
+                .as_ref()
+                .map(|user| user.id);
             id
         };
         let my_bundle = self.app.message_public_bundle();
@@ -186,7 +201,9 @@ impl PinpointAppUI {
             if let Some(safety) = safety {
                 let state = {
                     let data = self.app.data();
-                    let data = data.lock().unwrap();
+                    let data = data
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     data.safety_state(peer.user_id, &safety)
                 };
                 // The number lives behind the "i" button, so the thread keeps
@@ -206,12 +223,20 @@ impl PinpointAppUI {
                     }
                     match state {
                         SafetyState::Verified => {
-                            ui.label(RichText::new("Verified").size(12.0).color(theme::SUCCESS));
+                            ui.label(
+                                RichText::new("Verified")
+                                    .size(crate::ui::tokens::type_scale::CAPTION)
+                                    .color(theme::success_col()),
+                            );
                         }
                         SafetyState::Changed => {
                             // A changed key is a warning, so it reads in the danger colour
                             // beside the header, not only inside the info window.
-                            ui.label(RichText::new("Key changed").size(12.0).color(theme::DANGER));
+                            ui.label(
+                                RichText::new("Key changed")
+                                    .size(crate::ui::tokens::type_scale::CAPTION)
+                                    .color(theme::danger_col()),
+                            );
                         }
                         SafetyState::Unverified => {}
                     }
@@ -260,14 +285,14 @@ impl PinpointAppUI {
                         .as_deref()
                         .unwrap_or("Unable to decrypt this message (the key changed).");
                     let fill = if message.mine {
-                        theme::ACCENT
+                        theme::accent_col()
                     } else {
-                        theme::PANEL_2
+                        theme::panel2_col()
                     };
                     let ink = if message.mine {
-                        theme::ACCENT_INK
+                        theme::accent_ink_col()
                     } else {
-                        theme::TEXT
+                        theme::text_col()
                     };
                     let layout = if message.mine {
                         egui::Layout::right_to_left(egui::Align::TOP)
@@ -280,27 +305,37 @@ impl PinpointAppUI {
                             .stroke(if message.mine {
                                 egui::Stroke::NONE
                             } else {
-                                egui::Stroke::new(1.0_f32, theme::BORDER)
+                                egui::Stroke::new(1.0_f32, theme::border_col())
                             })
                             .shadow(if message.mine {
                                 egui::Shadow::NONE
                             } else {
                                 theme::card_shadow()
                             })
-                            .corner_radius(egui::CornerRadius::same(16))
+                            .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
                             .inner_margin(egui::Margin::symmetric(14, 10))
                             .show(ui, |ui| {
                                 ui.set_max_width((ui.available_width() * 0.72).max(180.0));
-                                ui.label(RichText::new(text).size(14.0).color(ink));
+                                ui.label(
+                                    RichText::new(text)
+                                        .size(crate::ui::tokens::type_scale::LABEL)
+                                        .color(ink),
+                                );
                                 let time = format_message_time(&message.created_at);
-                                ui.label(RichText::new(time).size(12.0).color(if message.mine {
-                                    theme::ACCENT_INK
-                                } else {
-                                    theme::MUTED
-                                }));
+                                ui.label(
+                                    RichText::new(time)
+                                        .size(crate::ui::tokens::type_scale::CAPTION)
+                                        .color(if message.mine {
+                                            theme::accent_ink_col()
+                                        } else {
+                                            theme::muted_col()
+                                        }),
+                                );
                                 if message.mine && message.read_at.is_some() {
                                     ui.label(
-                                        RichText::new("Read").size(12.0).color(theme::ACCENT_INK),
+                                        RichText::new("Read")
+                                            .size(crate::ui::tokens::type_scale::CAPTION)
+                                            .color(theme::accent_ink_col()),
                                     );
                                 }
                             });
@@ -366,14 +401,21 @@ impl PinpointAppUI {
     fn peer_safety_state(&self, peer: &MessagePeer) -> Option<SafetyState> {
         let my_id = {
             let data = self.app.data();
-            let id = data.lock().unwrap().user.as_ref().map(|user| user.id);
+            let id = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .user
+                .as_ref()
+                .map(|user| user.id);
             id
         };
         let mine = self.app.message_public_bundle()?;
         let theirs = peer.key.as_ref()?;
         let safety = safety_number(&mine, my_id?, theirs, peer.user_id)?;
         let data = self.app.data();
-        let data = data.lock().unwrap();
+        let data = data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Some(data.safety_state(peer.user_id, &safety))
     }
 
@@ -383,7 +425,9 @@ impl PinpointAppUI {
         self.messages.focus_composer = true;
         {
             let data = self.app.data();
-            let mut data = data.lock().unwrap();
+            let mut data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.message_peer = None;
             data.message_messages.clear();
         }

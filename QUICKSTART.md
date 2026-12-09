@@ -1,217 +1,114 @@
 # Pinpoint — Quick Start
 
-**Release 1.0.0 (2026-11-13).** The web UI has accounts, map, publishing,
-friends, shares and sessions; **web search/routing is not in 1.0.0** (the
-desktop client has it). See [`RELEASE_NOTES.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/RELEASE_NOTES.md) for the
-functional-state matrix and the [roadmap](https://github.com/Prince-of-Nothing/Pinpoint/wiki/Roadmap) for what's next.
+Pinpoint shares locations between friends with explicit, revocable consent: precision,
+expiry and pause are chosen by the person who shares, and the server enforces them.
 
-This guide gets the pure-Rust stack running: API server (`pinpoint-server`) +
-desktop client (`pinpoint-desktop`). The historical Go/Python/Kotlin/web
-prototypes were removed from the working tree; consult git history or
-ADR-0007/0008 if you need them.
+This guide runs the server and the desktop client on one computer. To let friends reach a
+server over the internet, read [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) first. Plain HTTP is
+allowed only on loopback addresses (ADR-0006), so anything else needs HTTPS.
 
-## Overview
+## What you need
 
-Pinpoint is a privacy-first, consent-based location-sharing platform. Friends
-can share their real-time location with explicit, revocable permission.
+- Rust with cargo. Install it from <https://rustup.rs> and check with `cargo --version`.
+- For the demo script: Windows and PowerShell. Other systems can run the server directly (step 2).
+- Optional, for the full stack: Docker (step 5).
 
-### Architecture
+## 1. Get the code
 
-```
-┌──────────────────┐   HTTPS /api/v1   ┌──────────────────────┐
-│  Rust Client     │ ────────────────▶ │   Rust Server        │
-│  (desktop GUI    │                   │   pinpoint-server    │
-│   map-first)     │                   │   (port 8000)        │
-└──────────────────┘                   │                      │
-                                       │   • Auth (login)     │
-                                       │   • Friendships      │
-                                       │   • Location sharing │
-                                       │   • Server-side consent enforcement
-                                       └──────────────────────┘
+```powershell
+git clone https://github.com/Prince-of-Nothing/Pinpoint.git
+cd Pinpoint
 ```
 
-## Prerequisites
+## 2. Start the server
 
-| Component | Version | Purpose |
-|-----------|---------|---------|
-| Rust | 1.70+ | Client + server |
-| Web Browser | Optional | Browse `http://localhost:8000/` health check |
-| Docker / Podman | Optional | Container deployment |
-
-## Step 1: Install Rust
-
-If you don't have Rust installed:
-
-**Windows:**
-1. Download `rustup-init.exe` from https://rustup.rs/
-2. Run the installer
-3. Restart your terminal
-4. Verify: `cargo --version`
-
-**macOS/Linux:**
-```bash
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-```
-
-Verify: `cargo --version` should show 1.70+.
-
-## Step 2: Start the Backend
-
-```bash
+```powershell
 cargo run --bin pinpoint-server
 ```
 
-The backend starts on **http://localhost:8000/** with:
-- No demo accounts are seeded; register an account on the login screen
-- In-memory store (no database needed)
-- Pure-Rust Axum server (`src/server/`, `src/bin/server.rs`)
+The server listens on `http://127.0.0.1:8000`. `BIND_ADDR` changes the address. Without
+`DATABASE_URL` it keeps everything in memory, so a restart loses the data, and it creates no
+accounts. Open <http://127.0.0.1:8000/> in a browser to use the web client, then register.
 
-## Step 3: Open the Desktop Client
+Check that it is up:
 
-The Rust client is GUI (`eframe`). Run it in a second terminal:
-
-```bash
-cargo run -- --backend http://localhost:8000
-```
-
-The map opens immediately; sign in to load friends and publish. The demo
-locations are Alice and Bob around Chișinău, Moldova.
-
-The health check `curl http://localhost:8000/health` returns `{"status":"healthy","version":"1.0.0"}` when the server is up.
-
-### What You Can Do Without Logging In
-
-| Feature | Description |
-|---------|-------------|
-| View map | See demo friend locations with precision indicators |
-| Pan/zoom | Interactive map navigation |
-| Search places | Search for cafés, pharmacies, parks via OpenStreetMap |
-| Navigate | Click "Navigate" to open OpenStreetMap directions in your browser |
-| Open on OSM | Open any location directly on OpenStreetMap.org |
-
-### What Requires Sign-In
-
-Click **Sign in** in the top-right to unlock:
-
-| Feature | Description |
-|---------|-------------|
-| Publish your location | Share your lat/lon with friends |
-| Send friend requests | Add friends by their username |
-| Accept/reject requests | Manage incoming friend requests |
-| Create location shares | Grant friends access to your location (exact/approximate/city) |
-| Pause/resume shares | Temporarily stop sharing without deleting |
-| Admin panel | (administrator role only) |
-
-## Step 4: Invite Friends
-
-Friends don't need to install anything — they can use the web client on their phone:
-
-1. Start the backend on your computer
-2. Find your computer's IP address: `ipconfig` (Windows) or `ifconfig`/`ip addr` (Linux/macOS)
-3. Tell friends to visit: `http://<YOUR-IP>:8000/` on their phone browser
-4. They can sign in and you can send them friend requests
-
-### Finding Your IP Address
-
-**Windows:**
 ```powershell
-ipconfig | findstr IPv4
+Invoke-RestMethod http://127.0.0.1:8000/health
 ```
 
-**macOS/Linux:**
-```bash
-ifconfig | grep inet
-# or
-ip addr show
+The reply is JSON with `status`, `version`, `mode` and `database`. In memory mode `database`
+says `not configured`. If the database is set and unreachable, the reply is 503.
+
+## 3. Or start with demo accounts (Windows)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/demo.ps1
 ```
 
-Look for an address like `192.168.x.x` or `10.x.x.x`.
+The script starts the server on `127.0.0.1:8080` in memory, creates three demo accounts
+(Alice, Bob and Carol, with Alice friends with both), prints the password, and opens the web
+client. Stop the server with `Stop-Process -Name pinpoint-server`. The demo accounts are for
+local use only.
 
-## Step 5: Android App (Optional)
+## 4. Open the desktop client
 
-If you want a native Android app instead of the web client:
+In a second terminal, from the same folder:
 
-### Prerequisites
-- JDK 17
-- Android SDK 35
-- Android Studio (recommended)
-
-### Build
-```bash
-cd mobile
-./gradlew :app:assembleDebug
+```powershell
+cargo run -- --backend http://127.0.0.1:8000
 ```
 
-The APK will be at `app/build/outputs/apk/debug/app-debug.apk`.
+`cargo run` starts `pinpoint-desktop`, the default binary. `--help` lists the options and
+`--version` prints the version. The client shows the map and offers place search, routing,
+bookmarks and offline map packs.
 
-Install on your phone:
-```bash
-adb install app/build/outputs/apk/debug/app-debug.apk
+## 5. The full stack with Docker (optional)
+
+Copy `.env.example` to `.env` and fill in the values the file marks as required. Then:
+
+```powershell
+docker compose up --build -d
 ```
 
-The debug APK points to `http://10.0.2.2:8000/api/v1/` (Android emulator). For a real device, change `API_BASE_URL` to your computer's IP.
+The first boot has manual steps: the least-privilege grants and the cross-domain keys are
+applied by hand, as the database superuser. [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) has
+the full sequence, the HTTPS gateway and the backup steps.
 
-## Step 6: Docker Deployment (Optional)
+## 6. Other devices
 
-If you prefer Docker:
+A phone or a friend's computer cannot reach your loopback server over plain HTTP, and the apps
+refuse plain HTTP to any other address. Use the compose stack behind its HTTPS gateway (step 5).
+Do not open port 8000 on your router. For the Android app, see the Android section of the
+[README](README.md#android-rust-apk).
 
-```bash
-docker compose up --build
+## 7. Check your changes
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo build --locked
+cargo test --locked
 ```
 
-This starts:
-- Go backend on port 8000
-- Web client served via nginx on port 8080
+[`docs/TESTING.md`](docs/TESTING.md) lists every test layer, including the ones that need extra
+setup. Scratch output goes under `data/`, which git ignores.
 
-Access: http://localhost:8080/
+## Security notes
 
-### Docker Compose Profiles
+- Plain HTTP is allowed only on loopback (ADR-0006).
+- Passwords are hashed with Argon2id. Sessions are opaque, and every state-changing request
+  needs the CSRF token.
+- Private notes are encrypted at rest. With a database, the server refuses to start without
+  `DATA_ENCRYPTION_KEY`.
+- The privacy policy at `/privacy` (source: [`web/privacy.html`](web/privacy.html)) and
+  [`docs/PRIVACY.md`](docs/PRIVACY.md) say what is stored and for how long.
 
-| Profile | Purpose |
-|---------|---------|
-| (default) | Go backend + web client |
-| python | Python/FastAPI backend alternative |
+## Getting help
 
-## Troubleshooting
-
-| Problem | Solution |
-|---------|----------|
-| "go: command not found" | Install Go 1.23+ and add to PATH |
-| Backend won't start | Check port 8000 is free: `netstat -ano \| findstr :8000` (Windows) or `lsof -i :8000` (Linux/Mac) |
-| Web client won't load | Make sure backend is running: `curl http://localhost:8000/health` |
-| Can't connect from phone | Ensure firewall allows port 8000; use your computer's IP, not localhost |
-| Login fails | Register a new account. Passwords need at least 8 characters and are case-sensitive. |
-| Map tiles don't load | Internet required for tile loading; attribution is shown per ODbL |
-| Search doesn't work | Nominatim rate limit (1 req/s); wait and try again |
-
-## Security Notes
-
-- ✅ No trackers, no analytics, no advertising SDKs
-- ✅ All consent decisions enforced server-side
-- ✅ Session cookies are HttpOnly, SameSite=Lax
-- ✅ CSRF double-submit on unsafe methods
-- ✅ Plain HTTP only for loopback (production requires HTTPS)
-- ✅ Friend locations are latest-only (no history stored)
-- ✅ Directional consent: sharer controls precision and can revoke anytime
-- ✅ Bookmarks stored on-device only, never synced
-
-## Data & Privacy
-
-| Data | Stored Where | Retention |
-|------|-------------|-----------|
-| Account credentials | Server (hashed) | Until account deletion |
-| Friend locations | Server (latest only) | Overwritten on publish |
-| Bookmarks | Your device only | Until you delete them |
-| Search/route queries | Session only | Not stored |
-
-## Support
-
-- **User Guide:** `docs/USER_GUIDE.md`
-- **Troubleshooting:** `docs/TROUBLESHOOTING.md`
-- **Full Documentation:** [Pinpoint wiki](https://github.com/Prince-of-Nothing/Pinpoint/wiki)
-- **Features:** `docs/FEATURES.md`
-- **End of Service:** `docs/END_OF_SERVICE.md`
+- [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)
+- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md), [`docs/TESTING.md`](docs/TESTING.md), [`docs/PRIVACY.md`](docs/PRIVACY.md)
+- [`README.md`](README.md), [`RELEASE_NOTES.md`](RELEASE_NOTES.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CHANGELOG.md`](CHANGELOG.md)
 
 ## License
 
-MIT © 2026 Pinpoint
+MIT. See [`LICENSE`](LICENSE).

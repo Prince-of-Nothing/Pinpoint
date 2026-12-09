@@ -55,7 +55,7 @@ function formatDuration(seconds) {
 
 let puppeteer;
 try {
-  puppeteer = require("puppeteer");
+  puppeteer = require("puppeteer-core");
 } catch {
   console.error(
     "FAIL  puppeteer is not installed; set NODE_PATH to a node_modules that contains it",
@@ -65,7 +65,7 @@ try {
 
 mkdirSync(path.dirname(screenshot), { recursive: true });
 
-const browser = await puppeteer.launch({
+const browser = await puppeteer.launch({ executablePath: process.env.PINPOINT_BROWSER_PATH || undefined,
   headless: true,
   args: [
     "--no-sandbox",

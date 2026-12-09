@@ -330,7 +330,7 @@ try {
   let puppeteer = null;
   if (!STATIC_ONLY) {
     try {
-      puppeteer = require("puppeteer");
+      puppeteer = require("puppeteer-core");
     } catch {
       console.error(
         "FAIL  browser: puppeteer is not installed; set NODE_PATH to a node_modules that contains it",
@@ -347,7 +347,7 @@ try {
     browserRan = true;
     mkdirSync(path.dirname(SCREENSHOT), { recursive: true });
 
-    const browser = await puppeteer.launch({
+    const browser = await puppeteer.launch({ executablePath: process.env.PINPOINT_BROWSER_PATH || undefined,
       headless: true,
       args: [
         "--no-sandbox",

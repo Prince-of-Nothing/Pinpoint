@@ -46,6 +46,7 @@ use sheet_gate::{
 };
 pub(crate) mod theme;
 pub(crate) mod today;
+pub(crate) mod tokens;
 pub(crate) mod track_card;
 pub(crate) mod trips;
 mod update_prompt;
@@ -429,7 +430,9 @@ impl PinpointAppUI {
     pub(crate) fn focus_map_at(&mut self, latitude: f64, longitude: f64) {
         self.app.set_screen(CurrentScreen::Map);
         let data = self.app.data();
-        let mut data = data.lock().unwrap();
+        let mut data = data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         data.map_center_lat = latitude;
         data.map_center_lon = longitude;
         data.map_zoom = 15;
@@ -439,7 +442,9 @@ impl PinpointAppUI {
     pub(crate) fn center_map_at(&mut self, latitude: f64, longitude: f64) {
         self.app.set_screen(CurrentScreen::Map);
         let data = self.app.data();
-        let mut data = data.lock().unwrap();
+        let mut data = data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         data.map_center_lat = latitude;
         data.map_center_lon = longitude;
     }
@@ -517,7 +522,12 @@ impl PinpointAppUI {
 
     /// True while the one-time recovery-code modal is on screen.
     pub(crate) fn recovery_code_visible(&self) -> bool {
-        self.app.data().lock().unwrap().recovery_code.is_some()
+        self.app
+            .data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .recovery_code
+            .is_some()
     }
 
     fn spawn_action(&mut self, action: PendingAction, ctx: &egui::Context) {

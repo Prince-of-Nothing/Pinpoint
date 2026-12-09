@@ -372,7 +372,7 @@ async function main() {
 
   let puppeteer;
   try {
-    puppeteer = createRequire(import.meta.url)("puppeteer");
+    puppeteer = createRequire(import.meta.url)("puppeteer-core");
   } catch {
     skip("puppeteer is not installed; set NODE_PATH to a node_modules that contains it");
     skip("live regions E2E did not run");
@@ -381,7 +381,7 @@ async function main() {
 
   let browser;
   try {
-    browser = await puppeteer.launch({
+    browser = await puppeteer.launch({ executablePath: process.env.PINPOINT_BROWSER_PATH || undefined,
       headless: true,
       args: [
         "--no-sandbox",

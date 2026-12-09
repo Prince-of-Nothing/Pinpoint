@@ -59,7 +59,9 @@ impl PinpointAppUI {
         theme::caption(ui, "Choose who sees your location, and how precisely");
         let visible = {
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let accepted: Vec<i64> = data
                 .friendships
                 .iter()
@@ -80,7 +82,9 @@ impl PinpointAppUI {
 
             let accepted: Vec<(i64, String)> = {
                 let binding = self.app.data();
-                let data = binding.lock().unwrap();
+                let data = binding
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 data.friendships
                     .iter()
                     .filter(|f| f.status == "accepted")
@@ -192,16 +196,18 @@ impl PinpointAppUI {
             ui.add_space(4.0);
 
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if data.shares.is_empty() {
                 ui.label("No active location sharing permissions");
             } else {
                 for share in &data.shares {
                     let precision_color = match share.precision_level.as_str() {
-                        "exact" => theme::SUCCESS,
-                        "approximate" => theme::ACCENT,
-                        "city_only" => theme::DANGER,
-                        _ => theme::MUTED,
+                        "exact" => theme::success_col(),
+                        "approximate" => theme::accent_col(),
+                        "city_only" => theme::danger_col(),
+                        _ => theme::muted_col(),
                     };
                     let is_active = share.is_active;
                     let share_id = share.id;
@@ -249,7 +255,7 @@ impl PinpointAppUI {
                             ui.data(|d| d.get_temp::<bool>(confirm_id).unwrap_or(false));
                         if confirming {
                             ui.colored_label(
-                                theme::DANGER,
+                                theme::danger_col(),
                                 format!("Delete share {who}? It cannot be undone."),
                             );
                             if ui.button("Yes, delete").clicked() {

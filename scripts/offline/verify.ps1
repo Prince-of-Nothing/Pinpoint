@@ -29,11 +29,13 @@ if ($index -and -not (Test-Path $index)) {
     throw "PINPOINT_OFFLINE_INDEX points to a missing binary: $index"
 }
 if (-not $index) {
+    # A CARGO_TARGET_DIR override moves the build output, so look there first.
+    $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repo "target" }
     $candidate = @(
-        (Join-Path $repo "target/debug/pinpoint-offline-index.exe"),
-        (Join-Path $repo "target/debug/pinpoint-offline-index"),
-        (Join-Path $repo "target/release/pinpoint-offline-index.exe"),
-        (Join-Path $repo "target/release/pinpoint-offline-index")
+        (Join-Path $targetDir "debug/pinpoint-offline-index.exe"),
+        (Join-Path $targetDir "debug/pinpoint-offline-index"),
+        (Join-Path $targetDir "release/pinpoint-offline-index.exe"),
+        (Join-Path $targetDir "release/pinpoint-offline-index")
     ) | Where-Object { Test-Path $_ } | Select-Object -First 1
     if ($candidate) { $index = $candidate }
 }
@@ -125,7 +127,9 @@ if (-not $valhalla) {
     Write-Host "routing: skipped"
 } else {
     $valhallaPath = Join-Path $PackDir $valhalla.name
-    $entries = & tar -tf $valhallaPath 2>&1
+    # Listed from its own folder by plain name: GNU tar reads a "C:" in an argument as a remote host.
+    Push-Location (Split-Path -Parent $valhallaPath)
+    try { $entries = & tar -tf (Split-Path -Leaf $valhallaPath) 2>&1 } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw "routing tar unreadable: $entries" }
     if (-not ($entries | Where-Object { $_ -match '\.gph$' })) { throw "routing tar has no .gph tiles" }
     Write-Host "routing: ok"

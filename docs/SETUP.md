@@ -1,275 +1,104 @@
 # Pinpoint — Setup & Installation Guide
 
-This document covers installing and running Pinpoint on all supported
-platforms: Windows, Linux, macOS, Android, and iOS, plus container
-deployment with Docker and Podman.
+This guide installs the desktop client and runs the server from source. For the server and the
+client on one computer, [`QUICKSTART.md`](../QUICKSTART.md) is shorter. For a server that other
+people use, read [`DEPLOYMENT.md`](DEPLOYMENT.md). The Android and iOS builds are described below.
 
 ---
 
-## 1. System Requirements
+## 1. Requirements
 
-### Desktop (Windows / Linux / macOS)
+### Desktop (Windows, Linux, macOS)
 
-| Component | Minimum | Recommended |
-|-----------|---------|-------------|
-| Rust | 1.70+ | 1.99+ |
-| RAM | 2 GB | 4 GB+ |
-| Disk | 1 GB | 5 GB+ |
-| Display | Any | 1280x720+ |
-
-**Windows-specific:** Visual Studio Build Tools 2022 with "Desktop
-development with C++" workload (provides `link.exe` and Windows SDK).
-
-**Linux-specific:** `build-essential`, `pkg-config`, `libssl-dev`,
-`libxcb-render0-dev`, `libxcb-shape0-dev`, `libxcb-xfixes0-dev`,
-`libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libgl1-mesa-dev`,
-`libfontconfig1-dev`, `libfreetype6-dev`.
-
-**macOS-specific:** Xcode Command Line Tools.
-
-### Mobile (Android / iOS)
-
-**Android:** Android Studio, SDK 35, JDK 17, Rust target
-`aarch64-linux-android`, `cargo-apk`.
-
-**iOS:** Xcode, Rust target `aarch64-apple-ios`, `cargo-xcodebuild`.
-
----
-
-## 2. Desktop Setup
-
-### Step 1: Install Rust
-
-```bash
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-```
-
-Choose the default stable installation. Restart your terminal after
-installation.
-
-### Step 2: Clone the Repository
-
-```bash
-git clone https://github.com/your-org/pinpoint.git
-cd pinpoint
-```
-
-### Step 3: Install System Dependencies
-
-**Windows:**
-- Install Visual Studio Build Tools 2022 with "Desktop development with C++".
-- This provides `link.exe` and Windows SDK `.lib` files.
-
-**Linux (Debian/Ubuntu):**
-```bash
-sudo apt-get update
-sudo apt-get install -y build-essential pkg-config libssl-dev \
-  libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-  libxkbcommon-dev libxkbcommon-x11-dev libgl1-mesa-dev \
-  libfontconfig1-dev libfreetype6-dev
-```
-
-**macOS:**
-```bash
-xcode-select --install
-```
-
-### Step 4: Build
-
-```bash
-cargo build --locked
-```
-
-### Step 5: Run
-
-```bash
-cargo run -- --backend http://localhost:8000
-```
-
-The app opens with the map as the first page. Sign in is optional — the map
-works offline with demo locations.
-
----
-
-## 3. Mobile Setup
+- Rust with cargo, from <https://rustup.rs>. Use the current stable toolchain.
+- **Windows:** Visual Studio Build Tools 2022 with the "Desktop development with C++" workload, which provides `link.exe` and the Windows SDK.
+- **Linux (Debian and Ubuntu):** `build-essential`, `pkg-config`, `libssl-dev`, `libgl1-mesa-dev`, `libfontconfig1-dev`, `libfreetype6-dev`, and the `libxcb-*` and `libxkbcommon-*` development packages that the window system needs.
+- **macOS:** the Xcode Command Line Tools (`xcode-select --install`).
 
 ### Android
 
-```bash
-# Add the Android target
-rustup target add aarch64-linux-android
-
-# Install cargo-apk
-cargo install cargo-apk
-
-# Build the APK
-cargo apk build --locked
-```
-
-The debug APK will be at `target/aarch64-linux-android/debug/pinpoint-debug.apk`.
+Android Studio or the command-line SDK, JDK 21, the Android SDK and NDK. The steps are in the
+[README, "Android (Rust APK)"](../README.md#android-rust-apk) and in [`android/README.md`](../android/README.md).
 
 ### iOS
 
-```bash
-# Add the iOS target
-rustup target add aarch64-apple-ios
+Xcode on a Mac. The iOS build is not part of the pull-request checks. The release workflow builds an
+unsigned IPA on a macOS runner. [`docs/client-platforms.md`](client-platforms.md) lists what the iOS
+client does and does not do yet.
 
-# Build with cargo-xcodebuild
-cargo install cargo-xcodebuild
-cargo xcodebuild --locked
+---
+
+## 2. Get the code
+
+```powershell
+git clone https://github.com/Prince-of-Nothing/Pinpoint.git
+cd Pinpoint
 ```
 
 ---
 
-## 4. Container Setup (Docker)
+## 3. Build and run the desktop client
 
-### Build the Image
-
-```bash
-docker build -t pinpoint-desktop:latest -f Dockerfile --target runtime .
+```powershell
+cargo build --locked
+cargo run -- --backend http://127.0.0.1:8000
 ```
 
-### Run the Client (with X11 forwarding, Linux only)
-
-```bash
-docker run --rm \
-  -e DISPLAY=$DISPLAY \
-  -v /tmp/.X11-unix:/tmp/.X11-unix:rw \
-  -v $XAUTHORITY:$XAUTHORITY:ro \
-  pinpoint-desktop:latest
-```
-
-### Run the CI Gate (fmt, clippy, build, test)
-
-```bash
-docker build -t pinpoint-desktop:tester -f Dockerfile --target tester .
-docker run --rm pinpoint-desktop:tester
-```
-
-### Docker Compose
-
-```bash
-# Start the mock API (offline development)
-docker compose up -d mock-api
-
-# Run the client pointing at the mock API
-docker compose run --rm pinpoint --backend http://mock-api:8000
-
-# Run the full CI gate
-docker compose run --rm tester
-
-# Stop everything
-docker compose down
-```
-
-The compose file includes three services:
-- **pinpoint** — The desktop client (runtime image)
-- **tester** — CI gate (fmt, clippy, build, test)
-- **mock-api** — Flask stand-in for the Pinpoint API
+`cargo run` starts `pinpoint-desktop`, the default binary. If no server is running at that
+address, the client starts in offline mode and shows the map with demo locations. To start a server
+on the same computer, run `cargo run --bin pinpoint-server` in a second terminal (see QUICKSTART).
 
 ---
 
-## 5. Container Setup (Podman)
+## 4. Android
 
-### Build the Image
-
-```bash
-podman build -t pinpoint-desktop:latest -f Containerfile.podman --target runtime .
-```
-
-### Run the CI Gate
-
-```bash
-podman build -t pinpoint-desktop:tester -f Containerfile.podman --target tester .
-podman run --rm pinpoint-desktop:tester
-```
-
-### Rootless Execution
-
-Podman runs rootless by default on desktop systems. No `--privilege` or
-Docker socket access is required.
-
-```bash
-podman run --rm -e PINPOINT_BACKEND=http://host.containers.internal:8000 \
-  pinpoint-desktop:latest
-```
+Follow the README section and `android/README.md`. The Android emulator reaches the host at
+`http://10.0.2.2:8080`. The APK is assembled by `android/gradlew`, not by `cargo-apk`.
 
 ---
 
-## 6. Backend Setup
+## 5. iOS
 
-Pinpoint is a client-side application that talks to a Pinpoint API backend
-over `/api/v1`. The backend is not included in this repository (it was
-archived in the Rust-multiplatform pivot).
-
-### Using the Mock API
-
-For offline development, use the included Flask mock API:
-
-```bash
-# With Docker Compose
-docker compose up -d mock-api
-
-# Then run the client
-cargo run -- --backend http://localhost:8000
-```
-
-The mock API implements login, register, friendships, location shares, and
-location publishing with mock data. It is not a production backend.
-
-### Connecting to a Real Backend
-
-```bash
-cargo run -- --backend https://api.example.com
-```
-
-Production backends require HTTPS. Plain HTTP is only allowed for loopback
-development URLs.
+The iOS client builds through `ios/` (see `ios/README.md`). Two things are not done yet: background
+location is a stub, and bookmarks are kept in memory because the iOS data folder is not set up.
+`docs/client-platforms.md` has the full table.
 
 ---
 
-## 7. Verifying the Installation
+## 6. Containers and the full server
 
-After setup, run the full quality gate:
+The server and its services run from the Dockerfiles in the repository root (`Dockerfile.server`,
+`Dockerfile.service` and `Dockerfile.client`). The Docker Compose stack, the environment it needs
+and the first-boot steps are in [`DEPLOYMENT.md`](DEPLOYMENT.md), section 3.
 
-```bash
+---
+
+## 7. Verify the install
+
+```powershell
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo build --locked
 cargo test --locked
 ```
 
-All four commands should complete without errors. If any fail, see
-`docs/TROUBLESHOOTING.md`.
+All four should finish without errors. [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) covers the
+usual failures, and [`TESTING.md`](TESTING.md) lists every check.
 
 ---
 
-## 8. Uninstalling
+## 8. Uninstall and local data
 
-### Desktop
-
-Simply delete the `pinpoint-desktop` binary and the `target/` directory:
-
-```bash
-rm -rf target/
-```
-
-Bookmarks are stored in `~/.pinpoint/bookmarks.json` (desktop) or app
-DataStore (mobile). Delete these files to remove all local data.
-
-### Mobile
-
-Uninstall the app from your device. All local data (bookmarks, encrypted
-tokens) is removed with the app.
+Delete the `target/` folder to remove the build output. The desktop client keeps its bookmarks in
+`~/.pinpoint/bookmarks.json`; delete that file to remove them. On Android, uninstalling the app
+removes its data.
 
 ---
 
-## 9. Version History
+## 9. Where the rest is documented
 
-| Version | Date | Changes |
-|---------|------|---------|
-| 0.2.0 | 2026-11-08 | Rust multiplatform pivot; map-first UX; OSM search/routing/POI; bookmarks |
-| 1.0.0 | 2026-11-13 | Real sessions, anonymous accounts, web UI, local-only assets, release packaging |
-| 0.1.0 | — | Initial Rust desktop client |
-
----
+- [`QUICKSTART.md`](../QUICKSTART.md): run the server and the desktop client on one computer.
+- [`DEPLOYMENT.md`](DEPLOYMENT.md): run a server for other people, and the release checklist.
+- [`TESTING.md`](TESTING.md): the test layers and the Postgres tests.
+- [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md): common problems and their fixes.
+- [`../CHANGELOG.md`](../CHANGELOG.md) and [`../RELEASE_NOTES.md`](../RELEASE_NOTES.md): what changed in each release.

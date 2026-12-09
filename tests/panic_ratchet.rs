@@ -23,8 +23,9 @@ const ALLOWED: &[(&str, usize)] = &[
     ("src/security/password.rs", 3),
     // HMAC key setup, infallible for any key length.
     ("src/security/signing.rs", 1),
-    // Startup fail-fast on bad encryption configuration, and a fixed-length key check.
-    ("src/server/state/mod.rs", 5),
+    // Startup refusals on a malformed security setting (`refuse_to_start_on`), the
+    // database connect that gives up, and the no-key-with-database check.
+    ("src/server/state/mod.rs", 4),
     // HMAC key setup, infallible for any key length.
     ("src/server/state/rate_limit.rs", 1),
     // Fixture and test helpers that the test-block skip does not yet recognise.

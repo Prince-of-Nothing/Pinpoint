@@ -245,6 +245,105 @@ pub const MIGRATIONS: &[(u32, &str, &[&str])] = &[
             "ALTER TABLE pinpoint_users ADD COLUMN IF NOT EXISTS admin_reset_pending BOOLEAN NOT NULL DEFAULT false",
         ],
     ),
+    (
+        25,
+        "domain_versions",
+        &[
+            // One version per reloadable domain. A replica reads these before its data and
+            // reloads only the domains that moved, instead of every table on each request
+            // (audit M2). Writes from any service or from the admin tool bump them the same way.
+            "CREATE TABLE IF NOT EXISTS pinpoint_domain_versions (domain TEXT PRIMARY KEY, version BIGINT NOT NULL DEFAULT 0)",
+            // The function and each trigger are created only when missing, inside DO blocks, so a
+            // role that does not own a table skips them and the table's owner finishes them. The
+            // bump runs as the function's owner, so the service roles that write the data need no
+            // access to the counters. It names the table through the trigger's own schema, so it
+            // does not depend on the search path.
+            r#"DO $$ BEGIN
+                   -- Created only by the role that owns the version table. A SECURITY DEFINER
+                   -- function owned by another role could not write the table, and every write
+                   -- to the ten domain tables would then fail.
+                   IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'pinpoint_bump_domain')
+                      AND EXISTS (SELECT 1 FROM pg_class WHERE relname = 'pinpoint_domain_versions' AND pg_get_userbyid(relowner) = current_user) THEN
+                       EXECUTE 'CREATE FUNCTION pinpoint_bump_domain() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$ BEGIN EXECUTE format(''UPDATE %I.pinpoint_domain_versions SET version = version + 1 WHERE domain = %L'', TG_TABLE_SCHEMA, TG_ARGV[0]); RETURN NULL; END $fn$';
+                   END IF;
+               END $$"#,
+            r#"DO $$ BEGIN
+                   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'pinpoint_bump_users') THEN
+                       CREATE TRIGGER pinpoint_bump_users AFTER INSERT OR UPDATE OR DELETE ON pinpoint_users FOR EACH STATEMENT EXECUTE FUNCTION pinpoint_bump_domain('users');
+                   END IF;
+               END $$"#,
+            r#"DO $$ BEGIN
+                   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'pinpoint_bump_friendships') THEN
+                       CREATE TRIGGER pinpoint_bump_friendships AFTER INSERT OR UPDATE OR DELETE ON pinpoint_friendships FOR EACH STATEMENT EXECUTE FUNCTION pinpoint_bump_domain('friendships');
+                   END IF;
+               END $$"#,
+            r#"DO $$ BEGIN
+                   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'pinpoint_bump_shares') THEN
+                       CREATE TRIGGER pinpoint_bump_shares AFTER INSERT OR UPDATE OR DELETE ON pinpoint_shares FOR EACH STATEMENT EXECUTE FUNCTION pinpoint_bump_domain('locations');
+                   END IF;
+               END $$"#,
+            r#"DO $$ BEGIN
+                   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'pinpoint_bump_locations') THEN
+                       CREATE TRIGGER pinpoint_bump_locations AFTER INSERT OR UPDATE OR DELETE ON pinpoint_locations FOR EACH STATEMENT EXECUTE FUNCTION pinpoint_bump_domain('locations');
+                   END IF;
+               END $$"#,
+            r#"DO $$ BEGIN
+                   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'pinpoint_bump_checkins') THEN
+                       CREATE TRIGGER pinpoint_bump_checkins AFTER INSERT OR UPDATE OR DELETE ON pinpoint_checkins FOR EACH STATEMENT EXECUTE FUNCTION pinpoint_bump_domain('locations');
+                   END IF;
+               END $$"#,
+            r#"DO $$ BEGIN
+                   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'pinpoint_bump_emergencies') THEN
+                       CREATE TRIGGER pinpoint_bump_emergencies AFTER INSERT OR UPDATE OR DELETE ON pinpoint_emergencies FOR EACH STATEMENT EXECUTE FUNCTION pinpoint_bump_domain('locations');
+                   END IF;
+               END $$"#,
+            r#"DO $$ BEGIN
+                   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'pinpoint_bump_diagnostic_reports') THEN
+                       CREATE TRIGGER pinpoint_bump_diagnostic_reports AFTER INSERT OR UPDATE OR DELETE ON pinpoint_diagnostic_reports FOR EACH STATEMENT EXECUTE FUNCTION pinpoint_bump_domain('diagnostics');
+                   END IF;
+               END $$"#,
+            r#"DO $$ BEGIN
+                   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'pinpoint_bump_admin_audit') THEN
+                       CREATE TRIGGER pinpoint_bump_admin_audit AFTER INSERT OR UPDATE OR DELETE ON pinpoint_admin_audit FOR EACH STATEMENT EXECUTE FUNCTION pinpoint_bump_domain('diagnostics');
+                   END IF;
+               END $$"#,
+            r#"DO $$ BEGIN
+                   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'pinpoint_bump_messages') THEN
+                       CREATE TRIGGER pinpoint_bump_messages AFTER INSERT OR UPDATE OR DELETE ON pinpoint_messages FOR EACH STATEMENT EXECUTE FUNCTION pinpoint_bump_domain('messages');
+                   END IF;
+               END $$"#,
+            r#"DO $$ BEGIN
+                   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'pinpoint_bump_message_keys') THEN
+                       CREATE TRIGGER pinpoint_bump_message_keys AFTER INSERT OR UPDATE OR DELETE ON pinpoint_message_keys FOR EACH STATEMENT EXECUTE FUNCTION pinpoint_bump_domain('messages');
+                   END IF;
+               END $$"#,
+            // Every service role reads the versions to decide what to reload.
+            r#"DO $$ BEGIN
+                   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_auth') THEN
+                       EXECUTE 'GRANT SELECT ON pinpoint_domain_versions TO pinpoint_auth';
+                   END IF;
+                   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_users') THEN
+                       EXECUTE 'GRANT SELECT ON pinpoint_domain_versions TO pinpoint_users';
+                   END IF;
+                   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_diag') THEN
+                       EXECUTE 'GRANT SELECT ON pinpoint_domain_versions TO pinpoint_diag';
+                   END IF;
+                   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_locations') THEN
+                       EXECUTE 'GRANT SELECT ON pinpoint_domain_versions TO pinpoint_locations';
+                   END IF;
+                   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_messages') THEN
+                       EXECUTE 'GRANT SELECT ON pinpoint_domain_versions TO pinpoint_messages';
+                   END IF;
+               END $$"#,
+            // Seeded last, and only once all ten triggers exist. Without the rows a replica
+            // reloads every domain, so a partly applied migration cannot leave stale data.
+            r#"DO $$ BEGIN
+                   IF (SELECT count(*) FROM pg_trigger WHERE tgname IN ('pinpoint_bump_users', 'pinpoint_bump_friendships', 'pinpoint_bump_shares', 'pinpoint_bump_locations', 'pinpoint_bump_checkins', 'pinpoint_bump_emergencies', 'pinpoint_bump_diagnostic_reports', 'pinpoint_bump_admin_audit', 'pinpoint_bump_messages', 'pinpoint_bump_message_keys')) = 10 THEN
+                       INSERT INTO pinpoint_domain_versions (domain, version) VALUES ('users', 0), ('friendships', 0), ('locations', 0), ('diagnostics', 0), ('messages', 0) ON CONFLICT (domain) DO NOTHING;
+                   END IF;
+               END $$"#,
+        ],
+    ),
 ];
 
 /// Serialises migration runs across every service and replica. Without it,

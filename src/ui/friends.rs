@@ -22,7 +22,9 @@ impl PinpointAppUI {
 
         let (my_id, friendships, shares, locations) = {
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (
                 data.user.as_ref().map(|u| u.id),
                 data.friendships.clone(),
@@ -237,7 +239,7 @@ fn avatar(ui: &mut egui::Ui, name: &str, friend_id: i64) {
         rect.center(),
         egui::Align2::CENTER_CENTER,
         crate::nicknames::initials(name),
-        egui::FontId::proportional(12.0),
+        egui::FontId::proportional(crate::ui::tokens::type_scale::CAPTION),
         egui::Color32::WHITE,
     );
 }

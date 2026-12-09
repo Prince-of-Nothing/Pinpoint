@@ -21,6 +21,8 @@ pub(super) async fn send_message(
         app.set_error(Some(format!("Could not send: {error}")));
         // The composer clears on submit; keep the text so a
         // transient failure does not lose the message.
-        *restore_draft.lock().unwrap() = Some(text);
+        *restore_draft
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(text);
     }
 }

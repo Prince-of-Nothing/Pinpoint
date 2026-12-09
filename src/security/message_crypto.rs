@@ -333,6 +333,7 @@ fn decrypt(key: &[u8; KEY_LEN], nonce: &[u8; NONCE_LEN], ciphertext: &[u8]) -> O
     Aes256Gcm::new(&key_ga).decrypt(&nonce_ga, ciphertext).ok()
 }
 
+// The envelope fields are signed in one fixed order; a struct here would only rename them.
 #[allow(clippy::too_many_arguments)]
 fn sign_envelope(
     signing: &SigningKey,
@@ -361,6 +362,7 @@ fn sign_envelope(
         .to_bytes()
 }
 
+// The same fixed field order as `sign_envelope`, so both sides build the identical byte string.
 #[allow(clippy::too_many_arguments)]
 fn signing_payload(
     sender_id: i64,

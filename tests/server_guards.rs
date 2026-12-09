@@ -66,6 +66,37 @@ fn error_code(body: &[u8]) -> String {
 }
 
 #[tokio::test]
+async fn an_unknown_path_gets_the_json_envelope_not_an_empty_404() {
+    let (status, body) = send(&app(), get_request("/no/such/route")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(error_code(&body), "not_found");
+}
+
+#[tokio::test]
+async fn a_wrong_method_gets_the_json_envelope_not_an_empty_405() {
+    let request = Request::builder()
+        .method("POST")
+        .uri("/ok")
+        .body(Body::empty())
+        .expect("request");
+    let (status, body) = send(&app(), request).await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(error_code(&body), "method_not_allowed");
+}
+
+#[tokio::test]
+async fn the_envelope_for_an_unknown_path_still_echoes_the_request_id() {
+    let request = Request::builder()
+        .uri("/no/such/route")
+        .header("x-request-id", "trace-404")
+        .body(Body::empty())
+        .expect("request");
+    let response = app().oneshot(request).await.expect("router answers");
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(response.headers()["x-request-id"], "trace-404");
+}
+
+#[tokio::test]
 async fn an_ordinary_route_still_answers() {
     let (status, body) = send(&app(), get_request("/ok")).await;
     assert_eq!(status, StatusCode::OK);

@@ -366,9 +366,37 @@ async function loadMfaStatus() {
   }
 }
 
+// The server asks for the account password before it starts a new second factor. The field
+// sits in the enable row, next to its button, and is created here so the markup stays as it is.
+function mfaPasswordInput() {
+  let input = document.getElementById("mfa-current-password");
+  if (!input) {
+    input = document.createElement("input");
+    input.type = "password";
+    input.id = "mfa-current-password";
+    input.autocomplete = "current-password";
+    input.placeholder = "Current password";
+    input.setAttribute("aria-label", "Current password");
+    input.maxLength = 128;
+    $("mfa-enroll").before(input);
+  }
+  return input;
+}
+
 async function startMfaSetup() {
+  const passwordField = mfaPasswordInput();
+  const currentPassword = passwordField.value;
+  if (!currentPassword) {
+    passwordField.focus();
+    setStatus("Enter your current password to set up two-factor sign-in.", true);
+    return;
+  }
   try {
-    const body = await api("/api/v1/auth/mfa/enroll", { method: "POST" });
+    const body = await api("/api/v1/auth/mfa/enroll", {
+      method: "POST",
+      body: { current_password: currentPassword },
+    });
+    passwordField.value = "";
     $("mfa-secret").textContent = body.manual_key || body.secret;
     showMfaQr(body.qr_svg);
     show($("mfa-enable"), false);
@@ -377,6 +405,7 @@ async function startMfaSetup() {
     $("mfa-code").focus();
     setStatus("Add the key to your authenticator app, then enter its code.");
   } catch (err) {
+    passwordField.value = "";
     setStatus(err.message, true);
   }
 }
@@ -862,7 +891,7 @@ function renderShares(items, friendships = []) {
       const active = model.status === "active";
       actions.push(rowButton(active ? "Pause" : "Resume", () => toggleShare(s.id, !active)));
     }
-    actions.push(rowButton("Revoke", () => revokeShare(s.id)));
+    actions.push(rowButton("Revoke", () => revokeShare(s)));
     ul.appendChild(
       personRow(
         `share-${model.status}`,
@@ -2113,14 +2142,51 @@ async function toggleShare(id, isActive) {
   }
 }
 
-async function revokeShare(id) {
+async function revokeShare(share) {
+  // One tap on a row must not end the share: ask first, as the share sheet does.
+  if (!window.confirm("Stop sharing this location? Your friend stops seeing it now. You can start sharing again later.")) return;
   try {
-    await api(`/api/v1/locations/shares/${id}`, { method: "DELETE" });
-    setStatus("Sharing revoked.");
+    await api(`/api/v1/locations/shares/${share.id}`, { method: "DELETE" });
+    setStatus("Sharing stopped.");
     await refresh();
+    offerShareUndo(share);
   } catch (e) {
     setStatus(e.message, true);
   }
+}
+
+// After a stop, the person has five seconds to undo it. A stopped share starts again with the
+// same friend, direction, precision, label and pause state, so the undo creates it again. A share
+// that has already run out cannot be undone, and no undo is offered for it.
+function offerShareUndo(share) {
+  const expiry = share.expires_at ? Date.parse(share.expires_at) : NaN;
+  if (Number.isFinite(expiry) && expiry <= Date.now()) return;
+  const undo = document.createElement("button");
+  undo.type = "button";
+  undo.className = "secondary";
+  undo.textContent = "Undo";
+  const remove = () => undo.remove();
+  const timer = window.setTimeout(remove, 5000);
+  undo.addEventListener("click", async () => {
+    window.clearTimeout(timer);
+    remove();
+    const body = {
+      friendship_id: share.friendship_id,
+      direction: share.direction,
+      precision_level: share.precision_level,
+      is_active: share.is_active !== false,
+    };
+    if (share.label) body.label = share.label;
+    if (share.expires_at) body.expires_at = share.expires_at;
+    try {
+      await api("/api/v1/locations/shares", { method: "POST", body });
+      setStatus("Sharing started again.");
+      await refresh();
+    } catch (e) {
+      setStatus(e.message, true);
+    }
+  });
+  $("status").append(" ", undo);
 }
 
 async function publish(lat, lon, accuracy = 10) {
@@ -2782,6 +2848,7 @@ $("password-form").addEventListener("submit", (e) => {
   e.preventDefault();
   changePassword();
 });
+mfaPasswordInput();
 $("mfa-enroll").addEventListener("click", startMfaSetup);
 $("mfa-cancel").addEventListener("click", () => renderMfa(false));
 $("mfa-copy-secret").addEventListener("click", async () => {

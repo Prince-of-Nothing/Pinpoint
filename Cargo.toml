@@ -4,6 +4,9 @@ version = "4.0.0"
 edition = "2021"
 description = "Privacy-first location-sharing platform in pure Rust: multiplatform client + API server (desktop + Android + iOS, OSM maps)"
 publish = false
+# With several binaries in the package, a bare `cargo run` needs this key. The desktop
+# client is the one the docs run that way (`cargo run -- --backend <URL>`).
+default-run = "pinpoint-desktop"
 
 [lib]
 name = "pinpoint_desktop"
@@ -131,7 +134,7 @@ tiff = "0.11"
 # On-device routing engine (`tools/native-router`): A* over a local OSM graph
 # cache with road names and maneuvers. It has no HTTP client and no online
 # fallback; the map servers only hand it coordinates (ADR: local routing).
-native-router = { path = "tools/native-router" }
+native-router = { path = "tools/native-router", version = "0.1.0" }
 # Gzip decoding for the compressed routing-graph download. The pure-Rust
 # backend cross-compiles to Android/iOS and adds no C toolchain dependency.
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }

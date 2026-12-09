@@ -8,10 +8,15 @@ impl PinpointAppUI {
     pub(super) fn seed_screenshot_state(&mut self) {
         // A screenshot artifact should show real tiles when the local backend
         // is reachable; `main` still sets offline mode for normal launches.
+        // PINPOINT_SCREENSHOT_THEME=light captures the light palette for the evidence set.
+        self.prefs.light_theme =
+            std::env::var("PINPOINT_SCREENSHOT_THEME").as_deref() == Ok("light");
         self.set_offline_mode(false);
         let now = chrono::Utc::now().to_rfc3339();
         let data = self.app.data();
-        let mut data = data.lock().unwrap();
+        let mut data = data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         data.user = Some(crate::models::User {
             id: 1,
             username: "demo-user".into(),

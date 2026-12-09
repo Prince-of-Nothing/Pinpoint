@@ -10,7 +10,10 @@ pub(super) async fn kiosk_resolve_token(app: &PinpointApp, token: String) {
         match adapter.resolve_share_token(&token).await {
             Ok(view) => {
                 app.set_notice(Some("Share token resolved.".into()));
-                app.data().lock().unwrap().kiosk_resolved = Some(view);
+                app.data()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .kiosk_resolved = Some(view);
             }
             Err(e) => app.set_error(Some(format!("Failed to resolve token: {e}"))),
         }

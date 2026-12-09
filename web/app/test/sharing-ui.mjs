@@ -406,8 +406,11 @@ await check("share rows skip from_friend grants and only pause live rows", () =>
   assert.match(appSource, /shareRowModel\(share\)/);
   assert.match(appSource, /\.filter\(\(\{ model \}\) => model\.isGrant\)/);
   assert.match(appSource, /model\.canShareAgain/);
-  assert.match(appSource, /revokeShare\(s\.id\)/);
+  assert.match(appSource, /revokeShare\(s\)/);
   assert.match(appSource, /method: "DELETE"/);
+  // A stop is undoable for five seconds, and the undo creates the share again.
+  assert.match(appSource, /offerShareUndo\(share\)/);
+  assert.match(appSource, /window\.setTimeout\(remove, 5000\)/);
 });
 
 await check("a share label is sent, shown in the row and editable", () => {

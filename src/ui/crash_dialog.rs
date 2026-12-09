@@ -127,10 +127,10 @@ impl PinpointAppUI {
                             );
                         });
                     if dialog.copied {
-                        ui.colored_label(theme::SUCCESS, "Report copied.");
+                        ui.colored_label(theme::success_col(), "Report copied.");
                     }
                     if let Some(error) = &dialog.error {
-                        ui.colored_label(theme::DANGER, error);
+                        ui.colored_label(theme::danger_col(), error);
                     }
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {

@@ -16,7 +16,9 @@ impl PinpointAppUI {
 
         let (is_admin, my_id) = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let is_admin = data
                 .user
                 .as_ref()
@@ -34,7 +36,7 @@ impl PinpointAppUI {
         if !is_admin {
             theme::card(ui, |ui| {
                 ui.colored_label(
-                    theme::DANGER,
+                    theme::danger_col(),
                     "Access denied: Admin or Administrator role required.",
                 );
             });
@@ -74,7 +76,9 @@ impl PinpointAppUI {
     fn draw_admin_overview(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let overview = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.admin_overview.clone()
         };
         ui.horizontal(|ui| {
@@ -101,18 +105,21 @@ impl PinpointAppUI {
                         ("audit_events", "Audit events"),
                     ] {
                         egui::Frame::new()
-                            .fill(theme::PANEL)
-                            .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
-                            .corner_radius(egui::CornerRadius::same(10))
+                            .fill(theme::panel_col())
+                            .stroke(egui::Stroke::new(1.0_f32, theme::border_col()))
+                            .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
                             .inner_margin(egui::Margin::same(12))
                             .show(ui, |ui| {
                                 ui.vertical(|ui| {
                                     ui.label(
                                         RichText::new(value[key].as_i64().unwrap_or(0).to_string())
-                                            .size(22.0)
+                                            .size(crate::ui::tokens::type_scale::TITLE)
                                             .strong(),
                                     );
-                                    ui.label(RichText::new(label).size(11.0));
+                                    ui.label(
+                                        RichText::new(label)
+                                            .size(crate::ui::tokens::type_scale::CAPTION),
+                                    );
                                 });
                             });
                     }
@@ -127,7 +134,9 @@ impl PinpointAppUI {
     fn draw_admin_users(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, my_id: Option<i64>) {
         let users = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.admin_users.clone()
         };
         egui::CollapsingHeader::new("Create user")
@@ -193,8 +202,8 @@ impl PinpointAppUI {
                 }
                 ui.label(
                     RichText::new("The user must change this temporary password at first sign-in.")
-                        .size(11.0)
-                        .color(theme::MUTED),
+                        .size(crate::ui::tokens::type_scale::CAPTION)
+                        .color(theme::muted_col()),
                 );
             });
         ui.add_space(4.0);
@@ -225,8 +234,8 @@ impl PinpointAppUI {
             RichText::new(
                 "A reset revokes the account's sessions and forces a password change at next sign-in.",
             )
-            .size(11.0)
-            .color(theme::MUTED),
+            .size(crate::ui::tokens::type_scale::CAPTION)
+            .color(theme::muted_col()),
         );
         ui.add_space(4.0);
         let needle = self.admin.search_query.trim().to_lowercase();
@@ -265,17 +274,22 @@ impl PinpointAppUI {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(format!("#{id} {name}"));
                         ui.label(
-                            RichText::new(format!("{email} · @{username} · {auth}")).size(11.0),
+                            RichText::new(format!("{email} · @{username} · {auth}"))
+                                .size(crate::ui::tokens::type_scale::CAPTION),
                         );
                         if user["must_change_password"].as_bool().unwrap_or(false) {
                             ui.label(
                                 RichText::new("must change password")
-                                    .size(12.0)
-                                    .color(theme::ACCENT),
+                                    .size(crate::ui::tokens::type_scale::CAPTION)
+                                    .color(theme::accent_col()),
                             );
                         }
                         if user["mfa_enabled"].as_bool().unwrap_or(false) {
-                            ui.label(RichText::new("MFA").size(12.0).color(theme::SUCCESS));
+                            ui.label(
+                                RichText::new("MFA")
+                                    .size(crate::ui::tokens::type_scale::CAPTION)
+                                    .color(theme::success_col()),
+                            );
                         }
                         egui::ComboBox::from_id_salt(("admin_role", id))
                             .selected_text(&role)
@@ -358,7 +372,9 @@ impl PinpointAppUI {
     fn draw_admin_audit(&mut self, ui: &mut egui::Ui) {
         let entries = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             data.admin_audit.clone()
         };
         ui.label(RichText::new(format!("Audit events ({})", entries.len())).strong());
@@ -376,9 +392,14 @@ impl PinpointAppUI {
                             entry.id, entry.actor_username, entry.action, entry.target
                         ));
                         if let Some(detail) = &entry.detail {
-                            ui.label(RichText::new(detail).size(11.0));
+                            ui.label(
+                                RichText::new(detail).size(crate::ui::tokens::type_scale::CAPTION),
+                            );
                         }
-                        ui.label(RichText::new(&entry.created_at).size(12.0));
+                        ui.label(
+                            RichText::new(&entry.created_at)
+                                .size(crate::ui::tokens::type_scale::CAPTION),
+                        );
                     });
                     ui.separator();
                 }
@@ -388,7 +409,9 @@ impl PinpointAppUI {
     fn draw_admin_diagnostics(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let (reports, open, total) = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (
                 data.admin_reports.clone(),
                 data.admin_report_open,
@@ -478,7 +501,9 @@ impl PinpointAppUI {
                             );
                         }
                     });
-                    ui.label(RichText::new(&report.message).size(12.0));
+                    ui.label(
+                        RichText::new(&report.message).size(crate::ui::tokens::type_scale::CAPTION),
+                    );
                     ui.separator();
                 }
             });
@@ -487,7 +512,9 @@ impl PinpointAppUI {
     pub fn draw_change_password_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let (forced, admin_reset) = {
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (
                 data.must_change_password,
                 data.user.as_ref().is_some_and(|u| u.admin_reset_pending),

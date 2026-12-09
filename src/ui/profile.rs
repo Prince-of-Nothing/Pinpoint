@@ -36,14 +36,14 @@ impl PinpointAppUI {
             }
         });
         if let Some(error) = &self.server.error {
-            ui.colored_label(theme::DANGER, error);
+            ui.colored_label(theme::danger_col(), error);
         }
         ui.label(
             RichText::new(
                 "HTTPS is required for any server except localhost. Changing the server signs you out.",
             )
-            .size(12.0)
-            .color(theme::MUTED),
+            .size(crate::ui::tokens::type_scale::CAPTION)
+            .color(theme::muted_col()),
         );
     }
 
@@ -62,7 +62,9 @@ impl PinpointAppUI {
         ui.heading("Profile & settings");
         ui.add_space(8.0);
         let binding = self.app.data();
-        let data = binding.lock().unwrap();
+        let data = binding
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (email, name, username) = match &data.user {
             Some(u) => (u.email.clone(), u.full_name.clone(), u.username.clone()),
             None => ("—".to_string(), String::new(), String::new()),
@@ -107,12 +109,24 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             theme::card_title(ui, "Units");
             ui.selectable_value(
-                &mut self.app.data().lock().unwrap().settings.metric,
+                &mut self
+                    .app
+                    .data()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .settings
+                    .metric,
                 true,
                 "Metric (km/m)",
             );
             ui.selectable_value(
-                &mut self.app.data().lock().unwrap().settings.metric,
+                &mut self
+                    .app
+                    .data()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .settings
+                    .metric,
                 false,
                 "Imperial (mi/ft)",
             );
@@ -144,6 +158,16 @@ impl PinpointAppUI {
         });
         ui.add_space(8.0);
         theme::card(ui, |ui| {
+            theme::card_title(ui, "Appearance");
+            let mut light = self.prefs.light_theme;
+            if ui.checkbox(&mut light, "Light theme").changed() {
+                self.prefs.light_theme = light;
+                self.save_prefs();
+            }
+            theme::caption(ui, "Dark is the default. Light uses the limestone palette.");
+        });
+        ui.add_space(8.0);
+        theme::card(ui, |ui| {
             theme::card_title(ui, "Updates");
             let mut check_on_launch = self.prefs.update_check_on_launch;
             if ui
@@ -161,8 +185,8 @@ impl PinpointAppUI {
                     "At most once a day. Only GitHub's public releases feed is requested; no \
                      account, location or friend data is sent.",
                 )
-                .size(12.0)
-                .color(theme::MUTED),
+                .size(crate::ui::tokens::type_scale::CAPTION)
+                .color(theme::muted_col()),
             );
         });
         ui.add_space(8.0);
@@ -222,7 +246,7 @@ impl PinpointAppUI {
                 }
                 let running = crate::platform::background_location_running();
                 if running {
-                    ui.colored_label(theme::SUCCESS, format!("Running every {effective}s."));
+                    ui.colored_label(theme::success_col(), format!("Running every {effective}s."));
                     if ui.button("Stop background sharing").clicked() {
                         match crate::platform::stop_background_location() {
                             Ok(()) => self
@@ -275,8 +299,8 @@ impl PinpointAppUI {
                         "Only while signed in. Latest location is overwritten; your private trail stays on your account. \
                          Android may stop the service when the app is force-stopped.",
                     )
-                    .size(12.0)
-                    .color(theme::MUTED),
+                    .size(crate::ui::tokens::type_scale::CAPTION)
+                    .color(theme::muted_col()),
                 );
             });
             ui.add_space(8.0);
@@ -292,7 +316,7 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             ui.label(
                 RichText::new("App lock (on-device PIN)")
-                    .size(14.0)
+                    .size(crate::ui::tokens::type_scale::LABEL)
                     .strong(),
             );
             if self.pin.enabled {
@@ -371,16 +395,16 @@ impl PinpointAppUI {
             }
             ui.label(
                 RichText::new("The PIN is stored only as an Argon2id hash on this device.")
-                    .size(12.0)
-                    .color(theme::MUTED),
+                    .size(crate::ui::tokens::type_scale::CAPTION)
+                    .color(theme::muted_col()),
             );
             ui.label(
                 RichText::new(
                     "Casual privacy lock only: it does not encrypt app data. The retry delay \
                      is persisted on this device, so force-stopping the app does not clear it.",
                 )
-                .size(12.0)
-                .color(theme::MUTED),
+                .size(crate::ui::tokens::type_scale::CAPTION)
+                .color(theme::muted_col()),
             );
             #[cfg(target_os = "android")]
             if self.pin.enabled {
@@ -403,14 +427,14 @@ impl PinpointAppUI {
                         RichText::new(
                             "Fingerprint or face can unlock the app; the PIN remains the fallback.",
                         )
-                        .size(12.0)
-                        .color(theme::MUTED),
+                        .size(crate::ui::tokens::type_scale::CAPTION)
+                        .color(theme::muted_col()),
                     );
                 } else {
                     ui.label(
                         RichText::new("No enrolled biometrics are available on this device.")
-                            .size(12.0)
-                            .color(theme::MUTED),
+                            .size(crate::ui::tokens::type_scale::CAPTION)
+                            .color(theme::muted_col()),
                     );
                 }
             }
@@ -419,12 +443,12 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             ui.label(
                 RichText::new("Two-factor authentication (TOTP)")
-                    .size(14.0)
+                    .size(crate::ui::tokens::type_scale::LABEL)
                     .strong(),
             );
             let (enabled, pending, pending_uri) = {
                 let d = self.app.data();
-                let d = d.lock().unwrap();
+                let d = d.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 (
                     d.mfa_enabled,
                     d.totp_pending_secret.clone(),
@@ -477,10 +501,25 @@ impl PinpointAppUI {
                 }
             } else {
                 ui.label("MFA is OFF. Enrol to require an authenticator code at sign-in.");
-                if ui.button("Enrol MFA").clicked() {
+                // Enrolment asks for the account password first. The field keeps its text in
+                // egui's memory, so the account state holds nothing extra.
+                let password_id = egui::Id::new("mfa_enrol_password");
+                let mut password: String =
+                    ui.data(|d| d.get_temp::<String>(password_id).unwrap_or_default());
+                ui.horizontal(|ui| {
+                    ui.label("Current password");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut password)
+                            .password(true)
+                            .desired_width(180.0),
+                    );
+                });
+                ui.data_mut(|d| d.insert_temp(password_id, password.clone()));
+                if ui.button("Enrol MFA").clicked() && !password.is_empty() {
+                    ui.data_mut(|d| d.remove::<String>(password_id));
                     let app = Arc::clone(&self.app);
                     self.rt.spawn(async move {
-                        let _ = app.mfa_enroll().await;
+                        let _ = app.mfa_enroll(&password).await;
                     });
                 }
             }
@@ -496,7 +535,7 @@ impl PinpointAppUI {
             });
             let sessions = {
                 let d = self.app.data();
-                let d = d.lock().unwrap();
+                let d = d.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 d.sessions.clone()
             };
             if sessions.is_empty() {
@@ -509,7 +548,7 @@ impl PinpointAppUI {
                             session.auth_method, session.id, session.last_activity
                         ));
                         if session.current {
-                            ui.label(RichText::new("this device").color(theme::SUCCESS));
+                            ui.label(RichText::new("this device").color(theme::success_col()));
                         }
                         if ui
                             .button(if session.current {
@@ -581,7 +620,7 @@ impl PinpointAppUI {
                 RichText::new(
                     "Send report uses the backend; Email report opens your mail app and works without a server.",
                 )
-                .size(12.0),
+                .size(crate::ui::tokens::type_scale::CAPTION),
             );
         });
         ui.add_space(8.0);
@@ -589,9 +628,9 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             ui.label(
                 RichText::new("Danger zone")
-                    .size(14.0)
+                    .size(crate::ui::tokens::type_scale::LABEL)
                     .strong()
-                    .color(theme::DANGER),
+                    .color(theme::danger_col()),
             );
             ui.label(
                 "Deleting your account removes your profile, friendships, shares, current \
@@ -621,10 +660,7 @@ impl PinpointAppUI {
                         .desired_width(220.0),
                 );
             }
-            if ui
-                .button(RichText::new("Delete my account").color(theme::DANGER))
-                .clicked()
-            {
+            if theme::button(ui, "Delete my account", theme::ButtonVariant::Danger).clicked() {
                 let confirm = self.account.delete_confirm.trim().to_string();
                 if confirm != "DELETE" {
                     self.app
@@ -650,7 +686,7 @@ impl PinpointAppUI {
             theme::card_title(ui, "Map appearance");
             let (mut label, mut icon) = {
                 let d = self.app.data();
-                let d = d.lock().unwrap();
+                let d = d.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 (
                     d.map_label_size.unwrap_or(12.0),
                     d.map_icon_size.unwrap_or(26.0),
@@ -660,17 +696,27 @@ impl PinpointAppUI {
                 .add(egui::Slider::new(&mut label, 10.0..=18.0).text("Label size"))
                 .changed()
             {
-                self.app.data().lock().unwrap().map_label_size = Some(label);
+                self.app
+                    .data()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .map_label_size = Some(label);
             }
             if ui
                 .add(egui::Slider::new(&mut icon, 18.0..=40.0).text("Icon size"))
                 .changed()
             {
-                self.app.data().lock().unwrap().map_icon_size = Some(icon);
+                self.app
+                    .data()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .map_icon_size = Some(icon);
             }
             if ui.button("Reset").clicked() {
                 let data = self.app.data();
-                let mut d = data.lock().unwrap();
+                let mut d = data
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 d.map_label_size = None;
                 d.map_icon_size = None;
             }

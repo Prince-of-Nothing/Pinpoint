@@ -9,24 +9,24 @@
  */
 
 .pinpoint-search {
-  --pinpoint-search-bg: var(--panel, #0f172a);
-  --pinpoint-search-bg-raised: var(--panel-2, #111c33);
-  --pinpoint-search-border: var(--border, #1f2937);
-  --pinpoint-search-text: var(--text, #e5e7eb);
-  --pinpoint-search-muted: var(--muted, #9ca3af);
-  --pinpoint-search-accent: var(--accent, #34d399);
-  --pinpoint-search-danger: var(--danger, #f87171);
-  --pinpoint-search-hover: rgba(52, 211, 153, 0.1);
-  --pinpoint-search-focus-ring: rgba(52, 211, 153, 0.24);
-  --pinpoint-search-shadow: 0 18px 40px rgba(0, 0, 0, 0.42);
-  --pinpoint-search-radius: 0.75rem;
+  --pinpoint-search-bg: var(--panel);
+  --pinpoint-search-bg-raised: var(--panel-2);
+  --pinpoint-search-border: var(--border);
+  --pinpoint-search-text: var(--text);
+  --pinpoint-search-muted: var(--muted);
+  --pinpoint-search-accent: var(--accent);
+  --pinpoint-search-danger: var(--danger);
+  --pinpoint-search-hover: color-mix(in srgb, var(--accent) 10%, transparent);
+  --pinpoint-search-focus-ring: color-mix(in srgb, var(--accent) 24%, transparent);
+  --pinpoint-search-shadow: 0 18px 40px color-mix(in srgb, var(--scrim) 42%, transparent);
+  --pinpoint-search-radius: var(--radius-md);
   --pinpoint-search-z: 1000;
   position: relative;
   width: 100%;
   color: var(--pinpoint-search-text);
   color-scheme: dark;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  font-size: 0.95rem;
+  font-size: var(--type-body);
   line-height: 1.35;
   text-align: left;
 }
@@ -38,32 +38,18 @@
 }
 
 .pinpoint-search[data-theme="light"],
-[data-theme="light"] .pinpoint-search:not([data-theme="dark"]) {
-  --pinpoint-search-bg: #ffffff;
-  --pinpoint-search-bg-raised: #eef2f7;
-  --pinpoint-search-border: #d5dde8;
-  --pinpoint-search-text: #111827;
-  --pinpoint-search-muted: #5b6576;
-  --pinpoint-search-accent: #0f766e;
-  --pinpoint-search-danger: #b91c1c;
-  --pinpoint-search-hover: rgba(15, 118, 110, 0.09);
-  --pinpoint-search-focus-ring: rgba(15, 118, 110, 0.2);
-  --pinpoint-search-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
-  color-scheme: light;
-}
-
 .pinpoint-search__bar {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: var(--space-2);
   min-height: 44px;
   margin: 0;
-  padding: 0.2rem 0.3rem 0.2rem 0.8rem;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
   border: 1px solid var(--pinpoint-search-border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--pinpoint-search-bg);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--scrim) 18%, transparent);
   transition:
     border-color 140ms ease,
     box-shadow 140ms ease;
@@ -73,7 +59,7 @@
   border-color: var(--pinpoint-search-accent);
   box-shadow:
     0 0 0 3px var(--pinpoint-search-focus-ring),
-    0 10px 24px rgba(0, 0, 0, 0.22);
+    0 10px 24px color-mix(in srgb, var(--scrim) 22%, transparent);
 }
 
 .pinpoint-search__icon {
@@ -89,13 +75,13 @@
   min-width: 0;
   max-width: 100%;
   margin: 0;
-  padding: 0.5rem 0.15rem;
+  padding: var(--space-2) var(--space-1);
   border: 0;
   border-radius: 0;
   background: transparent;
   color: var(--pinpoint-search-text);
   font: inherit;
-  font-size: 1rem;
+  font-size: var(--type-body-lg);
   line-height: 1.25;
   appearance: none;
 }
@@ -124,11 +110,11 @@
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: transparent;
   color: var(--pinpoint-search-muted);
   font: inherit;
-  font-size: 1.25rem;
+  font-size: var(--type-title);
   line-height: 1;
   cursor: pointer;
 }
@@ -168,7 +154,7 @@
 
 .pinpoint-search__list {
   margin: 0;
-  padding: 0.3rem;
+  padding: var(--space-1);
   list-style: none;
 }
 
@@ -179,16 +165,16 @@
 .pinpoint-search__item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.1rem 0.6rem;
+  gap: 0 var(--space-2);
   align-items: baseline;
-  padding: 0.6rem 0.65rem;
+  padding: var(--space-2) var(--space-3);
   border-left: 2px solid transparent;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
 .pinpoint-search__item + .pinpoint-search__item {
-  margin-top: 0.1rem;
+  margin-top: 0;
 }
 
 .pinpoint-search__item:hover {
@@ -212,11 +198,11 @@
 .pinpoint-search__kind {
   grid-column: 2;
   justify-self: end;
-  padding: 0.05rem 0.4rem;
+  padding: 0 var(--space-2);
   border: 1px solid var(--pinpoint-search-border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--pinpoint-search-muted);
-  font-size: 0.68rem;
+  font-size: var(--type-caption);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   white-space: nowrap;
@@ -225,18 +211,18 @@
 .pinpoint-search__address {
   grid-column: 1 / -1;
   color: var(--pinpoint-search-muted);
-  font-size: 0.78rem;
+  font-size: var(--type-caption);
   overflow-wrap: anywhere;
 }
 
 .pinpoint-search__status {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
   margin: 0;
-  padding: 0.85rem 0.9rem;
+  padding: var(--space-3) var(--space-4);
   color: var(--pinpoint-search-muted);
-  font-size: 0.85rem;
+  font-size: var(--type-label);
 }
 
 .pinpoint-search__status[hidden] {
@@ -253,7 +239,7 @@
   height: 14px;
   border: 2px solid var(--pinpoint-search-border);
   border-top-color: var(--pinpoint-search-accent);
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   animation: pinpoint-search-spin 700ms linear infinite;
 }
 
@@ -267,7 +253,7 @@
   position: absolute;
   width: 1px;
   height: 1px;
-  margin: -1px;
+  margin: 0;
   padding: 0;
   overflow: hidden;
   clip: rect(0, 0, 0, 0);

@@ -18,7 +18,13 @@ impl PinpointAppUI {
     pub fn draw_today_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         // Clear the composer only after the POST succeeds, and only if the
         // user has not typed a new draft in the meantime.
-        if let Some((label, message)) = self.today.saved.lock().unwrap().take() {
+        if let Some((label, message)) = self
+            .today
+            .saved
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
             if self.today.label.trim() == label && self.today.message.trim() == message {
                 self.today.label.clear();
                 self.today.message.clear();
@@ -27,7 +33,9 @@ impl PinpointAppUI {
 
         let (history, notes, center_lat, center_lon) = {
             let binding = self.app.data();
-            let data = binding.lock().unwrap();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (
                 data.history.clone(),
                 data.notes.clone(),
@@ -61,6 +69,9 @@ impl PinpointAppUI {
                             ui,
                             "No points yet. Publish your location on the Map screen to add one.",
                         );
+                        if theme::primary_button(ui, "Go to Map").clicked() {
+                            self.app.set_screen(crate::app::CurrentScreen::Map);
+                        }
                     } else {
                         theme::caption(
                             ui,
@@ -74,7 +85,7 @@ impl PinpointAppUI {
                                 ui.label(
                                     RichText::new(short_time(&point.recorded_at))
                                         .strong()
-                                        .color(theme::TEXT),
+                                        .color(theme::text_col()),
                                 );
                                 theme::caption(
                                     ui,
@@ -128,7 +139,8 @@ impl PinpointAppUI {
                                 );
                             }
                         }
-                        theme::caption(ui, format!("Map centre: {center_lat:.5}, {center_lon:.5}"));
+                        // Three decimals (about 110 m) for the label; the note saves the exact centre.
+                        theme::caption(ui, format!("Map centre: {center_lat:.3}, {center_lon:.3}"));
                     });
                 });
 
@@ -151,7 +163,7 @@ impl PinpointAppUI {
                                         note.label.as_str()
                                     })
                                     .strong()
-                                    .color(theme::TEXT),
+                                    .color(theme::text_col()),
                                 );
                                 ui.label(&note.message);
                                 theme::caption(

@@ -110,11 +110,14 @@ project without a paid bug-bounty; credit in the thesis acknowledgments is offer
   exposed at `GET /api/v1/admin/audit`; structured logs remain for
   request-level diagnostics.
 
+This list is the one source for what must be true before a public deployment. Each tick names its
+evidence. [`docs/DEPLOYMENT.md`](DEPLOYMENT.md) section 4 gives the operator steps that go with it.
+
 ## Hardening checklist before any public deployment
-- [x] No demo accounts are seeded; register real accounts and promote an admin deliberately
-- [x] HTTPS-only cookies (HSTS, `Secure`, `__Host-` prefix); the app is same-origin, so no CORS allowlist is exposed
-- [x] Set `PINPOINT_SESSION_IDLE_MINUTES` (30) in the deployment profile: the compose services default it to 30 (`docker-compose.yml`), and `.env.example` says so; the absolute lifetime is enforced (`PINPOINT_SESSION_MAX_DAYS`, 30 days)
-- [x] Per-client keyed-HMAC throttles on login, registration, `/auth/anonymous` and recovery
-- [x] PostgreSQL persistence for users, friendships, locations, messages, sessions, diagnostics and the admin audit log
+- [x] No demo accounts are seeded; register real accounts and promote an admin deliberately. Evidence: the server creates none; `scripts/demo.ps1` creates demo accounts only through the API of the local server it starts.
+- [x] HTTPS-only cookies (HSTS, `Secure`, `__Host-` prefix); the app is same-origin, so no CORS allowlist is exposed. Evidence: cookie attribute assertions in `src/server/auth_handlers/mod.rs` and `tests/contract.rs`.
+- [x] Set `PINPOINT_SESSION_IDLE_MINUTES` (30) in the deployment profile: the compose services default it to 30 (`docker-compose.yml`), and `.env.example` says so; the absolute lifetime is enforced (`PINPOINT_SESSION_MAX_DAYS`, 30 days). Evidence: `src/server/state/sessions.rs` (`idle_timeout_tests`) and `src/server/state/mod.rs` (`startup_settings_tests`, a malformed value refuses the start).
+- [x] Per-client keyed-HMAC throttles on login, registration, `/auth/anonymous` and recovery. Evidence: `tests/rate_limit_proxy.rs` and `tests/login_mfa_lockout.rs`.
+- [x] PostgreSQL persistence for users, friendships, locations, messages, sessions, diagnostics and the admin audit log. Evidence: the `tests/*_postgres.rs` suite. It runs only with `PINPOINT_TEST_PG_ADMIN_URL` set, and no CI job sets it, so this is checked by hand (see `docs/TESTING.md`).
 - [ ] Add WAF/CDN, backups, and monitoring/alerting
 - [ ] Re-run the security test suite + manual pen-test of new infra

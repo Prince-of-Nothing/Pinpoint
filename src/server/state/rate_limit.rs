@@ -60,6 +60,14 @@ pub(crate) const MFA_CODE_LIMIT: AuthLimit = AuthLimit {
     max: 10,
     window_secs: 900,
 };
+
+/// Current-password guesses per account, for the password change and the email change. A
+/// stolen session cookie must not get unlimited tries at the password it is changing. Ten
+/// attempts per 15 minutes covers typos and still makes a guess sweep take months.
+pub(crate) const PASSWORD_CHECK_LIMIT: AuthLimit = AuthLimit {
+    max: 10,
+    window_secs: 900,
+};
 const DIAGNOSTIC_LIMIT: AuthLimit = AuthLimit {
     max: 10,
     window_secs: 3600,
@@ -80,8 +88,31 @@ const MAP_ROUTE_LIMIT: AuthLimit = AuthLimit {
     window_secs: 60,
 };
 
-/// Longest bucket, used to bound the cleanup window.
-const MAX_WINDOW_SECS: u64 = 3600;
+/// Failed sign-ins from one client address against one account: five in 15 minutes. Only
+/// failures count, so the owner's own correct sign-ins never use it (audit M3).
+pub(crate) const SIGN_IN_CLIENT_LIMIT: AuthLimit = AuthLimit {
+    max: 5,
+    window_secs: 900,
+};
+
+/// The longer, progressive step for the same address: twenty failures in a day. A guesser
+/// who waits out the short window still hits this one.
+pub(crate) const SIGN_IN_CLIENT_DAY_LIMIT: AuthLimit = AuthLimit {
+    max: 20,
+    window_secs: 86_400,
+};
+
+/// Failed sign-ins against one account from any address: fifty in an hour. It is a looser
+/// ceiling than the per-address limit, so one address cannot lock the owner out, and it still
+/// stops a guess spread over many addresses.
+pub(crate) const SIGN_IN_ACCOUNT_LIMIT: AuthLimit = AuthLimit {
+    max: 50,
+    window_secs: 3600,
+};
+
+/// Longest bucket, used to bound the cleanup window. The one-day sign-in window needs the
+/// full day kept.
+const MAX_WINDOW_SECS: u64 = 86_400;
 
 /// Public endpoints that get a per-client throttle.
 pub fn auth_limit(path: &str) -> Option<AuthLimit> {
@@ -281,16 +312,72 @@ impl AuthRateLimiter {
     }
 
     /// Shared-counter keys for one account's per-user limits: the write limit, the
-    /// message-send limit (see `throttle_write` and the messages handler) and the
-    /// authenticator-code limit (see `MFA_CODE_LIMIT`). They are keyed digests, so
-    /// only this limiter can name them; erasure deletes them.
-    pub(crate) fn account_bucket_keys(&self, user_id: i64) -> [String; 3] {
+    /// message-send limit (see `throttle_write` and the messages handler), the
+    /// authenticator-code limit (see `MFA_CODE_LIMIT`) and the account-wide sign-in
+    /// ceiling (see `SIGN_IN_ACCOUNT_LIMIT`). They are keyed digests, so only this
+    /// limiter can name them; erasure deletes them.
+    pub(crate) fn account_bucket_keys(&self, user_id: i64) -> [String; 4] {
         let client = format!("user:{user_id}");
         [
             self.digest("write", &client),
             self.digest("message_send", &client),
             self.digest("mfa-code", &client),
+            self.digest("sign-in-account", &client),
         ]
+    }
+
+    /// The seconds to wait when `bucket` is already full for `client`, without counting an
+    /// attempt. A failed check is recorded with [`Self::allow`] instead.
+    pub fn refused(&self, bucket: &str, client: &str, limit: AuthLimit) -> Option<u64> {
+        if rate_limits_disabled() {
+            return None;
+        }
+        let key = self.digest(bucket, client);
+        let windows = self
+            .windows
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let &(start, count) = windows.get(&key)?;
+        let elapsed = Instant::now().duration_since(start).as_secs();
+        if elapsed >= limit.window_secs || count < limit.max {
+            return None;
+        }
+        Some(limit.window_secs.saturating_sub(elapsed).max(1))
+    }
+
+    /// The shared form of [`Self::refused`]: reads the Postgres counter without changing
+    /// it. Falls back to the local window when the database is unavailable.
+    pub async fn refused_shared(
+        &self,
+        pool: &PgPool,
+        bucket: &str,
+        client: &str,
+        limit: AuthLimit,
+    ) -> Option<u64> {
+        if rate_limits_disabled() {
+            return None;
+        }
+        let key = self.digest(bucket, client);
+        let now = chrono::Utc::now().timestamp();
+        let window = limit.window_secs as i64;
+        let row: Result<Option<(i64, i32)>, sqlx::Error> = sqlx::query_as(
+            "SELECT window_start, count FROM pinpoint_rate_limits WHERE bucket_key = $1",
+        )
+        .bind(&key)
+        .fetch_optional(pool)
+        .await;
+        match row {
+            Ok(Some((start, count))) if now - start < window && count as u32 >= limit.max => {
+                Some((start + window - now).max(1) as u64)
+            }
+            Ok(_) => None,
+            Err(error) => {
+                if !self.shared_error_logged.swap(true, Ordering::Relaxed) {
+                    tracing::warn!(%error, "shared auth rate limit unavailable; using the local counter");
+                }
+                self.refused(bucket, client, limit)
+            }
+        }
     }
 
     fn digest(&self, bucket: &str, client: &str) -> String {
@@ -348,8 +435,53 @@ impl super::AppState {
 
     /// Shared-counter keys for one account's per-user limits. Account deletion
     /// removes the rows under these keys; see [`AuthRateLimiter::account_bucket_keys`].
-    pub fn account_rate_keys(&self, user_id: i64) -> [String; 3] {
+    pub fn account_rate_keys(&self, user_id: i64) -> [String; 4] {
         self.auth_rate.account_bucket_keys(user_id)
+    }
+
+    /// The seconds to wait before a sign-in to this account from this client may be checked,
+    /// or `None` when it may. Three limits apply, and none counts a correct sign-in: failures
+    /// from this address (short, then a day), and failures against the account from any
+    /// address (looser). A refusal says nothing about whether the password was right (M3).
+    pub async fn sign_in_wait(&self, user_id: i64, client: &str) -> Option<u64> {
+        let account = format!("user:{user_id}");
+        let client_key = format!("{account}|{client}");
+        let checks = [
+            ("sign-in-client", client_key.as_str(), SIGN_IN_CLIENT_LIMIT),
+            (
+                "sign-in-client-day",
+                client_key.as_str(),
+                SIGN_IN_CLIENT_DAY_LIMIT,
+            ),
+            ("sign-in-account", account.as_str(), SIGN_IN_ACCOUNT_LIMIT),
+        ];
+        for (bucket, key, limit) in checks {
+            let wait = match &self.pg {
+                Some(pool) => {
+                    self.auth_rate
+                        .refused_shared(pool, bucket, key, limit)
+                        .await
+                }
+                None => self.auth_rate.refused(bucket, key, limit),
+            };
+            if wait.is_some() {
+                return wait;
+            }
+        }
+        None
+    }
+
+    /// Records one failed sign-in against this account from this client. The counters move
+    /// only on a failure, so a refused or successful sign-in never adds to them.
+    pub async fn record_sign_in_failure(&self, user_id: i64, client: &str) {
+        let account = format!("user:{user_id}");
+        let client_key = format!("{account}|{client}");
+        self.throttle_shared("sign-in-client", &client_key, SIGN_IN_CLIENT_LIMIT)
+            .await;
+        self.throttle_shared("sign-in-client-day", &client_key, SIGN_IN_CLIENT_DAY_LIMIT)
+            .await;
+        self.throttle_shared("sign-in-account", &account, SIGN_IN_ACCOUNT_LIMIT)
+            .await;
     }
 }
 

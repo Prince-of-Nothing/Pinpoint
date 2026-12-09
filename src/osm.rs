@@ -14,6 +14,7 @@
 //! Friend/shared locations are NEVER sent to any of these services.
 
 use serde::{Deserialize, Serialize};
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
 
 /// Public demo endpoints (defaults only). Production must point the
@@ -306,7 +307,10 @@ impl OsmClient {
 
     async fn throttle(&self) {
         let wait = {
-            let guard = self.last_search.lock().unwrap();
+            let guard = self
+                .last_search
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             match *guard {
                 Some(last) => {
                     let elapsed = last.elapsed();
@@ -322,7 +326,10 @@ impl OsmClient {
         if let Some(d) = wait {
             tokio::time::sleep(d).await;
         }
-        *self.last_search.lock().unwrap() = Some(Instant::now());
+        *self
+            .last_search
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Instant::now());
     }
 
     /// Nominatim search (≥3 chars, debounced by the UI).

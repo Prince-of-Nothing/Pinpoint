@@ -122,10 +122,10 @@ def validate_token_request(request):
 **Response:**
 ```json
 {
-  "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6...",
+  "access_token": "<access-token>",
   "token_type": "Bearer",
   "expires_in": 900,
-  "refresh_token": "rt_9f8e7d6c5b4a3210...",
+  "refresh_token": "<refresh-token>",
   "scope": "profile:read location:write checkin:write"
 }
 ```

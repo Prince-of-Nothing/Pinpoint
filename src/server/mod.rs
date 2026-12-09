@@ -134,6 +134,9 @@ pub async fn session_auth(
     // address is never stored.
     if let Some(limit) = state::auth_limit(req.uri().path()) {
         let ip = rate_limit_client(&req, state.trust_proxy);
+        // The sign-in limits key failures by client address, so the handler needs the same key.
+        req.extensions_mut()
+            .insert(auth_handlers::ClientAddress(ip.clone()));
         if let Some(wait) = state.throttle_auth(req.uri().path(), &ip, limit).await {
             security_events::record(security_events::Signal::RateLimited, None, req.uri().path());
             return rate_limited(wait, "Too many attempts. Try again later.");
@@ -164,7 +167,10 @@ pub async fn session_auth(
                     .get("X-CSRF-Token")
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("");
-                if csrf != session.csrf_token {
+                if !crate::map_guard::constant_time_eq(
+                    csrf.as_bytes(),
+                    session.csrf_token.as_bytes(),
+                ) {
                     security_events::record(
                         security_events::Signal::CsrfRejected,
                         Some(session.user_id),
@@ -298,8 +304,14 @@ fn loggable_uri(uri: &axum::http::Uri) -> &str {
 /// Only API handlers read the shared store. A page load pulls ~20 static
 /// assets; refreshing every table for each one is pure overhead.
 fn needs_store_refresh(path: &str) -> bool {
-    path.starts_with("/api/")
+    path.starts_with("/api/") && !STORE_INDEPENDENT_API.contains(&path)
 }
+
+/// `/api/` routes that answer from this replica's own settings and timestamps, not from the
+/// store. A reload for them would read every table and answer nothing from it. Anyone can
+/// call them without signing in, so they are the cheapest way to make the server reload on
+/// every request (audit M2).
+const STORE_INDEPENDENT_API: [&str; 2] = ["/api/v1/sync-status", "/api/v1/auth/providers"];
 
 pub async fn converge(
     State(state): State<AppState>,
@@ -409,6 +421,7 @@ pub fn router(state: AppState) -> Router {
         .route("/", get(web_handlers::index))
         .route("/privacy", get(web_handlers::privacy))
         .route("/app.css", get(web_handlers::app_css))
+        .route("/tokens.css", get(web_handlers::tokens_css))
         .route("/favicon.svg", get(web_handlers::favicon))
         .route("/favicon.ico", get(web_handlers::favicon))
         .route("/manifest.webmanifest", get(web_handlers::manifest))
@@ -909,19 +922,11 @@ pub mod map_handlers {
 
         let mut last_error: Option<anyhow::Error> = None;
         for source in TILE_SOURCES {
-            let mut url = source
+            let url = source
                 .url_pattern
                 .replace("{z}", &z.to_string())
                 .replace("{x}", &x.to_string())
                 .replace("{y}", &y.to_string());
-            // CARTO accepts keyless requests; the optional key raises limits.
-            if source.name.starts_with("carto") {
-                if let Ok(k) = std::env::var("CARTO_API_KEY") {
-                    if !k.trim().is_empty() {
-                        url = format!("{}?apikey={}", url, k.trim());
-                    }
-                }
-            }
             // Public endpoints rate-limit bursts; one short retry keeps a
             // 15-tile screenful from falling back to a watermarked provider.
             let mut attempt = 0u8;
@@ -984,16 +989,18 @@ pub mod map_handlers {
             }
         }
 
-        // All sources failed.
+        // All sources failed. The upstream error text can carry the request URL, so the client
+        // gets a fixed message and the detail goes to the log only.
+        tracing::warn!(error = ?last_error, "all tile sources failed");
         (
             StatusCode::BAD_GATEWAY,
             Json(json!({
                 "error": {
                     "code": "TILE_FETCH_FAILED",
-                    "message": format!("All tile sources unavailable: {}", last_error.map(|e| e.to_string()).unwrap_or_default()),
+                    "message": "Tile service unavailable",
                     "sources": TILE_SOURCES.iter().map(|s| s.name).collect::<Vec<_>>(),
                 }
-            }))
+            })),
         )
             .into_response()
     }
@@ -1573,6 +1580,9 @@ mod offline_router_tests {
     fn only_api_paths_refresh_the_store() {
         assert!(needs_store_refresh("/api/v1/locations/friends"));
         assert!(needs_store_refresh("/api/v1/auth/me"));
+        // Public routes that never read the store do not reload it (M2).
+        assert!(!needs_store_refresh("/api/v1/sync-status"));
+        assert!(!needs_store_refresh("/api/v1/auth/providers"));
         assert!(!needs_store_refresh("/"));
         assert!(!needs_store_refresh("/app.js"));
         assert!(!needs_store_refresh("/map/tiles/10/1/2"));

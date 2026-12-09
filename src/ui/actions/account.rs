@@ -31,13 +31,19 @@ pub(super) async fn restore_persisted_session(app: &PinpointApp) {
 pub(super) async fn anonymous_sign_in(app: &PinpointApp) {
     let device = format!("Pinpoint {}", crate::platform::Platform::current().label());
     if let Ok(code) = app.sign_in_anonymous(device).await {
-        app.data().lock().unwrap().recovery_code = Some(code);
+        app.data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .recovery_code = Some(code);
     }
 }
 
 pub(super) async fn recover_anonymous(app: &PinpointApp, code: String) {
     if let Ok(new_code) = app.recover_anonymous(code).await {
-        app.data().lock().unwrap().recovery_code = Some(new_code);
+        app.data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .recovery_code = Some(new_code);
     }
 }
 

@@ -459,7 +459,9 @@ impl super::PinpointAppUI {
         };
         self.route_planner.nav_gps_warned = false;
         let data = self.app.data();
-        let mut d = data.lock().unwrap();
+        let mut d = data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (user_id, user_name) = d
             .user
             .as_ref()
@@ -508,7 +510,14 @@ impl super::PinpointAppUI {
     /// Consume one map tap: set B when the route sheet is open, otherwise
     /// reverse-geocode it into the place sheet.
     pub(crate) fn handle_map_click(&mut self, ctx: &egui::Context) {
-        let bookmark = { self.app.data().lock().unwrap().map_bookmark_click.take() };
+        let bookmark = {
+            self.app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .map_bookmark_click
+                .take()
+        };
         if let Some((name, latitude, longitude)) = bookmark {
             let place = crate::osm::SearchPlace {
                 display_name: name.clone(),
@@ -519,14 +528,25 @@ impl super::PinpointAppUI {
                 place_type: "bookmark".to_string(),
                 distance_m: None,
             };
-            self.app.data().lock().unwrap().selected_place = Some(place.clone());
+            self.app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .selected_place = Some(place.clone());
             self.shell.selected_place = Some(place);
             self.shell.place_focus = true;
             self.center_map_at(latitude, longitude);
             tracing::info!("bookmark tapped");
             return;
         }
-        let click = { self.app.data().lock().unwrap().map_click.take() };
+        let click = {
+            self.app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .map_click
+                .take()
+        };
         if let Some((lat, lon)) = click {
             if self.route_planner.plan.open {
                 self.route_planner.plan.destination = Some(RoutePoint::new(lat, lon, "Map tap"));
@@ -541,7 +561,9 @@ impl super::PinpointAppUI {
     pub(crate) fn sync_route_results(&mut self) {
         let (seq, routes, error) = {
             let data = self.app.data();
-            let d = data.lock().unwrap();
+            let d = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (
                 d.route_result_seq,
                 d.route_results.clone(),
@@ -564,7 +586,9 @@ impl super::PinpointAppUI {
         self.route_planner.plan.nav_distance_m = None;
         self.route_planner.plan.error = error;
         let app_data = self.app.data();
-        let mut data = app_data.lock().unwrap();
+        let mut data = app_data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.route_planner.plan.apply_selected(&mut data);
         self.route_planner.plan.show();
     }
@@ -594,7 +618,9 @@ impl super::PinpointAppUI {
         }
         let (map_center, my_location) = {
             let data = self.app.data();
-            let data = data.lock().unwrap();
+            let data = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (
                 (data.map_center_lat, data.map_center_lon),
                 data.my_location
@@ -624,14 +650,25 @@ impl super::PinpointAppUI {
         }
         if outcome.clear {
             plan.clear_route();
-            self.app.data().lock().unwrap().last_route = None;
+            self.app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .last_route = None;
         }
         if outcome.remove_stop.is_some() || outcome.add_stop {
             if let Some(index) = outcome.remove_stop {
                 plan.remove_stop(index);
             }
             if outcome.add_stop {
-                if let Some(place) = self.app.data().lock().unwrap().selected_place.clone() {
+                if let Some(place) = self
+                    .app
+                    .data()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .selected_place
+                    .clone()
+                {
                     plan.add_stop(RoutePoint::from_place(&place));
                 } else {
                     plan.error = Some("Select a place first to add it as a stop.".into());
@@ -674,7 +711,9 @@ impl super::PinpointAppUI {
         }
         self.route_planner.plan = plan;
         let app_data = self.app.data();
-        let mut data = app_data.lock().unwrap();
+        let mut data = app_data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.route_planner.plan.apply_selected(&mut data);
     }
 
@@ -693,10 +732,10 @@ impl super::PinpointAppUI {
         } = data;
         let mut close_id = None;
         let width = ctx.screen_rect().width();
-        let panel = theme::PANEL.gamma_multiply(0.98);
-        let border = theme::BORDER;
-        let muted = theme::MUTED;
-        let accent = theme::ACCENT;
+        let panel = theme::panel_col().gamma_multiply(0.98);
+        let border = theme::border_col();
+        let muted = theme::muted_col();
+        let accent = theme::accent_col();
         let focus_close = take_route_focus(plan);
         let mut plan_requested = false;
         let mut close = false;
@@ -729,29 +768,26 @@ impl super::PinpointAppUI {
         };
         area.show(ctx, |ui| {
             ui.set_width(if compact { width - 24.0 } else { 360.0 });
-            egui::Frame::new()
-                .fill(panel)
-                .stroke(egui::Stroke::new(1.0_f32, border))
-                .corner_radius(egui::CornerRadius::same(12))
-                .inner_margin(egui::Margin::same(12))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("Route").size(18.0).strong());
-                        ui.label(RichText::new(plan.mode_label()).size(12.0).color(accent));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let close_button = ui.button("×");
-                            if close_button.clicked() {
-                                close = true;
-                            }
-                            close_id = Some(close_button.id);
-                            ui.memory_mut(|memory| {
-                                memory.interested_in_focus(close_button.id, close_button.layer_id);
-                            });
-                            if focus_close {
-                                close_button.request_focus();
-                            }
-                        });
-                    });
+            // The title reads the plan before the body takes it mutably.
+            let mode_label = plan.mode_label().to_string();
+            let close_button = theme::sheet_frame(
+                ui,
+                theme::sheet_corners(),
+                panel,
+                border,
+                |ui| {
+                    ui.label(
+                        RichText::new("Route")
+                            .size(crate::ui::tokens::type_scale::BODY_LG)
+                            .strong(),
+                    );
+                    ui.label(
+                        RichText::new(mode_label.as_str())
+                            .size(crate::ui::tokens::type_scale::CAPTION)
+                            .color(accent),
+                    );
+                },
+                |ui| {
                     let screenshot_scroll = if std::env::var("PINPOINT_SCREENSHOT_ROUTE").is_ok() {
                         330.0
                     } else {
@@ -772,7 +808,10 @@ impl super::PinpointAppUI {
                                 .map(RoutePoint::label)
                                 .unwrap_or_else(|| "Set origin (map centre or search)".into());
                             ui.label(RichText::new("A").strong().color(accent));
-                            ui.label(RichText::new(origin_label).size(12.0));
+                            ui.label(
+                                RichText::new(origin_label)
+                                    .size(crate::ui::tokens::type_scale::CAPTION),
+                            );
                             ui.horizontal_wrapped(|ui| {
                                 if ui.button("Use map centre").clicked() {
                                     plan.origin = Some(RoutePoint::new(
@@ -797,7 +836,10 @@ impl super::PinpointAppUI {
                                 .map(RoutePoint::label)
                                 .unwrap_or_else(|| "Set destination (search or map tap)".into());
                             ui.label(RichText::new("B").strong().color(accent));
-                            ui.label(RichText::new(destination_label).size(12.0));
+                            ui.label(
+                                RichText::new(destination_label)
+                                    .size(crate::ui::tokens::type_scale::CAPTION),
+                            );
                             if let Some(place) = selected_place {
                                 if ui.button("Use selected place as B").clicked() {
                                     plan.destination = Some(RoutePoint::from_place(place));
@@ -810,9 +852,17 @@ impl super::PinpointAppUI {
                                 ui.horizontal(|ui| {
                                     ui.label(
                                         RichText::new(format!("{}. {}", index + 1, stop.label()))
-                                            .size(12.0),
+                                            .size(crate::ui::tokens::type_scale::CAPTION),
                                     );
-                                    if ui.button("×").clicked() {
+                                    let close_button = ui.button("×");
+                                    close_button.widget_info(|| {
+                                        egui::WidgetInfo::labeled(
+                                            egui::WidgetType::Button,
+                                            true,
+                                            crate::ui::theme::CLOSE_NAME,
+                                        )
+                                    });
+                                    if close_button.clicked() {
                                         remove_stop = Some(index);
                                     }
                                 });
@@ -866,7 +916,7 @@ impl super::PinpointAppUI {
                             });
 
                             if let Some(error) = &plan.error {
-                                ui.colored_label(theme::DANGER, error);
+                                ui.colored_label(theme::danger_col(), error);
                             }
                             if !plan.routes.is_empty() {
                                 ui.separator();
@@ -894,14 +944,24 @@ impl super::PinpointAppUI {
                                 if let Some(route) = plan.routes.get(plan.selected) {
                                     if !route.summary.is_empty() {
                                         ui.label(
-                                            RichText::new(&route.summary).size(12.0).color(muted),
+                                            RichText::new(&route.summary)
+                                                .size(crate::ui::tokens::type_scale::CAPTION)
+                                                .color(muted),
                                         );
                                     }
                                     if let Some(summary) = plan.summary() {
-                                        ui.label(RichText::new(summary).size(14.0).strong());
+                                        ui.label(
+                                            RichText::new(summary)
+                                                .size(crate::ui::tokens::type_scale::LABEL)
+                                                .strong(),
+                                        );
                                     }
                                     if let Some(status) = navigation_status {
-                                        ui.colored_label(accent, RichText::new(status).size(12.0));
+                                        ui.colored_label(
+                                            accent,
+                                            RichText::new(status)
+                                                .size(crate::ui::tokens::type_scale::CAPTION),
+                                        );
                                     }
                                     for step in &route.steps {
                                         let distance = step
@@ -911,7 +971,7 @@ impl super::PinpointAppUI {
                                             .unwrap_or_default();
                                         ui.label(
                                             RichText::new(format!("• {}{}", step.text, distance))
-                                                .size(11.0),
+                                                .size(crate::ui::tokens::type_scale::CAPTION),
                                         );
                                     }
                                 }
@@ -966,11 +1026,22 @@ impl super::PinpointAppUI {
                             ui.separator();
                             ui.label(
                                 RichText::new("© OpenStreetMap contributors")
-                                    .size(12.0)
+                                    .size(crate::ui::tokens::type_scale::CAPTION)
                                     .color(muted),
                             );
                         });
-                });
+                },
+            );
+            if close_button.clicked() {
+                close = true;
+            }
+            close_id = Some(close_button.id);
+            ui.memory_mut(|memory| {
+                memory.interested_in_focus(close_button.id, close_button.layer_id);
+            });
+            if focus_close {
+                close_button.request_focus();
+            }
         });
 
         RouteSheetOutcome {
@@ -1016,7 +1087,12 @@ impl super::PinpointAppUI {
     }
 
     pub(crate) fn selected_place(&self) -> Option<SearchPlace> {
-        self.app.data().lock().unwrap().selected_place.clone()
+        self.app
+            .data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .selected_place
+            .clone()
     }
 }
 

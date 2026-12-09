@@ -225,8 +225,6 @@ pub(super) struct RoutePlannerState {
     pub(super) result_seq: u64,
     pub(super) nav_last_fix: Option<std::time::Instant>,
     pub(super) nav_gps_warned: bool,
-    #[allow(dead_code)]
-    pub(super) label: String,
 }
 
 /// State for the Account group. See `PinpointAppUI`.

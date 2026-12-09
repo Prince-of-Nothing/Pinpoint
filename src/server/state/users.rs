@@ -42,6 +42,167 @@ fn swap_password_hash(
     true
 }
 
+/// The columns of `pinpoint_users` that a save writes, for one account. The baseline is the
+/// copy this replica last loaded or saved. A later save writes only the columns that differ
+/// from it, so a stale copy of an untouched column never overwrites a newer value another
+/// replica saved (audit M1).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct UserRow {
+    email: String,
+    full_name: String,
+    role: String,
+    is_active: bool,
+    must_change_password: bool,
+    password_hash: Option<String>,
+    totp_secret: Option<String>,
+    mfa_enabled: bool,
+    mfa_last_step: i64,
+    failed_login_attempts: i32,
+    locked_until: Option<String>,
+    auth_method: String,
+    public_key: Option<String>,
+    identity_subject: Option<String>,
+}
+
+impl UserRow {
+    pub(crate) fn from_user(u: &User) -> Self {
+        Self {
+            email: u.email.clone(),
+            full_name: u.full_name.clone(),
+            role: u.role.clone(),
+            is_active: u.is_active,
+            must_change_password: u.must_change_password,
+            password_hash: u.password_hash.clone(),
+            totp_secret: u.totp_secret.clone(),
+            mfa_enabled: u.mfa_enabled,
+            mfa_last_step: u.mfa_last_step as i64,
+            failed_login_attempts: u.failed_login_attempts as i32,
+            locked_until: u.locked_until.clone(),
+            auth_method: u.auth_method.clone(),
+            public_key: u.public_key.clone(),
+            identity_subject: u.identity_subject.clone(),
+        }
+    }
+}
+
+/// The names of the columns whose value differs between the baseline and the copy to save.
+/// Column names are fixed strings, so they are safe to place in SQL.
+pub(crate) fn changed_columns(baseline: &UserRow, now: &UserRow) -> Vec<&'static str> {
+    let mut changed = Vec::new();
+    if baseline.email != now.email {
+        changed.push("email");
+    }
+    if baseline.full_name != now.full_name {
+        changed.push("full_name");
+    }
+    if baseline.role != now.role {
+        changed.push("role");
+    }
+    if baseline.is_active != now.is_active {
+        changed.push("is_active");
+    }
+    if baseline.must_change_password != now.must_change_password {
+        changed.push("must_change_password");
+    }
+    if baseline.password_hash != now.password_hash {
+        changed.push("password_hash");
+    }
+    if baseline.totp_secret != now.totp_secret {
+        changed.push("totp_secret");
+    }
+    if baseline.mfa_enabled != now.mfa_enabled {
+        changed.push("mfa_enabled");
+    }
+    if baseline.mfa_last_step != now.mfa_last_step {
+        changed.push("mfa_last_step");
+    }
+    if baseline.failed_login_attempts != now.failed_login_attempts {
+        changed.push("failed_login_attempts");
+    }
+    if baseline.locked_until != now.locked_until {
+        changed.push("locked_until");
+    }
+    if baseline.auth_method != now.auth_method {
+        changed.push("auth_method");
+    }
+    if baseline.public_key != now.public_key {
+        changed.push("public_key");
+    }
+    if baseline.identity_subject != now.identity_subject {
+        changed.push("identity_subject");
+    }
+    changed
+}
+
+/// Write only `changed` columns of one account, with their values from `row`.
+async fn write_changed_columns(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: i64,
+    row: &UserRow,
+    changed: &[&'static str],
+) -> Result<(), sqlx::Error> {
+    let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new("UPDATE pinpoint_users SET ");
+    for (index, column) in changed.iter().enumerate() {
+        if index > 0 {
+            query.push(", ");
+        }
+        query.push(*column).push(" = ");
+        match *column {
+            "email" => {
+                query.push_bind(row.email.clone());
+            }
+            "full_name" => {
+                query.push_bind(row.full_name.clone());
+            }
+            "role" => {
+                query.push_bind(row.role.clone());
+            }
+            "is_active" => {
+                query.push_bind(row.is_active);
+            }
+            "must_change_password" => {
+                query.push_bind(row.must_change_password);
+            }
+            "password_hash" => {
+                query.push_bind(row.password_hash.clone());
+            }
+            "totp_secret" => {
+                query.push_bind(row.totp_secret.clone());
+            }
+            "mfa_enabled" => {
+                query.push_bind(row.mfa_enabled);
+            }
+            "mfa_last_step" => {
+                query.push_bind(row.mfa_last_step);
+            }
+            "failed_login_attempts" => {
+                query.push_bind(row.failed_login_attempts);
+            }
+            "locked_until" => {
+                query.push_bind(row.locked_until.clone());
+            }
+            "auth_method" => {
+                query.push_bind(row.auth_method.clone());
+            }
+            "public_key" => {
+                query.push_bind(row.public_key.clone());
+            }
+            "identity_subject" => {
+                query.push_bind(row.identity_subject.clone());
+            }
+            // Unreachable: `changed_columns` yields only the names above.
+            _ => {
+                return Err(sqlx::Error::Protocol(format!(
+                    "unknown user column {column}"
+                )))
+            }
+        }
+    }
+    query.push(" WHERE id = ").push_bind(id);
+    query.build().execute(&mut **tx).await?;
+    Ok(())
+}
+
 impl AppState {
     pub(super) async fn load_users(&self, store: &mut Store) -> bool {
         let Some(pool) = &self.pg else {
@@ -157,6 +318,15 @@ impl AppState {
                 identity_subject,
             });
         }
+        // The baseline for the next save is what this replica has just loaded (audit M1).
+        *self
+            .persisted_users
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = store
+            .users
+            .iter()
+            .map(|u| (u.id, UserRow::from_user(u)))
+            .collect();
         true
     }
 
@@ -175,20 +345,41 @@ impl AppState {
             .unwrap_or_default()
     }
 
+    /// Saves the users this replica changed. Returns the baseline each saved row becomes once the
+    /// transaction commits. An account the baseline already knows is saved column by column, and
+    /// only the columns that differ are written (audit M1). An account the baseline does not
+    /// know yet is written whole, as before.
     pub(super) async fn persist_users(
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         store: &Store,
-    ) {
+    ) -> Result<Vec<(i64, UserRow)>, sqlx::Error> {
         if !self.owner.owns_users() {
-            return;
+            return Ok(Vec::new());
         }
+        let baseline = self
+            .persisted_users
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let mut written = Vec::with_capacity(store.users.len());
         for u in &store.users {
-            if let Err(error) = sqlx::query("INSERT INTO pinpoint_users (id, email, full_name, role, is_active, must_change_password, password_hash, totp_secret, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key, recovery_code_hash, identity_subject, account_nonce) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, full_name = EXCLUDED.full_name, role = EXCLUDED.role, is_active = EXCLUDED.is_active, must_change_password = EXCLUDED.must_change_password, password_hash = EXCLUDED.password_hash, totp_secret = EXCLUDED.totp_secret, mfa_enabled = EXCLUDED.mfa_enabled, mfa_last_step = EXCLUDED.mfa_last_step, failed_login_attempts = EXCLUDED.failed_login_attempts, locked_until = EXCLUDED.locked_until, auth_method = EXCLUDED.auth_method, public_key = EXCLUDED.public_key, identity_subject = EXCLUDED.identity_subject")
+            let row = UserRow::from_user(u);
+            match baseline.get(&u.id) {
+                Some(known) => {
+                    let changed = changed_columns(known, &row);
+                    if !changed.is_empty() {
+                        write_changed_columns(tx, u.id, &row, &changed).await?;
+                    }
+                }
+                None => {
+                    sqlx::query("INSERT INTO pinpoint_users (id, email, full_name, role, is_active, must_change_password, password_hash, totp_secret, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key, recovery_code_hash, identity_subject, account_nonce) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, full_name = EXCLUDED.full_name, role = EXCLUDED.role, is_active = EXCLUDED.is_active, must_change_password = EXCLUDED.must_change_password, password_hash = EXCLUDED.password_hash, totp_secret = EXCLUDED.totp_secret, mfa_enabled = EXCLUDED.mfa_enabled, mfa_last_step = EXCLUDED.mfa_last_step, failed_login_attempts = EXCLUDED.failed_login_attempts, locked_until = EXCLUDED.locked_until, auth_method = EXCLUDED.auth_method, public_key = EXCLUDED.public_key, identity_subject = EXCLUDED.identity_subject")
                 .bind(u.id).bind(&u.email).bind(&u.full_name).bind(&u.role).bind(u.is_active).bind(u.must_change_password).bind(&u.password_hash).bind(&u.totp_secret).bind(u.mfa_enabled).bind(u.mfa_last_step as i64).bind(u.failed_login_attempts as i32).bind(&u.locked_until).bind(&u.auth_method).bind(&u.public_key).bind(&u.recovery_code_hash).bind(&u.identity_subject).bind(&u.account_nonce)
-                .execute(&mut **tx).await {
-                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
+                .execute(&mut **tx)
+                .await?;
+                }
             }
+            written.push((u.id, row));
         }
         // NOTE: no delete-missing for users. Two services write this table
         // (Auth upserts here, Users inserts via direct SQL); a stale Auth
@@ -199,7 +390,7 @@ impl AppState {
         // The sequence only exists after migration 11/12. Guard the lookup so
         // a database that skipped those migrations still persists every other
         // table in this transaction instead of aborting on a missing relation.
-        if let Err(error) = sqlx::query(
+        sqlx::query(
             r#"DO $$ BEGIN
                    IF to_regclass('pinpoint_user_id_seq') IS NOT NULL THEN
                        EXECUTE 'SELECT setval(''pinpoint_user_id_seq'', GREATEST((SELECT COALESCE(MAX(id), 0) + 1 FROM pinpoint_users), (SELECT last_value FROM pinpoint_user_id_seq) + 1), false)';
@@ -207,9 +398,8 @@ impl AppState {
                END $$"#,
         )
         .execute(&mut **tx)
-        .await {
-                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
-            }
+        .await?;
+        Ok(written)
     }
 
     /// Direct user insert for the users service (Auth owns `pinpoint_users`
@@ -776,13 +966,14 @@ impl AppState {
         }
         // Shared rate-limit counters for the account. The keys are digests, so the rows
         // are found by key rather than by a join.
-        let [write_key, message_key, mfa_key] = self.account_rate_keys(id);
+        let [write_key, message_key, mfa_key, sign_in_key] = self.account_rate_keys(id);
         let limits = sqlx::query(
-            "DELETE FROM pinpoint_rate_limits WHERE bucket_key = $1 OR bucket_key = $2 OR bucket_key = $3",
+            "DELETE FROM pinpoint_rate_limits WHERE bucket_key = $1 OR bucket_key = $2 OR bucket_key = $3 OR bucket_key = $4",
         )
         .bind(write_key)
         .bind(message_key)
-        .bind(mfa_key);
+        .bind(mfa_key)
+        .bind(sign_in_key);
         match in_savepoint(&mut tx, limits).await {
             Ok(rows) if rows > 0 => tracing::info!("delete user {id}: rate-limits rows={rows}"),
             Ok(_) => {}
@@ -996,5 +1187,56 @@ mod tests {
         ));
         assert!(must_change);
         assert_eq!(hash.as_deref(), Some("old"));
+    }
+
+    fn row() -> UserRow {
+        UserRow {
+            email: "saver@example.invalid".into(),
+            full_name: "Saver".into(),
+            role: "resident".into(),
+            is_active: true,
+            must_change_password: false,
+            password_hash: Some("hash-1".into()),
+            totp_secret: None,
+            mfa_enabled: false,
+            mfa_last_step: 0,
+            failed_login_attempts: 0,
+            locked_until: None,
+            auth_method: "email".into(),
+            public_key: None,
+            identity_subject: None,
+        }
+    }
+
+    #[test]
+    fn an_unchanged_row_writes_nothing() {
+        assert!(changed_columns(&row(), &row()).is_empty());
+    }
+
+    #[test]
+    fn only_the_columns_that_differ_are_written() {
+        let mut now = row();
+        now.is_active = false;
+        assert_eq!(changed_columns(&row(), &now), vec!["is_active"]);
+    }
+
+    /// Audit M1: replica A holds an older copy of the password. Replica B changed the password
+    /// in the database meanwhile. When A deactivates the account, A must not write the old hash
+    /// back, because it never changed that column.
+    #[test]
+    fn a_stale_copy_cannot_write_back_a_password_it_did_not_change() {
+        let baseline = row();
+        let mut a_now = row();
+        a_now.is_active = false;
+        let changed = changed_columns(&baseline, &a_now);
+        assert_eq!(changed, vec!["is_active"]);
+        assert!(!changed.contains(&"password_hash"));
+    }
+
+    #[test]
+    fn a_new_password_is_written_when_this_replica_set_it() {
+        let mut now = row();
+        now.password_hash = Some("hash-2".into());
+        assert_eq!(changed_columns(&row(), &now), vec!["password_hash"]);
     }
 }

@@ -141,12 +141,23 @@ impl PinpointAppUI {
 
     /// One-time recovery-code panel shown after anonymous sign-in/recovery.
     pub(crate) fn draw_recovery_code(&mut self, ctx: &egui::Context) {
-        let Some(code) = self.app.data().lock().unwrap().recovery_code.clone() else {
+        let Some(code) = self
+            .app
+            .data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .recovery_code
+            .clone()
+        else {
             return;
         };
         let blocked = self.updates.dialog_open || self.crash.dialog.is_some();
         if super::escape_dismisses(ctx.input(|i| i.key_pressed(egui::Key::Escape)), blocked) {
-            self.app.data().lock().unwrap().recovery_code = None;
+            self.app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .recovery_code = None;
             self.auth.show_recover_form = false;
             return;
         }
@@ -158,14 +169,14 @@ impl PinpointAppUI {
             .show(ctx, |ui| {
                 ui.set_width((ctx.screen_rect().width() - 32.0).min(420.0));
                 egui::Frame::new()
-                    .fill(theme::PANEL)
-                    .stroke(egui::Stroke::new(1.0_f32, theme::ACCENT))
-                    .corner_radius(egui::CornerRadius::same(12))
+                    .fill(theme::panel_col())
+                    .stroke(egui::Stroke::new(1.0_f32, theme::accent_col()))
+                    .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
                     .inner_margin(egui::Margin::same(16))
                     .show(ui, |ui| {
                         ui.label(
                             egui::RichText::new("Save your recovery code")
-                                .size(18.0)
+                                .size(crate::ui::tokens::type_scale::BODY_LG)
                                 .strong(),
                         );
                         ui.label(
@@ -189,7 +200,11 @@ impl PinpointAppUI {
             ctx.copy_text(code);
         }
         if dismiss {
-            self.app.data().lock().unwrap().recovery_code = None;
+            self.app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .recovery_code = None;
             self.auth.show_recover_form = false;
         }
     }

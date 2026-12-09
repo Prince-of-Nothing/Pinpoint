@@ -292,10 +292,16 @@ try {
       page.on("console", (message) => {
         if (message.type() === "error") consoleErrors.push(message.text());
       });
+      const abortedRequests = [];
       page.on("requestfailed", (request) => {
-        failedRequests.push(
-          `${request.url()} (${request.failure()?.errorText ?? "unknown"})`,
-        );
+        const reason = request.failure()?.errorText ?? "unknown";
+        // MapLibre cancels a range read that the view no longer needs. That is the page's own
+        // choice, not a failed load, so it is reported but does not fail the check.
+        if (reason === "net::ERR_ABORTED") {
+          abortedRequests.push(request.url());
+          return;
+        }
+        failedRequests.push(`${request.url()} (${reason})`);
       });
       page.on("request", (request) => {
         const url = request.url();

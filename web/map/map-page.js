@@ -1184,6 +1184,7 @@
     let selfWatchId = null;
     let cameraFollow = false;
     let firstFix = true;
+    let quietFirstFix = false;
     let lastSelf = null;
 
     function setFollowState(on) {
@@ -1236,7 +1237,13 @@
       const map = handle?.getMap();
       if (firstFix) {
         firstFix = false;
-        map?.flyTo({ center: [fix.lon, fix.lat], zoom: Math.max(map.getZoom(), 15), duration: 600 });
+        // A watch the page started on its own only places the dot; it must
+        // not pull the camera away from the region the person is looking at.
+        if (quietFirstFix) {
+          quietFirstFix = false;
+        } else {
+          map?.flyTo({ center: [fix.lon, fix.lat], zoom: Math.max(map.getZoom(), 15), duration: 600 });
+        }
         fillFromField(fix);
       } else if (cameraFollow) {
         map?.easeTo({ center: [fix.lon, fix.lat], duration: 400 });
@@ -1252,6 +1259,25 @@
       }
     }
 
+    // In the Android app, location permission is already granted when the
+    // person opens the map. Show their dot without waiting for a tap on Locate.
+    // Elsewhere (a browser, the desktop window) the bridge is absent and the
+    // dot still waits for the button, so no permission prompt appears unasked.
+    function startWatchIfAllowed() {
+      const bridge = window.PinpointBridge;
+      if (!bridge || typeof bridge.locationAllowed !== "function") return;
+      let allowed = false;
+      try {
+        allowed = bridge.locationAllowed() === true;
+      } catch {
+        return;
+      }
+      if (!allowed || selfWatchId !== null) return;
+      if (!("geolocation" in navigator) || window.isSecureContext === false) return;
+      quietFirstFix = true;
+      startWatch();
+    }
+
     function wireLocate() {
       locateButton?.addEventListener("click", () => {
         if (cameraFollow) {
@@ -1264,6 +1290,7 @@
           return;
         }
         firstFix = true;
+        quietFirstFix = false;
         setFollowState(true);
         startWatch();
       });
@@ -1458,6 +1485,7 @@
       setupRouteUI();
       wireSearch();
       wireLocate();
+      startWatchIfAllowed();
       startFriends();
 
       const status = await refreshStatus();

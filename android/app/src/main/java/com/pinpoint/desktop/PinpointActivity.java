@@ -403,6 +403,16 @@ public class PinpointActivity extends GameActivity {
         public void onShareRequest(double latitude, double longitude, String label) {
             shareGeo(latitude, longitude, label);
         }
+
+        /**
+         * True when the app already holds a location permission, so the page
+         * can show the device dot at once instead of waiting for the Locate
+         * button. It never prompts.
+         */
+        @JavascriptInterface
+        public boolean locationAllowed() {
+            return hasLocationPermission();
+        }
     }
 
     /** True when the device advertises biometric hardware and is API 28+. */

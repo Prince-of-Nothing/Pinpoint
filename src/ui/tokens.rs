@@ -25,6 +25,17 @@ pub mod light {
     pub const GLASS_STRONG: Color32 = Color32::from_rgb(0xf8, 0xfa, 0xf6);
     pub const PIN_FRIEND: Color32 = Color32::from_rgb(0xf4, 0xc2, 0x1b);
     pub const PIN_SELF: Color32 = Color32::from_rgb(0x18, 0x38, 0x2a);
+    pub const SCRIM: Color32 = Color32::from_rgb(0x00, 0x00, 0x00);
+    pub const INK: Color32 = Color32::from_rgb(0x1c, 0x24, 0x1f);
+    pub const ON_SCRIM: Color32 = Color32::from_rgb(0xff, 0xff, 0xff);
+    pub const BRAND_START: Color32 = Color32::from_rgb(0x1f, 0x46, 0x36);
+    pub const BRAND_MID: Color32 = Color32::from_rgb(0x18, 0x38, 0x2a);
+    pub const BRAND_END: Color32 = Color32::from_rgb(0x11, 0x2a, 0x1f);
+    pub const BRAND_INK: Color32 = Color32::from_rgb(0xe9, 0xec, 0xe6);
+    pub const STATUS_WARNING: Color32 = Color32::from_rgb(0x8a, 0x53, 0x00);
+    pub const STATUS_WARNING_INK: Color32 = Color32::from_rgb(0xff, 0xf8, 0xe6);
+    pub const FOCUS_FILL: Color32 = Color32::from_rgb(0xdd, 0xe6, 0xdf);
+    pub const SUCCESS: Color32 = Color32::from_rgb(0x2f, 0x6b, 0x3f);
 }
 
 /// Forest-night colours: the dark theme.
@@ -49,6 +60,15 @@ pub mod dark {
     pub const GLASS_STRONG: Color32 = Color32::from_rgb(0x15, 0x29, 0x1f);
     pub const PIN_FRIEND: Color32 = Color32::from_rgb(0xf4, 0xc2, 0x1b);
     pub const PIN_SELF: Color32 = Color32::from_rgb(0xa7, 0xd8, 0xb6);
+    pub const SCRIM: Color32 = Color32::from_rgb(0x00, 0x00, 0x00);
+    pub const INK: Color32 = Color32::from_rgb(0x1c, 0x24, 0x1f);
+    pub const ON_SCRIM: Color32 = Color32::from_rgb(0xff, 0xff, 0xff);
+    pub const BRAND_START: Color32 = Color32::from_rgb(0x1f, 0x46, 0x36);
+    pub const BRAND_MID: Color32 = Color32::from_rgb(0x18, 0x38, 0x2a);
+    pub const BRAND_END: Color32 = Color32::from_rgb(0x11, 0x2a, 0x1f);
+    pub const BRAND_INK: Color32 = Color32::from_rgb(0xe9, 0xec, 0xe6);
+    pub const STATUS_WARNING: Color32 = Color32::from_rgb(0xfb, 0xbf, 0x24);
+    pub const STATUS_WARNING_INK: Color32 = Color32::from_rgb(0x1f, 0x17, 0x08);
 }
 
 /// Spacing: space-1 to space-6, in points.
@@ -63,6 +83,7 @@ pub mod space {
 
 /// Corner radii for egui's u8 radius. Percentages have no u8 form and are left out.
 pub mod radius {
+    pub const NONE: u8 = 0;
     pub const SM: u8 = 8;
     pub const MD: u8 = 12;
     pub const LG: u8 = 14;

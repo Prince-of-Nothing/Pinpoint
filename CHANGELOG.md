@@ -14,12 +14,16 @@ The per-item flagged list for this release is in
 
 ### Added
 - [FEATURE] Maps: a running offline download can be cancelled from the Maps panel. Files already installed are kept, and the file in progress is discarded.
+- [FEATURE] UI: a light (limestone) theme on native, chosen under Profile and settings. Dark stays the default. Every screen reads its colours through the active palette, so the choice applies everywhere.
+- [FEATURE] UI: the route and share sheets and the nav drawer share one frame (radius-lg, the surface, space-4 padding, a title row with a close control), and the web sheet and drawer share one base. The close control is now a round icon button, and Stop sharing and Sign out are danger buttons.
+- [FEATURE] UI: one button system with five variants (primary, secondary, danger, ghost, icon), on the web and natively. Legacy web button classes share the variant styles, the focus ring is a 2 px accent ring, and the danger actions (emergency alert, delete account) use the danger fill.
 - [FEATURE] Desktop: `pinpoint-desktop --version` (or `-V`) prints the version and exits; `--help` lists it.
 - [INFRA] Server: `PINPOINT_DB_MAX_CONNECTIONS`, `PINPOINT_DB_ACQUIRE_TIMEOUT_SECS` and `PINPOINT_DB_STATEMENT_TIMEOUT_MS` set the database pool size, the wait for a free connection and a statement limit. The defaults are the old ones (10 connections, 5 seconds, no statement limit), and a malformed value stops the start.
 - [INFRA] Tests: `tests/friendship_removal.rs` and `tests/session_lifecycle.rs` cover ending a friendship (the two people only, and a withdrawn request), and sign-in and logout (an unknown account and a wrong password get the same answer, logout ends one session, logout-all ends all). `tests/account_delete.rs` also checks that a deleted account leaves its friends' lists at once. They run on the in-memory store, so no Postgres is needed.
 - [INFRA] Tests: `tests/csrf_routes.rs` sends every state-changing `/api/` route a write with a valid session and no CSRF token, and expects a refusal. The routes are read from the source, so a new write route is covered without an edit to the test. The route reader moved to `tests/support/routes.rs`, which the API reference test also uses.
 
 ### Changed
+- [DOCS] Design: component specs for the button, surface, segmented control, tab bar, chip, field, badge and sheet, in design/components. Each spec names its variants, states, accessibility and tokens, and lists the known gaps the code has today.
 - [INFRA] Design tokens: `design/tokens.json` is the one source for colours, scales, motion and shadows. `tools/design-tokens/generate.mjs` writes `web/app/tokens.css` and `src/ui/tokens.rs`, so the web and native palettes are generated rather than mirrored by hand.
 - [INFRA] Lints: the QR code module no longer allows every clippy lint. Its three small style findings are fixed, and only the two index-loop lints remain, each with its reason. The unexplained allows elsewhere now carry a reason, and the unused `PgRepository::from_pool` is removed.
 - [INFRA] Server: `auth_handlers.rs` is a module folder. `mfa.rs` holds TOTP, `password.rs` the password change and `anonymous.rs` the anonymous accounts and recovery; `mod.rs` keeps register, login, logout and sessions. Behaviour is unchanged. The architecture ratchet reads a module folder as one module, so its counts still cover all of it.
@@ -48,6 +52,12 @@ The per-item flagged list for this release is in
 - [FIX] Web: the map's basemap follows dark mode once the friend pins load. Before, the friend pins could leave a light basemap in dark mode until the theme was switched again.
 - [FIX] Web: stopping a share from its row can be undone for five seconds. The undo starts the share again with the same friend, direction, precision, label and pause state. A share that had already run out is not offered an undo. The service worker cache moves to v17. Accessibility review I-2.
 - [FIX] Desktop: the Today screen's map-centre label shows three decimals instead of five, and an empty trail offers a Go to Map button. The note still saves the exact centre. Accessibility review I-14 and I-15.
+- [FIX] UI: every close control (the sheets and the map and route headers) is spoken as Close, not as the multiplication sign.
+- [FIX] Web: text fields and textareas take the control edge, which meets 3:1 against the field in both themes. The divider border was too faint to mark a field.
+- [FIX] UI: the map category chips are 44 pt tall, the touch target. They were 40 pt; their fill, edge and radius are unchanged.
+- [FIX] UI: corner radii come from one scale (0, 8, 12, 14 px, pill and round), and padding, margin and gap come from the six space steps (4 to 32 px). Values that sat between steps move to the nearest one.
+- [FIX] UI: text sizes snap to one six-step type scale (12, 14, 15, 17, 20 and 26 pt or px), so nothing is below 12. Native sizes 11 pt and below become 12, and the web's odd rem sizes move to the nearest step.
+- [FIX] Web: the product stylesheets take every colour from the tokens. Amber becomes the `status-warning` token, sky and teal become the accent, and the route and search screens follow the app theme. A test fails on any colour literal outside `tokens.css` and the basemap illustration.
 - [FIX] Desktop: the 15 text labels that were 11 pt are 12 pt, the floor the accessibility review asked for. Layouts may shift by a pixel or two.
 - [FIX] Web: the search box and the route start and destination fields have accessible names. They had only placeholder text.
 - [FIX] Web: "Stop sharing" on the share sheet and the Revoke button on a sharing row ask before they stop a share, as saving a wider share already does. The map's SOS button is announced as "SOS, emergency alert", so the visible word is part of its name. The service worker cache moves to v15 so open clients load the change.

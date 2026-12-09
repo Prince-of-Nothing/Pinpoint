@@ -117,8 +117,8 @@ impl PinpointAppUI {
                 RichText::new(
                     "Paste a FeatureCollection exported from Pinpoint (Saved → Copy GeoJSON).",
                 )
-                .size(12.0)
-                .color(theme::MUTED),
+                .size(crate::ui::tokens::type_scale::CAPTION)
+                .color(theme::muted_col()),
             );
             theme::labelled_field(ui, "GeoJSON to import", |ui| {
                 ui.add(

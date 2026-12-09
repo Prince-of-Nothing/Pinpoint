@@ -36,14 +36,14 @@ impl PinpointAppUI {
             }
         });
         if let Some(error) = &self.server.error {
-            ui.colored_label(theme::DANGER, error);
+            ui.colored_label(theme::danger_col(), error);
         }
         ui.label(
             RichText::new(
                 "HTTPS is required for any server except localhost. Changing the server signs you out.",
             )
-            .size(12.0)
-            .color(theme::MUTED),
+            .size(crate::ui::tokens::type_scale::CAPTION)
+            .color(theme::muted_col()),
         );
     }
 
@@ -158,6 +158,16 @@ impl PinpointAppUI {
         });
         ui.add_space(8.0);
         theme::card(ui, |ui| {
+            theme::card_title(ui, "Appearance");
+            let mut light = self.prefs.light_theme;
+            if ui.checkbox(&mut light, "Light theme").changed() {
+                self.prefs.light_theme = light;
+                self.save_prefs();
+            }
+            theme::caption(ui, "Dark is the default. Light uses the limestone palette.");
+        });
+        ui.add_space(8.0);
+        theme::card(ui, |ui| {
             theme::card_title(ui, "Updates");
             let mut check_on_launch = self.prefs.update_check_on_launch;
             if ui
@@ -175,8 +185,8 @@ impl PinpointAppUI {
                     "At most once a day. Only GitHub's public releases feed is requested; no \
                      account, location or friend data is sent.",
                 )
-                .size(12.0)
-                .color(theme::MUTED),
+                .size(crate::ui::tokens::type_scale::CAPTION)
+                .color(theme::muted_col()),
             );
         });
         ui.add_space(8.0);
@@ -236,7 +246,7 @@ impl PinpointAppUI {
                 }
                 let running = crate::platform::background_location_running();
                 if running {
-                    ui.colored_label(theme::SUCCESS, format!("Running every {effective}s."));
+                    ui.colored_label(theme::success_col(), format!("Running every {effective}s."));
                     if ui.button("Stop background sharing").clicked() {
                         match crate::platform::stop_background_location() {
                             Ok(()) => self
@@ -289,8 +299,8 @@ impl PinpointAppUI {
                         "Only while signed in. Latest location is overwritten; your private trail stays on your account. \
                          Android may stop the service when the app is force-stopped.",
                     )
-                    .size(12.0)
-                    .color(theme::MUTED),
+                    .size(crate::ui::tokens::type_scale::CAPTION)
+                    .color(theme::muted_col()),
                 );
             });
             ui.add_space(8.0);
@@ -306,7 +316,7 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             ui.label(
                 RichText::new("App lock (on-device PIN)")
-                    .size(14.0)
+                    .size(crate::ui::tokens::type_scale::LABEL)
                     .strong(),
             );
             if self.pin.enabled {
@@ -385,16 +395,16 @@ impl PinpointAppUI {
             }
             ui.label(
                 RichText::new("The PIN is stored only as an Argon2id hash on this device.")
-                    .size(12.0)
-                    .color(theme::MUTED),
+                    .size(crate::ui::tokens::type_scale::CAPTION)
+                    .color(theme::muted_col()),
             );
             ui.label(
                 RichText::new(
                     "Casual privacy lock only: it does not encrypt app data. The retry delay \
                      is persisted on this device, so force-stopping the app does not clear it.",
                 )
-                .size(12.0)
-                .color(theme::MUTED),
+                .size(crate::ui::tokens::type_scale::CAPTION)
+                .color(theme::muted_col()),
             );
             #[cfg(target_os = "android")]
             if self.pin.enabled {
@@ -417,14 +427,14 @@ impl PinpointAppUI {
                         RichText::new(
                             "Fingerprint or face can unlock the app; the PIN remains the fallback.",
                         )
-                        .size(12.0)
-                        .color(theme::MUTED),
+                        .size(crate::ui::tokens::type_scale::CAPTION)
+                        .color(theme::muted_col()),
                     );
                 } else {
                     ui.label(
                         RichText::new("No enrolled biometrics are available on this device.")
-                            .size(12.0)
-                            .color(theme::MUTED),
+                            .size(crate::ui::tokens::type_scale::CAPTION)
+                            .color(theme::muted_col()),
                     );
                 }
             }
@@ -433,7 +443,7 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             ui.label(
                 RichText::new("Two-factor authentication (TOTP)")
-                    .size(14.0)
+                    .size(crate::ui::tokens::type_scale::LABEL)
                     .strong(),
             );
             let (enabled, pending, pending_uri) = {
@@ -538,7 +548,7 @@ impl PinpointAppUI {
                             session.auth_method, session.id, session.last_activity
                         ));
                         if session.current {
-                            ui.label(RichText::new("this device").color(theme::SUCCESS));
+                            ui.label(RichText::new("this device").color(theme::success_col()));
                         }
                         if ui
                             .button(if session.current {
@@ -610,7 +620,7 @@ impl PinpointAppUI {
                 RichText::new(
                     "Send report uses the backend; Email report opens your mail app and works without a server.",
                 )
-                .size(12.0),
+                .size(crate::ui::tokens::type_scale::CAPTION),
             );
         });
         ui.add_space(8.0);
@@ -618,9 +628,9 @@ impl PinpointAppUI {
         theme::card(ui, |ui| {
             ui.label(
                 RichText::new("Danger zone")
-                    .size(14.0)
+                    .size(crate::ui::tokens::type_scale::LABEL)
                     .strong()
-                    .color(theme::DANGER),
+                    .color(theme::danger_col()),
             );
             ui.label(
                 "Deleting your account removes your profile, friendships, shares, current \
@@ -650,10 +660,7 @@ impl PinpointAppUI {
                         .desired_width(220.0),
                 );
             }
-            if ui
-                .button(RichText::new("Delete my account").color(theme::DANGER))
-                .clicked()
-            {
+            if theme::button(ui, "Delete my account", theme::ButtonVariant::Danger).clicked() {
                 let confirm = self.account.delete_confirm.trim().to_string();
                 if confirm != "DELETE" {
                     self.app

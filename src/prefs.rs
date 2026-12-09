@@ -44,6 +44,9 @@ pub struct LocalPrefs {
     /// Off by default; saver also applies on its own when the battery is low.
     #[serde(default)]
     pub battery_saver: bool,
+    /// Draw the app in the light (limestone) palette. Dark is the default.
+    #[serde(default)]
+    pub light_theme: bool,
 }
 
 fn default_background_interval() -> u64 {
@@ -66,6 +69,7 @@ impl Default for LocalPrefs {
             server_url: String::new(),
             place_alerts: false,
             battery_saver: false,
+            light_theme: false,
         }
     }
 }
@@ -199,6 +203,7 @@ mod tests {
             server_url: "https://example.test".to_string(),
             place_alerts: true,
             battery_saver: true,
+            light_theme: true,
         };
         store.save(&prefs).expect("save");
         assert_eq!(store.load(), prefs);

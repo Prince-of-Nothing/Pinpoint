@@ -85,7 +85,7 @@ impl PinpointAppUI {
                                 ui.label(
                                     RichText::new(short_time(&point.recorded_at))
                                         .strong()
-                                        .color(theme::TEXT),
+                                        .color(theme::text_col()),
                                 );
                                 theme::caption(
                                     ui,
@@ -163,7 +163,7 @@ impl PinpointAppUI {
                                         note.label.as_str()
                                     })
                                     .strong()
-                                    .color(theme::TEXT),
+                                    .color(theme::text_col()),
                                 );
                                 ui.label(&note.message);
                                 theme::caption(

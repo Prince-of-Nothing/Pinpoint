@@ -46,6 +46,14 @@ public class PinpointActivity extends GameActivity {
     }
 
     private static native void nativeWakeUi();
+
+    /**
+     * The system font size as a percentage of normal (100). Rust reads it when the
+     * window theme is applied, so the interface follows the font size setting.
+     */
+    int fontScalePercent() {
+        return Math.round(getResources().getConfiguration().fontScale * 100f);
+    }
     private static native void nativeMapClick(double latitude, double longitude);
     private static native void nativeMapWebViewClosed();
 

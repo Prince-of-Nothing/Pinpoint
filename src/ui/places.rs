@@ -111,17 +111,17 @@ impl PinpointAppUI {
             theme::card(ui, |ui| {
                 ui.label(
                     RichText::new(format!("Nearby places ({})", pois.len()))
-                        .size(14.0)
+                        .size(crate::ui::tokens::type_scale::LABEL)
                         .strong(),
                 );
                 for poi in &pois {
                     ui.horizontal(|ui| {
                         ui.label(format!("{} {}", poi.icon, poi.name));
                         if !poi.opening_hours.is_empty() {
-                            ui.label(RichText::new(&poi.opening_hours).size(12.0));
+                            ui.label(RichText::new(&poi.opening_hours).size(crate::ui::tokens::type_scale::CAPTION));
                         }
                         if !poi.phone.is_empty() {
-                            ui.label(RichText::new(&poi.phone).size(12.0));
+                            ui.label(RichText::new(&poi.phone).size(crate::ui::tokens::type_scale::CAPTION));
                         }
                         if ui.button("Save").clicked() {
                             let store = crate::bookmarks::BookmarkStore::default_location();
@@ -138,7 +138,11 @@ impl PinpointAppUI {
                         }
                     });
                     if !poi.website.is_empty() {
-                        ui.hyperlink_to(RichText::new(&poi.website).size(12.0), &poi.website);
+                        ui.hyperlink_to(
+                            RichText::new(&poi.website)
+                                .size(crate::ui::tokens::type_scale::CAPTION),
+                            &poi.website,
+                        );
                     }
                     ui.add_space(2.0);
                 }
@@ -164,7 +168,7 @@ impl PinpointAppUI {
                             route.distance_m / 1000.0,
                             (route.duration_s / 60.0) as i64
                         ))
-                        .size(14.0)
+                        .size(crate::ui::tokens::type_scale::LABEL)
                         .strong(),
                     );
                     if ui.button("Export GPX").clicked() {
@@ -177,7 +181,9 @@ impl PinpointAppUI {
                     }
                 });
                 if !route.summary.is_empty() {
-                    ui.label(RichText::new(&route.summary).size(12.0));
+                    ui.label(
+                        RichText::new(&route.summary).size(crate::ui::tokens::type_scale::CAPTION),
+                    );
                 }
                 for step in &route.steps {
                     ui.label(format!("• {}", step.text));

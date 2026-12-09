@@ -163,9 +163,9 @@ pub(crate) fn draw_live_strip(
             ui.set_max_width(width);
             egui::Frame::new()
                 .fill(theme::float_fill())
-                .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
+                .stroke(egui::Stroke::new(1.0_f32, theme::border_col()))
                 .shadow(theme::float_shadow())
-                .corner_radius(egui::CornerRadius::same(20))
+                .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
                 .inner_margin(egui::Margin::symmetric(12, 10))
                 .show(ui, |ui| {
                     theme::caption(ui, "Sharing with you");
@@ -177,7 +177,7 @@ pub(crate) fn draw_live_strip(
                                     let (ring_width, ring) = if entry.live {
                                         (2.0_f32, LIVE_RING)
                                     } else {
-                                        (1.0_f32, theme::BORDER)
+                                        (1.0_f32, theme::border_col())
                                     };
                                     // "Live" is said as a word, not only shown by the ring.
                                     let text = if entry.live {
@@ -192,11 +192,15 @@ pub(crate) fn draw_live_strip(
                                         )
                                     };
                                     let chip = egui::Button::new(
-                                        RichText::new(text).size(13.0).color(theme::TEXT),
+                                        RichText::new(text)
+                                            .size(crate::ui::tokens::type_scale::LABEL)
+                                            .color(theme::text_col()),
                                     )
-                                    .fill(theme::PANEL_2)
+                                    .fill(theme::panel2_col())
                                     .stroke(egui::Stroke::new(ring_width, ring))
-                                    .corner_radius(egui::CornerRadius::same(14))
+                                    .corner_radius(egui::CornerRadius::same(
+                                        crate::ui::tokens::radius::LG,
+                                    ))
                                     .min_size(egui::vec2(0.0, 44.0));
                                     if ui.add(chip).clicked() {
                                         chosen = Some(fly_to(entry));

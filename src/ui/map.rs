@@ -202,7 +202,11 @@ impl PinpointAppUI {
         theme::full_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(RichText::new(i18n::t(lang, key::MAP)).size(18.0).strong());
+                ui.label(
+                    RichText::new(i18n::t(lang, key::MAP))
+                        .size(crate::ui::tokens::type_scale::BODY_LG)
+                        .strong(),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if crate::platform::map_webview_supported() {
                         let visible = crate::platform::map_webview_visible();
@@ -237,8 +241,8 @@ impl PinpointAppUI {
                     }
                     ui.label(
                         RichText::new(format!("z{zoom}"))
-                            .size(12.0)
-                            .color(theme::MUTED),
+                            .size(crate::ui::tokens::type_scale::CAPTION)
+                            .color(theme::muted_col()),
                     );
                     if ui.button("−").on_hover_text("Zoom out (-)").clicked() {
                         zoom_delta = -1;
@@ -265,7 +269,7 @@ impl PinpointAppUI {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
                         RichText::new(crate::models::measure_label(&data.measure_points))
-                            .size(12.0)
+                            .size(crate::ui::tokens::type_scale::CAPTION)
                             .strong(),
                     );
                     if ui.button("Undo").clicked() {
@@ -448,9 +452,9 @@ impl PinpointAppUI {
             } else {
                 for friendship in &data.friendships {
                     let color = match friendship.status.as_str() {
-                        "pending" => theme::ACCENT,
-                        "accepted" => theme::SUCCESS,
-                        _ => theme::MUTED,
+                        "pending" => theme::accent_col(),
+                        "accepted" => theme::success_col(),
+                        _ => theme::muted_col(),
                     };
                     let label = format!(
                         "{} ↔ {}",
@@ -506,10 +510,10 @@ impl PinpointAppUI {
             } else {
                 for share in &data.shares {
                     let precision_color = match share.precision_level.as_str() {
-                        "exact" => theme::SUCCESS,
-                        "approximate" => theme::ACCENT,
-                        "city_only" => theme::DANGER,
-                        _ => theme::MUTED,
+                        "exact" => theme::success_col(),
+                        "approximate" => theme::accent_col(),
+                        "city_only" => theme::danger_col(),
+                        _ => theme::muted_col(),
                     };
                     let is_active = share.is_active;
                     let share_id = share.id;
@@ -630,7 +634,7 @@ impl PinpointAppUI {
                 }
             }
             if let Some(err) = error {
-                ui.colored_label(theme::DANGER, err);
+                ui.colored_label(theme::danger_col(), err);
             }
         });
 
@@ -972,8 +976,8 @@ impl PinpointAppUI {
         self.handle_map_click(ctx);
         self.handle_map_menu(ctx);
 
-        let panel_solid = theme::PANEL;
-        let border = theme::BORDER;
+        let panel_solid = theme::panel_col();
+        let border = theme::border_col();
 
         // Floating search pill (web `.search-form`) with the account action
         // beside it. The phone map has no separate header row.
@@ -1065,11 +1069,13 @@ impl PinpointAppUI {
                     ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
                     ui.horizontal_wrapped(|ui| {
                         for (label, query) in CATEGORY_CHIPS {
-                            let button = egui::Button::new(RichText::new(label).size(13.0))
-                                .fill(theme::float_fill())
-                                .stroke(egui::Stroke::new(1.0_f32, border))
-                                .corner_radius(egui::CornerRadius::same(20))
-                                .min_size(egui::vec2(0.0, 40.0));
+                            let button = egui::Button::new(
+                                RichText::new(label).size(crate::ui::tokens::type_scale::LABEL),
+                            )
+                            .fill(theme::float_fill())
+                            .stroke(egui::Stroke::new(1.0_f32, border))
+                            .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
+                            .min_size(egui::vec2(0.0, CHIP_MIN_HEIGHT));
                             if ui.add(button).clicked() {
                                 chip_query = Some(query);
                             }
@@ -1098,7 +1104,7 @@ impl PinpointAppUI {
                     egui::Frame::new()
                         .fill(panel_solid)
                         .stroke(egui::Stroke::new(1.0_f32, border))
-                        .corner_radius(egui::CornerRadius::same(12))
+                        .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
                         .inner_margin(egui::Margin::same(8))
                         .show(ui, |ui| {
                             egui::ScrollArea::vertical()
@@ -1167,7 +1173,7 @@ impl PinpointAppUI {
                         .fill(theme::float_fill())
                         .stroke(egui::Stroke::new(1.0_f32, border))
                         .shadow(theme::float_shadow())
-                        .corner_radius(egui::CornerRadius::same(22))
+                        .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
                             ui.vertical(|ui| {
@@ -1400,9 +1406,9 @@ pub(crate) fn draw_mobile_map_search(
             ui.set_width(search_width);
             egui::Frame::new()
                 .fill(theme::float_fill())
-                .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
+                .stroke(egui::Stroke::new(1.0_f32, theme::border_col()))
                 .shadow(theme::float_shadow())
-                .corner_radius(egui::CornerRadius::same(26))
+                .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
                 .inner_margin(egui::Margin::symmetric(16, 8))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -1410,7 +1416,9 @@ pub(crate) fn draw_mobile_map_search(
                             egui::TextEdit::singleline(query)
                                 .id(egui::Id::new(SEARCH_INPUT_ID))
                                 .hint_text("Search places…")
-                                .font(egui::FontId::proportional(15.0))
+                                .font(egui::FontId::proportional(
+                                    crate::ui::tokens::type_scale::BODY,
+                                ))
                                 .frame(false)
                                 .char_limit(120)
                                 .desired_width((ui.available_width() - 52.0).max(100.0)),
@@ -1450,11 +1458,11 @@ pub(crate) fn draw_mobile_map_search(
                 let button = egui::Button::new(
                     RichText::new(i18n::t(lang, key::SIGN_IN))
                         .strong()
-                        .color(theme::ACCENT_INK),
+                        .color(theme::accent_ink_col()),
                 )
-                .fill(theme::ACCENT)
+                .fill(theme::accent_col())
                 .min_size(egui::vec2(account_width, 44.0))
-                .corner_radius(egui::CornerRadius::same(22));
+                .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG));
                 ui.add(button)
             };
             outcome.account_id = Some(response.id);
@@ -1481,19 +1489,26 @@ pub(crate) fn draw_publish_sheet_view(
         .show(ctx, |ui| {
             ui.set_width(width - 24.0);
             egui::Frame::new()
-                .fill(theme::PANEL)
-                .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
-                .corner_radius(egui::CornerRadius::same(12))
+                .fill(theme::panel_col())
+                .stroke(egui::Stroke::new(1.0_f32, theme::border_col()))
+                .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
                 .inner_margin(egui::Margin::same(12))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(i18n::t(lang, key::PUBLISH_MY_LOCATION))
-                                .size(16.0)
+                                .size(crate::ui::tokens::type_scale::BODY_LG)
                                 .strong(),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let close_button = ui.button("×");
+                            close_button.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::Button,
+                                    true,
+                                    crate::ui::theme::CLOSE_NAME,
+                                )
+                            });
                             if close_button.clicked() {
                                 action = Some(PublishSheetAction::Close);
                             }
@@ -1569,15 +1584,26 @@ pub(crate) fn draw_place_sheet_view(
         .show(ctx, |ui| {
             ui.set_width(width - 24.0);
             egui::Frame::new()
-                .fill(theme::PANEL)
-                .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
-                .corner_radius(egui::CornerRadius::same(12))
+                .fill(theme::panel_col())
+                .stroke(egui::Stroke::new(1.0_f32, theme::border_col()))
+                .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::MD))
                 .inner_margin(egui::Margin::same(12))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(&place.short_name).size(18.0).strong());
+                        ui.label(
+                            RichText::new(&place.short_name)
+                                .size(crate::ui::tokens::type_scale::BODY_LG)
+                                .strong(),
+                        );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let close_button = ui.button("×");
+                            close_button.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::Button,
+                                    true,
+                                    crate::ui::theme::CLOSE_NAME,
+                                )
+                            });
                             if close_button.clicked() {
                                 action = Some(PlaceSheetAction::Close);
                             }
@@ -1592,16 +1618,16 @@ pub(crate) fn draw_place_sheet_view(
                     });
                     ui.label(
                         RichText::new(&place.display_name)
-                            .size(12.0)
-                            .color(theme::MUTED),
+                            .size(crate::ui::tokens::type_scale::CAPTION)
+                            .color(theme::muted_col()),
                     );
                     ui.label(
                         RichText::new(format!(
                             "{} from map centre",
                             crate::ui::route::format_distance(distance_m)
                         ))
-                        .size(12.0)
-                        .color(theme::MUTED),
+                        .size(crate::ui::tokens::type_scale::CAPTION)
+                        .color(theme::muted_col()),
                     );
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
@@ -1706,6 +1732,9 @@ pub(crate) enum MapIcon {
 }
 
 /// The category chips under the search pill: a label and the query it runs.
+/// The category chips' minimum height: the 44 pt touch target.
+pub(crate) const CHIP_MIN_HEIGHT: f32 = 44.0;
+
 const CATEGORY_CHIPS: [(&str, &str); 9] = [
     ("Food", "restaurant"),
     ("Cafe", "cafe"),
@@ -1745,27 +1774,31 @@ fn map_icon_cell(ui: &mut egui::Ui, icon: MapIcon, tip: &str, divider: bool) -> 
     if hover > 0.0 {
         let alpha = (255.0 * hover).round() as u8;
         let tint = egui::Color32::from_rgba_unmultiplied(
-            theme::PANEL_2.r(),
-            theme::PANEL_2.g(),
-            theme::PANEL_2.b(),
+            theme::panel2_col().r(),
+            theme::panel2_col().g(),
+            theme::panel2_col().b(),
             alpha,
         );
-        painter.rect_filled(rect.shrink(4.0), egui::CornerRadius::same(12), tint);
+        painter.rect_filled(
+            rect.shrink(4.0),
+            egui::CornerRadius::same(crate::ui::tokens::radius::MD),
+            tint,
+        );
     }
     if divider {
         painter.hline(
             egui::Rangef::new(rect.left() + 8.0, rect.right() - 8.0),
             rect.bottom(),
-            egui::Stroke::new(1.0_f32, theme::BORDER),
+            egui::Stroke::new(1.0_f32, theme::border_col()),
         );
     }
-    paint_map_icon(painter, icon, rect.center(), theme::TEXT);
+    paint_map_icon(painter, icon, rect.center(), theme::text_col());
     // Keyboard focus on a painted icon: a 2 px accent ring.
     if response.has_focus() {
         painter.rect_stroke(
             rect.shrink(4.0),
-            egui::CornerRadius::same(12),
-            egui::Stroke::new(2.0_f32, theme::ACCENT),
+            egui::CornerRadius::same(crate::ui::tokens::radius::MD),
+            egui::Stroke::new(2.0_f32, theme::accent_col()),
             egui::StrokeKind::Inside,
         );
     }
@@ -1806,7 +1839,7 @@ fn paint_map_icon(painter: &egui::Painter, icon: MapIcon, center: egui::Pos2, in
         }
         MapIcon::WebView { shown } => {
             let square = egui::Rect::from_center_size(center, egui::vec2(13.0, 13.0));
-            let rounding = egui::CornerRadius::same(2);
+            let rounding = egui::CornerRadius::same(crate::ui::tokens::radius::NONE);
             if shown {
                 painter.rect_filled(square, rounding, ink);
             } else {

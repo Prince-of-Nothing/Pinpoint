@@ -530,13 +530,17 @@ fn draw_elevation_profile(ui: &mut egui::Ui, profile: &[ProfilePoint], total_m: 
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, PROFILE_HEIGHT), Sense::hover());
     let painter = ui.painter_at(rect);
     let visuals = ui.visuals().clone();
-    painter.rect_filled(rect, egui::CornerRadius::same(8), visuals.extreme_bg_color);
+    painter.rect_filled(
+        rect,
+        egui::CornerRadius::same(crate::ui::tokens::radius::SM),
+        visuals.extreme_bg_color,
+    );
     if profile.len() < 2 {
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
             "No altitude data to draw yet.",
-            FontId::proportional(13.0),
+            FontId::proportional(crate::ui::tokens::type_scale::LABEL),
             visuals.weak_text_color(),
         );
         return;
@@ -564,7 +568,7 @@ fn draw_elevation_profile(ui: &mut egui::Ui, profile: &[ProfilePoint], total_m: 
         line,
         Stroke::new(2.0_f32, visuals.hyperlink_color),
     ));
-    let font = FontId::proportional(12.0);
+    let font = FontId::proportional(crate::ui::tokens::type_scale::CAPTION);
     let weak = visuals.weak_text_color();
     painter.text(
         rect.left_top() + Vec2::new(12.0, 7.0),

@@ -1,0 +1,88 @@
+\chapter{Background and related work}\label{ch:background}
+
+This chapter reviews the literature and standards that the design relies on. It is organised by concern rather than by product, so that each design decision in later chapters can be traced to the body of work behind it. Sources are cited where they support a claim; the report avoids attributing findings to a paper beyond what the paper is known to address.
+
+\section{Location privacy as a research problem}
+
+Location privacy studies how much a person's whereabouts can be inferred from what a system reveals, and what can be done to limit that inference. Beresford and Stajano \cite{beresford2003location} framed location privacy as a problem for pervasive computing and examined pseudonymity as one protection. Gruteser and Grunwald \cite{gruteser2003anonymous} proposed spatial and temporal cloaking: a request is generalised to a region and time window that contains enough other users to hide the sender. Krumm's survey \cite{krumm2009survey} reviews the computational techniques for location privacy, and it stresses that any protection must be judged against the inference an adversary can make.
+
+Two results bound what any protection can achieve. Shokri et al. \cite{shokri2011quantifying} formalised location privacy as the adversary's expected error in estimating a user's location, and showed how that error can be measured against a model of the adversary. De Montjoye et al. \cite{demontjoye2013unique} analysed a large mobility dataset and reported that very few spatio-temporal points are enough to single out most individuals. For a product that shares a live location, the practical lesson is that even a coarse precision reveals routines, so the limit of protection is the access control around the data, not the precision alone. Pinpoint's design takes that view. Precision levels (exact, approximate and city-only) are a form of spatial cloaking, but the main control is who may see the data, for how long and whether the sharer can stop it at once.
+
+\section{Location sharing among people who know each other}
+
+Location-sharing decisions are social. Consolvo et al. \cite{consolvo2005location} studied when and why people disclose their location to social relations and what they want to share. Their work found that disclosure depends on the requester's relationship to the sharer, on context, and on purpose, and that people want fine control rather than an all-or-nothing choice. Sadeh et al. \cite{sadeh2009understanding} built a mobile location-sharing application (Locaccino) and studied how to capture people's privacy policies for it, which is a rule-based approach. Tsai et al. \cite{tsai2010location} examined the privacy risks of location-sharing technologies and the controls they offer.
+
+Pinpoint's consent model follows from these findings. Shares are directional (a person chooses who may see them), precision-scoped, optionally time-limited, labelled, pausable and revocable. The design departs from the rule-based policy language studied by Sadeh et al. and keeps the model to four choices per share, because a simple model is easier for a sharer to inspect, which is the failure mode the complaints in Chapter~\ref{ch:market} describe.
+
+\section{Location-sharing products and their business models}
+
+The market contains a small number of large products and a long tail of self-hosted tools. Apple's Find My was merged into the Find My app with iOS 13 in September 2019 \cite{findmywiki}. Zenly, a social map app, announced its shutdown in 2022 and closed on 3 February 2023 \cite{techcrunch2022zenly}. Life360 sells paid safety tiers and publishes its subscriber numbers in investor releases \cite{life360plans,life360q32026}. The research note behind this report also names self-hosted tools (OwnTracks, Traccar and Dawarich) that serve the privacy-conscious niche. They were not evaluated here.
+
+The business model matters for privacy. Where revenue comes from the data itself, as with the broker sales in the FTC's 2026 action \cite{ftc2026kochava}, the incentives push against minimisation. Where revenue comes from a subscription, the incentives change, but the complaints in the research note show a different risk: billing and cancellation problems and paywall prompts rather than data use. Chapter~\ref{ch:market} returns to these points with the evidence found.
+
+\section{Secure messaging}
+
+End-to-end encryption for messaging has a well-studied design space. The Signal protocol combines the X3DH key agreement \cite{perrin2016x3dh} with the Double Ratchet \cite{perrin2016ratchet}, which gives forward secrecy and post-compromise recovery for each message. Cohn-Gordon et al. \cite{cohngordon2017formal} gave a formal security analysis of the Signal protocol and its key-agreement and ratchet components. For groups, the IETF Messaging Layer Security protocol \cite{rfc9420} defines asynchronous group key management.
+
+Pinpoint does not implement the Signal protocol. Its 1:1 messages use an ECIES-style construction: an ephemeral X25519 key agreement, HKDF-SHA256 key derivation and AES-256-GCM, with an Ed25519 signature over the envelope \cite{shoup2001iso,rfc7748,rfc5869,nist38d,bernstein2012ed25519,rfc8032}. ADR-0023 records the choice and its limits, which the report discusses in Chapter~\ref{ch:security}. The main limit is that the construction has no ratchet, so a stolen long-term private key exposes past messages. The report treats this as a known gap, not as a finding of a flaw.
+
+\section{Passwords, sessions and second factors}
+
+Password storage is governed by memory-hard hashing. Argon2 won the Password Hashing Competition and is standardised in RFC 9106 \cite{rfc9106}. NIST's digital-identity guidance, revised as SP 800-63B-4 \cite{nist80063b4}, sets requirements for memorised secrets, verifiers and session management. The OWASP Application Security Verification Standard, version 5.0 \cite{owaspasvs5}, is a checklist that the report uses as a reference point for authentication and session controls.
+
+Session design involves cookies \cite{rfc6265}, transport security \cite{rfc8446,rfc6797}, and the second factor. TOTP \cite{rfc6238} is built on HOTP \cite{rfc4226} and uses HMAC with a configurable hash. Many authenticator applications expect HMAC-SHA1, which is why ADR-0027 switched Pinpoint's TOTP to SHA-1 after an earlier version used SHA-256. OAuth 2.0 \cite{rfc6749} with PKCE \cite{rfc7636} is the standard for sign-in with an external identity provider.
+
+\section{Memory-safe systems programming}
+
+Rust's ownership and borrowing rules prevent a class of memory errors in safe code. RustBelt \cite{jung2018rustbelt} gave a machine-checked argument that the core of the type system is sound, including the abstractions that wrap \texttt{unsafe} code. Empirical studies show that developers use \texttt{unsafe} for specific, recognisable purposes: Evans et al. \cite{evans2020rust} studied whether and how developers use Rust's \texttt{unsafe} features, and Astrauskas et al. \cite{astrauskas2020unsafe} studied how programmers use \texttt{unsafe} Rust in practice. For Pinpoint the relevant point is that memory safety removes one class of bug from the server and the clients, but it does not remove panics, poisoned locks, logic errors or misuse of the standard library. The verification chapter reports how the project handles those.
+
+\section{Routing, maps and offline use}
+
+Shortest-path routing on road graphs is classic work. Hart, Nilsson and Raphael \cite{hart1968formal} gave the A* search, which uses an admissible heuristic to find minimum-cost paths. Luxen and Vetter \cite{luxen2011realtime} described the Open Source Routing Machine (OSRM) for real-time routing on OpenStreetMap data. Valhalla \cite{valhalla} is another open routing engine that is often self-hosted. Pinpoint's on-device router is a Rust crate with A* over a local graph, while ADR-0020 proposes Valhalla for the offline path; Chapter~\ref{ch:maps} discusses that difference.
+
+OpenStreetMap data is licensed under the Open Database License \cite{odbl}, which requires attribution and share-alike for derived databases. The OpenStreetMap Foundation's tile usage policy \cite{osmtilepolicy} restricts bulk use of its public tile servers, which is why production deployments self-host. Vector tile archives such as PMTiles \cite{pmtiles} allow a whole region in one file served with HTTP range requests, and MapLibre GL JS \cite{maplibre} renders vector tiles in browsers. SQLite's FTS5 extension \cite{sqlitefts5} provides full-text search on a local file, which Pinpoint uses for offline place search.
+
+\section{Accessibility and quality standards}
+
+WCAG 2.2 \cite{wcag22} is the current W3C Recommendation for web accessibility, published on 5 October 2023. Directive (EU) 2019/882 \cite{eaa2019}, the European Accessibility Act, sets accessibility requirements for many consumer products and services, and its requirements apply from 28 June 2025. ISO/IEC 25010 \cite{iso25010} defines the product-quality characteristics used in the requirements chapter, including security, reliability, maintainability and compatibility.
+
+Native graphical applications have a particular accessibility problem. Immediate-mode toolkits draw widgets without a retained accessibility tree, so screen readers need an accessibility layer. The egui toolkit used by Pinpoint's desktop and Android clients \cite{egui} has an accessibility effort built on AccessKit \cite{accesskit}. Chapter~\ref{ch:platforms} reports what Pinpoint has and has not achieved in this area.
+
+\section{Software design and threat modelling}
+
+Object-oriented design principles are summarised as SOLID by Martin \cite{martin2000design}, and design patterns as a vocabulary by Gamma et al. \cite{gamma1994design}. The SOLID audit in Chapter~\ref{ch:quality} uses these principles to judge the code. Saltzer and Schroeder \cite{saltzer1975protection} described the design principles for protection mechanisms, among them fail-safe defaults and least privilege. Pinpoint's consent model and its refusal-by-default session handling are instances of those principles.
+
+Threat modelling follows STRIDE, which classifies threats as spoofing, tampering, repudiation, information disclosure, denial of service and elevation of privilege \cite{hernan2006stride}. The security architecture adds an impact-times-likelihood score in the style of DREAD \cite{howard2003writing}. The publish-readiness threat model in the project uses STRIDE per component with evidence from the checked-out code.
+
+\section{Testing and research method}
+
+Property-based testing generates random inputs and checks properties that must hold, and QuickCheck is the classic example \cite{claessen2000quickcheck}. Pinpoint uses unit, integration, contract and browser tests, and it lists property-based tests for some maths and parsing code as planned work. For the research method, the report follows the case-study guidance for software engineering of Runeson and H\"ost \cite{runeson2009case}, which asks for an explicit description of the case, the sources of evidence and the threats to validity. Chapter~\ref{ch:discussion} applies that structure.
+
+\section{Live updates}
+
+Clients that need to know about changes can poll, hold a long-lived connection, or receive server-sent events. WebSockets provide two-way messaging over a single upgraded connection \cite{rfc6455}. Server-sent events are a one-way stream over ordinary HTTP, specified in the WHATWG HTML Living Standard \cite{whatwgsse}. ADR-0030 chose server-sent events for Pinpoint because the traffic is one-directional. Chapter~\ref{ch:live-location} describes the design and its limits.
+
+\section{Summary of the related work}
+
+\Cref{tab:related} summarises the mapping from the concerns above to the design choices made in Pinpoint. The table is the link between this chapter and the architecture and security chapters.
+
+\begin{table}[H]
+\centering
+\caption{Related work and the corresponding design choice in Pinpoint}\label{tab:related}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.7cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.8cm}@{}}
+\toprule
+Concern & What the literature or standard says & Pinpoint choice \\
+\midrule
+Who may see a location & Disclosure depends on relationship, context and purpose \cite{consolvo2005location,sadeh2009understanding} & Directional shares, per recipient, revocable \\
+Precision & Spatial cloaking and uniqueness bounds \cite{gruteser2003anonymous,demontjoye2013unique} & Exact, approximate (grid) and city-only, applied on the server \\
+Abuse by partners & Consumer technology repurposed for monitoring \cite{freed2018stalker} & No covert features; sharer sees all active shares \\
+Messages & Ratchets and formal analysis \cite{cohngordon2017formal} & ECIES-style, no ratchet, ADR-0023 \\
+Passwords & Memory-hard hashing \cite{rfc9106}; SP 800-63B-4 \cite{nist80063b4} & Argon2id; lockout; per-client throttles \\
+Second factor & TOTP with HMAC \cite{rfc6238} & TOTP with HMAC-SHA1 (ADR-0027) \\
+Live updates & One-way streams \cite{whatwgsse} & Server-sent events (ADR-0030) \\
+Routing and maps & A* \cite{hart1968formal}; ODbL \cite{odbl} & Local A* router; self-hosted tiles \\
+Accessibility & WCAG 2.2 \cite{wcag22}; EAA \cite{eaa2019} & Target WCAG 2.1 AA, gaps reported in Chapter~\ref{ch:platforms} \\
+\bottomrule
+\end{tabularx}
+\end{table}

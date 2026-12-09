@@ -1,0 +1,47 @@
+\chapter{Glossary}\label{app:glossary}
+
+The glossary defines the terms used in the report as the report uses them. Where a term has a wider meaning in the field, the entry gives the sense in which Pinpoint's documents use it.
+
+\begin{description}[leftmargin=3.6cm,style=nextline,itemsep=3pt]
+  \item[ADR] Architecture Decision Record: a numbered, dated record of one significant decision and its reasons. Pinpoint's log is append-only; a decision is replaced by a new record, not edited. Appendix~\ref{app:adr} lists them.
+  \item[Argon2id] The password hashing function used for account passwords and for the passphrase fallback of the desktop keychain, as specified in RFC~9106 \cite{rfc9106}.
+  \item[Audit row] A record in the administrator's audit trail of an action taken by an administrator. The report found that such rows keep erased handles, which the owner accepted.
+  \item[Axe-core] An automated accessibility testing engine, run here against the web sign-in screen in a headless browser.
+  \item[Battery saver] A rule in \file{src/battery\_policy.rs} that lengthens the location interval to at least 300 seconds and applies automatically at 20\% battery. An unknown battery level does not apply it.
+  \item[Biber] The bibliography processor used with biblatex to build the references of this report.
+  \item[Catalogue (offline maps)] The signed list of downloadable map regions. A remote catalogue is used only with a valid signature under a pinned key.
+  \item[Check-in] A scheduled confirmation that a user is safe, with pending, due-soon, overdue and missed states computed on read.
+  \item[CSRF] Cross-site request forgery. Pinpoint requires the exact \code{X-CSRF-Token} header on unsafe methods, as a double-submit defence.
+  \item[Consent model] The rule that a location is visible to another user only through an active, unexpired share in that user's direction, at the share's precision. Friendship alone grants nothing.
+  \item[DynBackend] The trait object through which the desktop and Android clients reach the backend. Its adapters are the REST client and a failover wrapper.
+  \item[ECIES] Elliptic-curve integrated encryption. Pinpoint's messages use X25519 for key agreement, HKDF-SHA256 for key derivation, AES-256-GCM for encryption and Ed25519 for signatures, as ADR-0023 describes.
+  \item[Freshness] The state of a location point, computed on each read from its timestamp: live, stale, dead or unknown.
+  \item[FTS5] The full-text search extension of SQLite, used for offline place search.
+  \item[GameActivity] An Android activity base class from the Game Development Kit. The accessibility adapter used by the egui stack reads its surface, so ADR-0031 proposes it for TalkBack.
+  \item[GDPR] The General Data Protection Regulation of the European Union \cite{gdpr2016}. The report treats its application to Pinpoint as an open legal question.
+  \item[Gate] The set of commands that a change must pass: formatting, linting, building and testing, and the audit. See Appendix~\ref{app:repro}.
+  \item[Guard test] A test that checks a written claim about the design, such as a route list, a link, a palette or the storage rule, so that the build fails if the claim and the code diverge.
+  \item[HKDF] The HMAC-based key derivation function \cite{rfc5869}, used for message key derivation.
+  \item[Idle timeout] The period of inactivity after which a session expires. The production profile uses 30 minutes and the code default 120 minutes.
+  \item[JNI] Java Native Interface, the mechanism by which the Android Java classes call the Rust core.
+  \item[Keystore] The Android hardware-backed key store, used here to wrap a locally stored key.
+  \item[Latest-location decision] ADR-0005, which stores only the latest location per user and derives freshness on read.
+  \item[MapLibre GL JS] The open-source map renderer used by the web client \cite{maplibre}.
+  \item[Nominatim] The geocoding service of OpenStreetMap, whose usage policy limits requests to one per second from the desktop client.
+  \item[ODbL] The Open Database Licence under which OpenStreetMap data is published \cite{odbl}. It requires attribution.
+  \item[OSRM] The Open Source Routing Machine, used for online routing.
+  \item[Panic ratchet] A test that counts panicking constructs in non-test code and fails when the count rises above a recorded ceiling.
+  \item[PKCE] Proof Key for Code Exchange \cite{rfc7636}, used for OAuth sign-in with the S256 method.
+  \item[PMTiles] A single-file archive format for map tiles, which supports byte-range reads \cite{pmtiles}.
+  \item[Precision] The degree to which a share reveals a location: exact, approximate (about 1.1 km grid) or city only.
+  \item[Safety number] A short fingerprint of a pair of identity keys, shown so that two users can check that they are talking to each other and not to an intermediary.
+  \item[SOS] An emergency alert that a user sends to the people they have chosen. It is not an emergency service, and the report's position is that its wording must say so.
+  \item[SSE] Server-sent events, a one-way streaming protocol over HTTP \cite{whatwgsse}. Pinpoint uses it for change signals that carry no content.
+  \item[Share] A directional permission from one user to another to see a location, with a precision, an optional label and an optional expiry. It can be paused or revoked.
+  \item[Trail] The seven-day owner-only location history that the code keeps and that ADR-0005 does not provide for. Its governance is an open decision (Chapter~\ref{ch:privacy}).
+  \item[TalkBack] The screen reader of Android.
+  \item[TOTP] Time-based one-time passwords \cite{rfc6238}, here with HMAC-SHA1 for compatibility with common authenticator apps (ADR-0027).
+  \item[WCAG] The Web Content Accessibility Guidelines \cite{wcag22}. The project's target is level AA of WCAG 2.1, with a stricter touch-target bar.
+  \item[WebView] A system component that displays web content inside a native application. It is the fallback route for the map window and a candidate route for Android accessibility.
+  \item[ZAP] The OWASP Zed Attack Proxy, used for the weekly baseline scan.
+\end{description}

@@ -4,7 +4,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts/commit.ps1 -Message "[FEATURE] area: ..." -Body "details"
 #
 # Runs fmt/clippy/build/test and the /goal queue check, prepends a CHANGELOG
-# entry stub, commits. Refuses to run on main. Does NOT push; open a PR from
+# entry stub, commits. Refuses to run on Alpha. Does NOT push; open a PR from
 # the feature branch.
 
 param(
@@ -17,7 +17,7 @@ $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path))
 
 $branch = (& git branch --show-current).Trim()
-if ($branch -eq "main" -or $branch -eq "master") {
+if ($branch -eq "Alpha" -or $branch -eq "main" -or $branch -eq "master") {
     throw "Refusing to commit on '$branch'. Create a feature branch first: git switch -c feat/<slug>"
 }
 

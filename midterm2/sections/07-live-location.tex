@@ -1,0 +1,82 @@
+\chapter{Live location and live updates}\label{ch:live-location}
+
+This chapter covers the path a location takes from a sharer's device to a recipient's map, and the mechanism that tells open clients when something changed. It answers part of RQ2 and RQ4. The central design choices are the storage of only the latest location, freshness computed on read, a publish-then-read model for locations, and server-sent events for change notifications. Each has a cost, and the chapter states it.
+
+\section{The location path}
+
+A sharer publishes a location with one authenticated request, \code{POST /api/v1/locations/me}. The server stores the latest point for that user, replacing the previous one (ADR-0005). It does not push the point to recipients. A recipient who wants to see it asks the server, and the server evaluates the share for that recipient at that moment. The read applies the precision of the share, checks that the share is active and unexpired, and then computes a freshness state from the timestamp of the point. The states are \emph{live}, \emph{stale}, \emph{dead} and \emph{unknown}. ADR-0005 computes these on every read from timestamps, with no background worker, so that a state is always consistent with the clock.
+
+This model has three properties that matter for the report's argument. First, a database breach exposes at most one point per user, because the latest point overwrites the old one. Second, no job runs to change states, so there is no worker to fail. Third, the freshness indicator is honest by construction: a stale point is labelled stale even if it was accurate when it was written. The trade-off is that the server must answer every read, and the server is therefore the only place where consent is evaluated. That is the design goal, but it places a load on the read path that Chapter~\ref{ch:quality} says is unmeasured.
+
+Check-ins use the same pattern. Their states (pending, due soon, overdue and missed) are computed on read. The design records that no push reminder exists for a missed check-in, so the state is visible only in the client that is open.
+
+\section{Live updates over server-sent events}
+
+Before release 4.0.0, the clients learned about changes by polling. The web client asked for messages every five seconds and for social data every 30 seconds, and the native client refreshed everything every 30 seconds and polled the messages screen every five seconds. Each change could take up to one full interval to appear, and every client multiplied the request count. The services already reloaded the store from Postgres every five seconds, so they knew when something had changed but did not tell the clients.
+
+ADR-0030 added a signal stream. It has three design rules.
+
+\begin{enumerate}
+  \item \textbf{A signal carries no content.} It names an event, such as \code{messages} or \code{locations}, or says that signals may have been missed (\code{resync}). The client then calls the existing GET endpoints, so every access rule stays in the same place. A stream is therefore a notification channel, not a second read path.
+  \item \textbf{The server decides who is told.} It recalculates the recipients of each signal: the sender and recipient for a message, the reader for a receipt, and the friends who hold a visible share for a location, an emergency, a share change or a friendship change.
+  \item \textbf{Changes are detected from the store.} A handler that changes data signals the affected people at once. A refresh from Postgres diffs the store before and after, which catches changes made by other replicas and other services.
+\end{enumerate}
+
+The endpoints are \code{GET /api/v1/\allowbreak messages/stream} on the messages service and \code{GET /api/v1/\allowbreak locations/stream} on the locations service. Each service runs in its own process, so each stream carries only the signals its process can produce. The stream sends a comment line every 20 seconds to keep the connection alive. The gateway disables buffering for these paths and allows 75 seconds of silence before it drops the upstream connection, so a dead connection is detected within that window.
+
+The native client reads the stream with its own HTTP client, which has no total timeout, and it reconnects with a backoff from 1 to 30 seconds. Every connect triggers a full refresh, because signals are not replayed. The web client uses \code{EventSource} as specified by the WHATWG \cite{whatwgsse}, and it runs the same catch-up when it opens. The timers remain as a fallback, so a client polls an area only while that area's stream is down. Figure~\ref{fig:sse} shows one change from sharer to recipient under this design.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.9, transform shape,
+  actor/.style={draw, rounded corners=2pt, font=\footnotesize, minimum width=2.4cm, minimum height=0.7cm, fill=gray!10},
+  life/.style={dashed, gray!70},
+  msg/.style={-{Stealth[length=2mm]}, thick},
+  lab/.style={font=\scriptsize, above, inner sep=1pt}
+]
+\foreach \x/\nm in {0/Sharer app, 3.6/Locations service, 7.2/Store, 10.8/Recipient app} {
+  \node[actor] at (\x,0) {\nm};
+  \draw[life] (\x,-0.35) -- (\x,-7.0);
+}
+\draw[msg] (10.8,-1.0) -- node[lab] {1. Open stream through gateway} (3.6,-1.0);
+\node[lab, right] at (3.7,-1.9) {2. Hold subscription; comment every 20 s};
+\draw[msg] (0,-2.9) -- node[lab] {3. Publish latest point} (3.6,-2.9);
+\draw[msg] (3.6,-3.8) -- node[lab] {4. Store latest point only} (7.2,-3.8);
+\draw[msg] (3.6,-4.8) -- node[lab] {5. Signal: locations, no content} (10.8,-4.8);
+\draw[msg] (10.8,-5.8) -- node[lab] {6. GET locations; access rules applied} (3.6,-5.8);
+\node[font=\scriptsize\itshape, text width=12.5cm, align=left] at (5.4,-6.6) {Signals are not replayed. After a reconnect the client refreshes everything. The gateway drops a stream after 75 seconds of silence.};
+\end{tikzpicture}
+\caption{A location update reaching a recipient over server-sent events, simplified. The signal names an event and carries no content. The recipient's client then calls the ordinary read endpoint, so the access rules run in one place.}\label{fig:sse}
+\end{figure}
+
+\section{Alternatives and why they were rejected}
+
+ADR-0030 records three alternatives. WebSockets \cite{rfc6455} offer two-way messaging, which the feature does not need, and they would require a different gateway configuration. Postgres \code{LISTEN}/\code{NOTIFY} would deliver changes across replicas at once, but it needs a dedicated listener connection per replica and a new failure mode, so the decision deferred it, since the diff already covers the same ground within one refresh tick. Signals that carry the data would move access checks into the stream and make a second read path, which the decision rejects.
+
+The rejected alternatives share a principle with the consent design. The notification must not become a way to read data that the request path would refuse.
+
+\section{Consistency and limits}
+
+The stream has four consequences that a user can notice. Changes made on the same replica reach an open stream at once. Changes made on another replica arrive within one refresh tick, which the ADR puts at about five seconds. A client that was disconnected fetches everything when it reconnects, so a short outage costs bandwidth but not correctness. And every open stream holds one connection at the gateway and one request at its service, so the number of streams is a capacity question that has not been measured.
+
+The ADR lists three things the change does not cover. The web map still polls friends' pins. Share expiry happens on the clock and sends no signal, so a recipient's map may keep showing a share that has just expired until the next read. The public HTTPS gateway template has no messages route, so the stream is not available through that template until it is added. The ADR also notes that the gateway still reaches the services by per-request DNS resolution, so ordinary requests are not pooled. Streams keep their own connections alive, and the rest of the traffic is unchanged.
+
+The report evaluates ADR-0030 as a sound design for a one-way signal with a clear rule about access. It has not been measured for latency or for load, and the backlog asks for a load test before launch.
+
+\section{Android background location}
+
+Background sharing on Android uses a foreground service, \code{PinpointLocationService}, which the user starts from the settings. The service's default interval is 60 seconds, and the code enforces a minimum of 15 seconds. The foreground notification names the interval and the application, and stopping the service removes both. Since release 4.0.0 the service records the battery level in \code{battery.json} when it starts and at each fix, so that the battery-saver rules can act on it.
+
+The battery policy is a pure module with tests. Battery saver raises the interval to at least five minutes (300 seconds), and a battery level at or below 20\% applies saver automatically. An unknown battery level does not apply saver. A longer interval chosen by the person is never shortened. These rules are reasonable, and the unit tests check them. They are not evidence of battery use, because the release notes say the service compiles against Android 35 but has not yet run on a device.
+
+Two platform rules affect the design. Android 14 requires a foreground service to declare a type that matches its work \cite{androidfgs14}, and the manifest declares the location type. Google Play requires a prominent disclosure before the background-location prompt and a declaration, and it rejects an app that declares more than one background feature \cite{googleplaybg}. The publish-readiness threat model notes that place alerts or check-ins that run in the background would count as a second feature. The release audit recommends checking the disclosure screen, which the audit did not read.
+
+Battery cost is the most important unmeasured quantity in the product. Carroll and Heiser's measurement study of a smartphone \cite{carroll2010power} is the usual starting point for reasoning about the power cost of sensors and the radio, and it shows that cost depends on the hardware and the workload, so the figure must be measured on target devices. The report makes no battery claim.
+
+\section{iOS and the desktop client}
+
+The iOS target compiles on a macOS runner in continuous integration, but the repository contains no CoreLocation code. The release backlog records that the iOS \file{Info.plist} declares a background-location purpose that the code does not yet use (item PLAT-02), and that the iOS data directory is not implemented (PLAT-03). Background location on iOS is therefore absent. The desktop client publishes location when the user asks for it, and the code read for this report has no background location service on the desktop.
+
+\section{Summary}
+
+The location path is simple and consistent with the consent model. It keeps the latest point, evaluates each read, and labels stale data. Live updates arrived with server-sent events, a design that notifies without exposing content and that the server can explain in terms of its access rules. The weaknesses are operational and unmeasured: the cost of the read path, the number of open streams, the battery cost of background sharing, and the absence of background location on iOS.

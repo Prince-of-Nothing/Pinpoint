@@ -1,0 +1,118 @@
+\chapter{Market, competitors and user evidence}\label{ch:market}
+
+Pinpoint is designed against a market, not in a vacuum. Its consent model, its refusal to sell location data and its choice to show no advertising are positions taken against products that users already have. This chapter examines that market. It asks three questions. Which products define the category and what do they offer. What do their users complain about, and how strong is that evidence. And where does Pinpoint stand against those products, feature by feature, on the evidence of its code.
+
+The chapter draws on a market research note written on 3 December 2026 for the owner's trust-gap review. That note used web sources available at the time, and it recorded its own limits. This report has used its findings and its source links, and it has not repeated the searches. Where a claim depends on a page that the note quotes from a summarising tool rather than from the page itself, the chapter says so. File references in the capability table are those of the note, which read the Beta branch on 3 December; they were not re-verified at the 4.0.0 snapshot.
+
+\section{Method and limits}
+
+The research note combined three kinds of source. The first was the products' own pricing and policy pages, the second was public reviews and complaint threads, and the third was news reports and regulator material. It read one page of 20 Trustpilot reviews of Life360, dated from 2 February to 29 March 2026, together with news and forum titles. A follow-up pass added a second Trustpilot page, a few App Store reviews, one aggregator's count of 146 low-star reviews, and Reddit mirror threads. The note states that Reddit itself was not reachable, so the evidence is a sample and not a survey.
+
+Three limits matter for any conclusion drawn here. The sample is small and concentrated in one product. The user evidence reflects the people who write reviews, who are not representative of all users. And some quotations came from a summarising tool that was not checked against the live page. The report therefore treats the complaint evidence as strong enough to rank the complaints, but not as strong enough to quote outside the team without checking.
+
+\section{The category}
+
+The note corrected two premises that the brief had assumed. Zenly, the location-sharing app owned by Snap, shut down on 3 February 2023, after the company announced the wind-down in August 2022 \cite{techcrunch2022zenly}. Find My Friends has not existed as a separate application since it merged into Find My with iOS 13 in September 2019 \cite{findmywiki}. Both premises matter to the report. A competitor that has left the market is evidence of demand and of fragility, but it is no longer a rival, and a feature that Apple now ships in the operating system is a table-stakes expectation for iPhone users.
+
+Life360 is the only product the note verified with a multi-tier safety subscription. Its US prices are \$9.99, \$16.99 and \$24.99 a month for its Silver, Gold and Platinum tiers, and its UK prices are \pounds 6.99, \pounds 9.99 and \pounds 19.99 \cite{life360plans}. The company's third-quarter 2026 results report 3.4 million paying Circles, up 26 per cent on the year before, and attribute part of its revenue growth to US price increases and a shift to higher tiers \cite{life360q32026}. The sources disagree on some tier details. Silver's alert allowance is five places on the UK page and ``two places with unlimited alerts'' in the US App Store listing, and the US pricing page gives no count. The Tile tracker is listed on the US Silver tier but not on the UK page. The report records the disagreement and does not resolve it.
+
+Life360 also states that it offers family information to third-party AI agents, with member choice \cite{life360q32026}. The note's view is that Pinpoint should not copy that model without per-member consent, and the report agrees, because it is the same kind of disclosure that the consent chapter argues against.
+
+The other products in the category are Apple's Find My, which the note treats as shipped on every iPhone, Google's location sharing in Maps with its hiding option, and the self-hosted tools that the note names, which include OwnTracks, Traccar and Dawarich. The note did not evaluate the self-hosted tools in depth, so they appear here only as named alternatives, with no assessment of their features.
+
+\section{Capability comparison}
+
+Table~\ref{tab:capability} sets Pinpoint against the capabilities that the note treats as table stakes, as differentiators, or as absent from verified rivals. The ``market class'' column is the note's classification, and the report uses it as a working category, not a measured one. The ``Pinpoint status'' column describes the code at 3 December, and its file references are the note's.
+
+\begin{table}[H]
+\centering
+\caption{Pinpoint against market expectations, as of the research note}\label{tab:capability}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Capability & Market class & Pinpoint status (3 December) \\
+\midrule
+Live map of shared friends & Table stakes & Exists \\
+Revocable per-person shares & Table stakes & Exists; the server enforces revocation \\
+Precision levels & Differentiator & Exists (exact, approximate, city only) \\
+Time-limited sharing & Table stakes & Exists; new shares default to never expire \\
+Pause and hidden mode & Table stakes & Partial: per share only; no global pause and no hidden mode \\
+Arrival and departure alerts for people & Table stakes & Missing; device-only alerts for saved places \\
+Circles or groups & Table stakes for family apps & Missing; friendships are pairwise \\
+SOS & Table stakes (Life360 free tier) & Exists; the pause behaviour is unclear, and the comment and the server disagree \\
+Crash detection and driving summary & Table stakes (Life360 free tier) & Missing; device-only trip log \\
+Location history & Paid depth (Life360: 2, 7 and 30 days) & A 7-day owner-only trail exists, which contradicts ADR-0005 (Chapter~\ref{ch:privacy}) \\
+Background sharing and iOS & Table stakes & Partial: Android only \\
+Offline maps and routing & Differentiator & Exists \\
+Self-hosting & Differentiator & Exists \\
+End-to-end encrypted messages & Differentiator & Exists \\
+End-to-end encrypted location & None verified & Missing; a plan only \\
+Paid tiers and billing & Life360 revenue model & Missing; no billing code \\
+Data export & Compliance promise & Missing; the privacy page says so, and the security architecture lists one \\
+In-app account deletion & Store rule & Exists; test coverage open \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The table gives a clear picture. Pinpoint is strongest where its trust design is most distinctive: revocable directional shares, precision, self-hosting, offline maps and end-to-end encrypted messages. It is weakest in the features that competitors use to define the category for everyday users: alerts, circles, background sharing on iPhone, and a pause that covers every share at once. The consent model is therefore a real differentiator, and it does not yet give a family the features that a family would expect in its first week.
+
+Three of the gaps are also product-trust issues, not only feature gaps. The owner-only trail contradicts a decision record. SOS is described in code comments as turning on every share, while the server keeps paused shares paused. The export statements conflict. Each of these affects what Pinpoint can honestly claim, and the claims are the subject of Chapter~\ref{ch:privacy}.
+
+\section{What users complain about}
+
+The complaint evidence is a ranked sample. Table~\ref{tab:complaints} gives the ranking the note produced, with its own statement of strength and limits. The ranking is by frequency in the sample and by how serious the complaint is, and the note states that the two sources do not always agree. The table counts occurrences within the sampled reviews; it does not estimate how common a complaint is among all users.
+
+\begin{table}[H]
+\centering
+\caption{Complaints and wishes about the category, ranked by the evidence sampled}\label{tab:complaints}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.8cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Rank & Complaint or wish & Product and evidence & Strength and limit \\
+\midrule
+1 & Surprise charges, early trial conversion, cancellations not honoured & Life360; 3 billing and 3 cancellation reviews of 20 & Strong, one page \\
+2 & Paywall prompts and ads in the free tier & Life360; 4 of 20 & Moderate to strong, one page \\
+3 & Locations lag, stall or show the wrong place & Life360 and Apple Find My Friends; 6 of 20, including Tile & Moderate to strong; the Apple evidence is one post and titles \\
+4 & Automated alerts misfire or cannot be silenced & Life360; 4 negative of 5 alert-tagged reviews & Moderate; one complaint-site thread \\
+5 & Sale of location and driving data & Life360 (Arity); 2 of 20, plus news 2021 to 2025 & Strong for trust; rare in the sample; news is secondary \\
+6 & Account lockout and reset failure & Life360; 2 of 20 & Moderate \\
+7 & Feature removed in an update & Life360; 1 review & Weak \\
+8 & Tile not updating & Tile, a Life360 product; 2 of 20 & Adjacent product \\
+9 & Battery drain & Life360; 0 of 20, one forum question & Unverified, not absent; Reddit and Play reviews not reached \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Two entries are worth reading closely. The first is the lag complaint. Users report that locations stall, which is the exact property that Pinpoint's freshness design addresses. Chapter~\ref{ch:live-location} explains that Pinpoint labels a stale point as stale rather than presenting it as current, and that the server recomputes freshness on each read. That design answers the complaint about honesty, but it does not answer the complaint about speed. A stale point is labelled, but the device may still have failed to send a fresh one. The lag complaint may concern the sending side as well as the display, and the freshness design does not address the sending side.
+
+The second is the data-sale complaint. Its strength is in the trust evidence rather than in its frequency. The FTC's order against a location-data broker alleges that consumers were ``unaware of the sharing'' \cite{ftc2026kochava}, and NPR reported that broker data revealed visits to domestic abuse shelters \cite{npr2018strava}. The note treats those as stronger sources for the harm of covert sharing than the review sample. The report agrees that the harm case rests on those sources, and that the review sample shows what users notice in day-to-day use.
+
+The note also reports the complaints it did not find. It found no user text about stalking or abuse, about end-to-end encryption, about time-limited sharing, or about Glympse or Google Maps. Those gaps remain open. The absence of stalking complaints in a sample of reviews does not show that stalking does not happen, and the report does not draw that inference. The literature on intimate-partner surveillance \cite{freed2018stalker} describes the abuse that the consent model is meant to address, and Chapter~\ref{ch:requirements} lists it among the threat actors.
+
+The sample also has no content from teenagers, children or older adults. Partner tracking appears only as forum titles. Those are groups for which the consent and safety questions differ, and the evidence says nothing about them.
+
+\section{Where the complaints point}
+
+Read together, the complaints describe a trust problem as much as a product problem. The top four complaints concern money, the paywall, the accuracy of what is shown, and alerts that cannot be turned off. The note's reading is that a trust-first position could answer them. Pinpoint can avoid the billing and data-sale complaints by policy, because it has no billing code and its sharing is consent-based. The lag and alert complaints need product work, and the note ranks them as the ones that a trust-first position cannot answer by policy alone.
+
+The report agrees with that reading, with one caution. A position built on avoiding complaints is easy to claim and hard to keep. Pinpoint would have to maintain its no-sale and no-upsell position through every future product decision, and its public text would have to match the code at each release. Chapter~\ref{ch:discussion} takes up that point.
+
+\section{Premium feel and retention}
+
+No activation or retention benchmark for family location apps was found in the sources the note read. The nearest guide is cross-category data. RevenueCat reports that 35 per cent of annual-plan cancellations happen in the first month, and that 31 per cent of Google Play cancellations are involuntary billing failures \cite{revenuecat2026benchmarks}. The report treats both figures as context for a future paid tier, not as targets, because they come from subscription apps in general.
+
+The note also observed the visual state of the product. The project keeps screenshots of a dark map with freshness chips and a four-tab bottom bar. Two cheap changes add no feature. The first is freshness text such as ``last seen 12 minutes ago'' in place of a bare label. The second is a status line that tells a sharer, while a share is active, how many people can see the location now. The note's later prioritised list (Chapter~\ref{ch:future}) includes that status line. The report has not evaluated any of these changes with users.
+
+Billing and paywalls wait, for reasons the note gives. No billing code exists. The note reads Apple's guideline 5.1.1(ii) as barring paid features that depend on granting location \cite{applereview}, so a tier whose paid part required location access would need careful design. Copying Life360's tiers would sell history depth and alert counts without the dispatch and roadside services that the note says stand behind them. Crash detection also waits. Life360 offers it free, the note found 2023 headlines describing false alarms that overloaded emergency centres, and it found no regulator guidance on the feature.
+
+\section{Limits of the market evidence}
+
+The note states its own gaps, and the report repeats the most important. Reddit was not reachable, so the evidence on battery use and on daily experience comes from mirrors and from a single forum thread. The Google Play review text came only through one aggregator, and App Store listings showed few reviews. These are the sources most likely to change the rankings for battery and lag, so the owner should read them directly or ask beta testers. The Trustpilot counts come from two pages, and the aggregator's counts are its own.
+
+No retention data exists for the category in the sources. Life360 does not disclose churn. The sources give no prices in euro, Romanian leu or Moldovan leu. The report has no market-size figure and makes none.
+
+The tier details in Life360's own sources disagree, as noted above. The report uses the prices only as the note reports them, and it treats the alert allowances as unconfirmed.
+
+\section{Summary}
+
+The category has a dominant paid model, and its complaints concern money, accuracy and alerts. The note judges Pinpoint's consent model stronger than most of its market on the trust questions, and it classes self-hosting, offline maps and encrypted messages as differentiators. Pinpoint is behind on the features that define the category for everyday families: alerts, circles, iPhone background sharing and a global pause. The evidence supports a trust-first position. It does not yet support a claim to parity, and it does not show how many users would choose trust over features. That question needs a study that the project has not run.

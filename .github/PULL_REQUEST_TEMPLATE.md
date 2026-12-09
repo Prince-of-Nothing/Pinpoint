@@ -13,12 +13,12 @@
 
 ## Workflow (mandatory)
 
-- [ ] Commits are on `Beta` (this PR is the release PR from `Beta` to `main`)
+- [ ] Commits are on `Beta` (this PR is the release PR from `Beta` to `Alpha`)
 - [ ] PR title starts with the type flag above
 - [ ] Every commit has a type flag and the gate passed before it was pushed
 - [ ] `version` in `Cargo.toml` is bumped to the new release version (a new version publishes on merge)
 - [ ] After CI is green: merge with a merge commit (not a squash). The release workflow
-      tags `main` and publishes the release; do not tag by hand
+      tags `Alpha` and publishes the release; do not tag by hand
 
 ## Checklist
 

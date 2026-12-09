@@ -1,0 +1,61 @@
+\chapter{Evidence index}\label{app:evidence}
+
+This appendix lists the main claims of the report and the place where each is evidenced. The line numbers are those the report read. Entries marked (R) come from the market research note of 3 December 2026, which read the Beta branch on that date, so their line numbers were not re-read at commit \texttt{3b5fcc8}. Entries marked (S) come from the SOLID audit of 4 December 2026 at commit \texttt{446fb80d}. Entries marked (E) come from the November functional run at commit \texttt{a941a494}. Unmarked entries were read at commit \texttt{3b5fcc8}, the release 4.0.0 snapshot, or in a document dated as shown.
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}p{6.4cm}>{\raggedright\arraybackslash}p{3.4cm}}
+\toprule
+Claim & Evidence location & Chapters \\
+\midrule
+\endfirsthead
+\toprule
+Claim & Evidence location & Chapters \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+Consent matrix of fourteen cases & \file{tests/location\_consent.rs} & Ch.~\ref{ch:security}, Ch.~\ref{ch:requirements} \\
+Friendship grants no visibility; shares evaluated on each read & \file{src/server/\allowbreak locations\_handlers.rs}, lines 50--60 and 226--333 (R) & Ch.~\ref{ch:security}, Ch.~\ref{ch:architecture} \\
+Precision levels applied on read & \file{src/server/\allowbreak locations\_handlers.rs}, lines 65--74 (R) & Ch.~\ref{ch:security}, Ch.~\ref{ch:live-location} \\
+New shares default to no expiry & \file{src/ui/sharing.rs}, line 101 (R) & Ch.~\ref{ch:privacy}, Ch.~\ref{ch:future} \\
+SOS keeps paused shares paused, while its comment says otherwise & \file{src/server/\allowbreak locations\_handlers.rs}, lines 906--907; \file{src/ui/emergency.rs}, lines 12--14 (R) & Ch.~\ref{ch:security}, Ch.~\ref{ch:discussion} \\
+Seven-day owner-only location trail & \file{src/server/state/\allowbreak locations.rs}, lines 274--354; \file{src/server/\allowbreak locations\_handlers.rs}, line 409 (R) & Ch.~\ref{ch:privacy} \\
+Share holds a label and no purpose enforcement & \file{src/server/state/\allowbreak locations.rs}, line 34 (R) & Ch.~\ref{ch:privacy} \\
+Latest location only, with states derived on read & \file{docs/adr/store-latest-\allowbreak location-only.md} (ADR-0005) & Ch.~\ref{ch:live-location} \\
+Live updates by server-sent events, with no content in signals & \file{docs/adr/0030-live-updates-\allowbreak over-server-sent-events.md} (ADR-0030) & Ch.~\ref{ch:live-location} \\
+Android background service: 60 s default, 15 s minimum & \file{PinpointLocationService.java}, line 47 (R) & Ch.~\ref{ch:live-location} \\
+Battery saver rules: 300 s, automatic at 20\%, unknown does not apply & \file{src/battery\_policy.rs} (tests in the module) & Ch.~\ref{ch:live-location} \\
+Background location declared in the Android manifest & \file{AndroidManifest.xml}, lines 6--10 (R) & Ch.~\ref{ch:live-location}, Ch.~\ref{ch:platforms} \\
+iOS location purpose strings declared without code & \file{ios/Info.plist}, lines 38--41 (R); backlog item PLAT-02 & Ch.~\ref{ch:live-location}, Ch.~\ref{ch:platforms} \\
+Offline catalogue signature (Ed25519) and pinned key & \file{src/security/catalog\_signature.rs}; \file{docs/offline/catalog-security.md} & Ch.~\ref{ch:maps}, Ch.~\ref{ch:security} \\
+Loopback write token for map routes (F-7, release 3.1.0) & \file{CHANGELOG.md}, release 3.1.0 notes (release note only) & Ch.~\ref{ch:maps} \\
+Offline search fixture tracked in git (F-16, issue \#709) & \file{web/map/\allowbreak fixtures/balti-search.sqlite}; \file{src/offline\_search.rs} & Ch.~\ref{ch:maps} \\
+Offline routing by a native A* crate, not Valhalla & \file{tools/native-router}; ADR-0020 (Proposed) & Ch.~\ref{ch:maps}, Ch.~\ref{ch:architecture} \\
+Route of 67.3 km in 1 h 3 min, turn-by-turn run & \file{PINPOINT-E2E-REPORT} (November), feature rows 21--22 (E) & Ch.~\ref{ch:maps}, Ch.~\ref{ch:verification} \\
+Request pipeline: converge, session, handler, store, precision, error envelope & \file{docs/ARCHITECTURE.md}; \file{src/server/mod.rs}, lines 232--248 (cited in the reload plan) & Ch.~\ref{ch:architecture} \\
+Whole-store reload and persist on each request & \file{docs/performance/\allowbreak db-reload-plan.md}; \file{src/server/\allowbreak state/mod.rs}, lines 452--530 & Ch.~\ref{ch:architecture}, Ch.~\ref{ch:quality} \\
+Migrator role owns the schema; service roles cannot alter tables & \file{docker-compose.yml}; \file{db/02-grants.sql}; release 4.0.0 notes & Ch.~\ref{ch:architecture}, Ch.~\ref{ch:verification} \\
+Accessibility target, status and fixes & \file{ACCESSIBILITY.md}, as of 8 December 2026 & Ch.~\ref{ch:platforms} \\
+November accessibility review, findings C1 to m7 & \file{reviews/\allowbreak accessibility-review-2026-11-27.md} (commit \texttt{9dfa18d}) & Ch.~\ref{ch:platforms} \\
+Contrast pairs and palette test & \file{src/ui/theme.rs}, lines 127--136; \file{web/app/app.css}, lines 4--12 (review) & Ch.~\ref{ch:platforms} \\
+TalkBack gap and NativeActivity base & \file{Cargo.toml}, line 155; \file{android/.../PinpointActivity.java}, line 41 (review) & Ch.~\ref{ch:platforms} \\
+GameActivity spike and device gate & \file{docs/adr/0031-android-\allowbreak gameactivity-for-talkback.md} (Proposed) & Ch.~\ref{ch:platforms}, Ch.~\ref{ch:future} \\
+SOLID findings 1 to 13 & \file{solid-audit-plan.md}, 4 December 2026 (S) & Ch.~\ref{ch:quality} \\
+Churn in the 30 days before 4 December 2026 & \file{solid-audit-plan.md}, churn table (S) & Ch.~\ref{ch:quality} \\
+Robustness counts (unwrap, panic, unsafe) & \file{backlog-20261203T024730-ef34.md}, items CORE-06 to CORE-13; report's text search (\file{src/}) & Ch.~\ref{ch:quality} \\
+Test gate commands & \file{docs/TESTING.md}, lines 64--69 & Ch.~\ref{ch:verification}, App.~\ref{app:repro} \\
+Test attributes: 730 in \file{src/}, 172 in \file{tests/}, 3 ignored & Report's text search at \texttt{3b5fcc8}; not run & Ch.~\ref{ch:verification} \\
+Guard tests: architecture, panic ratchet, API drift, doc links, log hygiene, deployment & \file{tests/architecture.rs}; \file{tests/panic\_ratchet.rs}; \file{tests/api\_reference\_drift.rs}; \file{tests/doc\_links.rs}; \file{tests/log\_hygiene.rs} & Ch.~\ref{ch:verification} \\
+CI jobs, scanners and Dependabot & \file{.github/workflows/*.yml}; \file{.github/dependabot.yml} & Ch.~\ref{ch:verification} \\
+ZAP baseline results & \file{docs/security-architecture.md} (may be stale); \file{.github/workflows/dast.yml} & Ch.~\ref{ch:verification} \\
+November functional run: 34 features, 17 defects & \file{PINPOINT-E2E-\allowbreak REPORT-20261129T092739-d108.md} (E) & Ch.~\ref{ch:verification} \\
+Release backlog: 119 items by priority and area & \file{backlog-20261203T024730-ef34.md} (3 December) & Ch.~\ref{ch:quality}, Ch.~\ref{ch:future} \\
+Market prices and tiers & \file{research/\allowbreak location-sharing-research.md} (R); sources cited in Ch.~\ref{ch:market} & Ch.~\ref{ch:market} \\
+Complaint sample of 20 reviews and aggregator counts & \file{research/\allowbreak location-sharing-research.md}, section 3 (R) & Ch.~\ref{ch:market} \\
+Public privacy page: export not yet available & \file{web/privacy.html}, line 87; \file{docs/PRIVACY.md}, line 85 & Ch.~\ref{ch:privacy}, Ch.~\ref{ch:discussion} \\
+Privacy note: trail and retention wording & \file{docs/PRIVACY.md}, lines 98--99 (R) & Ch.~\ref{ch:privacy} \\
+ADR index and statuses & \file{docs/adr/README.md}; Appendix~\ref{app:adr} & Ch.~\ref{ch:architecture}, App.~\ref{app:adr} \\
+Duplicate ADR number 0003 & \file{docs/adr/0003-structure-backend-\allowbreak around-design-patterns.md}; \file{docs/adr/password-auth-with-\allowbreak rotating-refresh-tokens.md} & Ch.~\ref{ch:architecture} \\
+Secret scanning, Dependabot, CodeQL present in CI & \file{.github/workflows/secret-scan.yml}; \file{.github/dependabot.yml}; \file{.github/workflows/codeql.yml} & Ch.~\ref{ch:verification} \\
+\end{longtable}
+
+Where a claim rests on a document dated before the snapshot, the table says so in the evidence column. A reader who wants to verify a line reference should first check it at the commit named in the chapter, because the research note's references were taken from a different branch.

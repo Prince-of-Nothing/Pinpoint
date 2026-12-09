@@ -1,0 +1,81 @@
+\chapter{Reproducing the evidence}\label{app:repro}
+
+This appendix gives the commands that repeat the checks named in the report. The commands come from \file{docs/TESTING.md} and from the scripts in \file{scripts/}. The report did not run them for this snapshot, so the appendix states what to run and what each command is expected to show, and it does not claim the results.
+
+\section{Environment}
+
+The gate needs a Rust toolchain. The project's continuous integration uses a toolchain version that the release backlog asks to be pinned in \file{rust-toolchain.toml} (item CI-02), so a local run should use the version that CI reports. The web checks need Node.js. The scripts named in \file{scripts/} are PowerShell scripts and need PowerShell. The smoke test for a running server needs the server started on the port the script expects, and the end-to-end script needs the gateway running, by default at \code{http://127.0.0.1:8000}. The Docker Compose stack needs Docker. The Android smoke test needs a device or an emulator with the debug build installed by the script. The browser checks need a Chromium-based browser that the tests can drive headless.
+
+The project asks that scratch output stay inside the repository's \file{data/} directory rather than in a system temporary folder. The commands below use a build directory of that kind where one is named.
+
+\section{The gate}
+
+Run the following from the repository root. Each line is expected to succeed.
+
+\begin{lstlisting}[language={},caption={The gate}]
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo build --locked && cargo test --locked
+cargo audit
+\end{lstlisting}
+
+The formatting check fails if any file would be reformatted. The clippy step fails on any warning. The build and test step runs every test the project declares, and the count of tests that pass should be recorded with the result, because Chapter~\ref{ch:verification} found that the count was not established. The audit step checks the lock file against the advisory database and applies the accepted advisories in \file{audit.toml}.
+
+\section{Specific layers}
+
+The following commands run one layer at a time. They are useful when a test fails and the whole suite is too slow to rerun.
+
+\begin{lstlisting}[language={},caption={Single layers}]
+cargo test --lib
+cargo test --test location_consent
+cargo test --test server_guards
+cargo test --test architecture
+cargo test --test panic_ratchet
+cargo test --test audit_policy
+node web/app/test/sharing-ui.mjs
+node web/app/test/admin-ui.mjs
+\end{lstlisting}
+
+The names after \code{--test} are the file names in \file{tests/} without the extension. The Node scripts are the two that the testing document lists as part of the gate. The project has further Node tests in \file{web/app/test/}, which the backlog reports as 44 files at the 3 December snapshot and 46 files at the 4.0.0 snapshot.
+
+\section{Smoke and end-to-end checks}
+
+These checks need a running server or stack. They are PowerShell scripts.
+
+\begin{lstlisting}[language={},caption={Smoke and end-to-end checks, PowerShell}]
+powershell -ExecutionPolicy Bypass -File scripts/smoke.ps1
+powershell -ExecutionPolicy Bypass -File scripts/e2e.ps1
+powershell -ExecutionPolicy Bypass -File scripts/android-smoke.ps1
+powershell -ExecutionPolicy Bypass -File scripts/check-release.ps1
+\end{lstlisting}
+
+\file{scripts/smoke.ps1} signs up real sessions and checks the authentication input rules. \file{scripts/e2e.ps1} drives a running stack through the gateway, signs in as the web client does, and removes its own accounts. In November it passed 25 of 25 checks on the owner's stack. \file{scripts/android-smoke.ps1} installs the debug build, launches it, checks that it renders and takes focus, and checks for a crash or an application-not-responding event. \file{scripts/check-release.ps1} compares the versions in Cargo, Gradle and the iOS plist, and it reads the live \code{/health} and \code{/privacy} endpoints. A passing run of the last script requires a live server, which the report did not have.
+
+The backup and restore scripts have self-tests that need no stack:
+
+\begin{lstlisting}[language={},caption={Backup self-tests}]
+powershell -ExecutionPolicy Bypass -File scripts/backup-db.ps1 -SelfTest
+powershell -ExecutionPolicy Bypass -File scripts/restore-db.ps1 -SelfTest
+\end{lstlisting}
+
+The first checks the encryption round trip. The second checks the dump header and its hash. A restore against a live database is a separate command with a confirmation flag, and it should be run only against a database that may be overwritten.
+
+\section{Live browser checks and the weekly scans}
+
+The browser checks in \file{.github/workflows/browser-checks.yml} and the OWASP ZAP baseline in \file{.github/workflows/dast.yml} run in continuous integration. They are reproduced by running the same jobs in the CI environment, or by starting a server and running the baseline script that the workflow uses against it. The report did not reproduce either.
+
+\section{Building this report}
+
+The report is a LaTeX document. Its bibliography is built with biber through biblatex. The source is in the report folder, and the build needs a TeX distribution with biber. The command below builds the PDF and runs biber as needed.
+
+\begin{lstlisting}[language={},caption={Building the report}]
+cd report-src
+latexmk -pdf -interaction=nonstopmode main.tex
+latexmk -C
+\end{lstlisting}
+
+The first command produces \file{main.pdf}. The second removes the auxiliary files. Citations that do not resolve appear as question marks in the text and are listed in the log. The report's bibliography entries are checked against search results and stable identifiers, and a direct lookup of each digital object identifier was not possible from the environment in which the report was prepared.
+
+\section{What a reader should record}
+
+A reader who repeats any of these checks should record the commit, the toolchain version, the command, the number of tests run and passed, and the date. The report's main limitation is that its figures were not produced by such a record, so a repeat is the most direct way to strengthen them.

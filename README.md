@@ -8,7 +8,7 @@ Friendship does not grant access to anyone's location: each person explicitly
 chooses who can see them, at what precision, and for how long. Every share can
 be revoked, and recipients can see whether a location is fresh or stale.
 
-**Current release: [4.0.0](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/RELEASE_NOTES.md)** - in active development and
+**Current release: [4.0.0](https://github.com/Prince-of-Nothing/Pinpoint/blob/Alpha/RELEASE_NOTES.md)** - in active development and
 not yet production-hardened. See the functional-state matrix and per-item
 `[FEATURE]` / `[FIX]` flags in the release notes.
 
@@ -78,7 +78,7 @@ direction, precision and expiry. See [docs/PRIVACY.md](docs/PRIVACY.md).
 **Still pending:** passkeys/magic links, an explicit provider-linking flow,
 an iOS build, and physical AArch64
 device validation. See the [roadmap](https://github.com/Prince-of-Nothing/Pinpoint/wiki/Roadmap) and
-[`RELEASE_NOTES.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/RELEASE_NOTES.md).
+[`RELEASE_NOTES.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/Alpha/RELEASE_NOTES.md).
 
 **Accessibility:** the native Android client cannot yet be used with TalkBack. The known
 gaps and the planned order of fixes are in [`ACCESSIBILITY.md`](ACCESSIBILITY.md).
@@ -138,14 +138,14 @@ adb shell am start -n com.pinpoint.desktop/.PinpointActivity
 The Android emulator reaches the host at `http://10.0.2.2:8080`; run
 `BIND_ADDR=0.0.0.0:8080 cargo run --bin pinpoint-server`. Use Android Studio
 for the emulator/logcat; Gradle packages the Rust `.so`, Java bridge and APK. See
-[`android/README.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/android/README.md) for prerequisites and caveats.
+[`android/README.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/Alpha/android/README.md) for prerequisites and caveats.
 
 Pushing a `vX.Y.Z` tag that matches `Cargo.toml` runs
-[`.github/workflows/release.yml`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/.github/workflows/release.yml): it builds
+[`.github/workflows/release.yml`](https://github.com/Prince-of-Nothing/Pinpoint/blob/Alpha/.github/workflows/release.yml): it builds
 one signed universal APK (`arm64-v8a` + `armeabi-v7a`), verifies the release
 certificate and creates a draft GitHub release. Publish the draft so the in-app
 About → Updates checker can see the notes and the direct APK link. Manual
-workflow runs are dry runs. See [`android/README.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/android/README.md) for
+workflow runs are dry runs. See [`android/README.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/Alpha/android/README.md) for
 the key secrets and caveats.
 
 ### Docker
@@ -204,6 +204,12 @@ entry in `src/main.rs`, Axum API in `src/server/` (auth/users/locations/map
 routers behind a gateway), OSM clients in `src/osm.rs`, platform code in
 `src/platform.rs`. Desktop, Android, iOS and a WASM stub share the core.
 
+- [`docs/ARCHITECTURE.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/Alpha/docs/ARCHITECTURE.md) - current module map
+- [`docs/messaging.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/Alpha/docs/messaging.md) - E2E message protocol, limits and tests
+- [`docs/adr/`](https://github.com/Prince-of-Nothing/Pinpoint/blob/Alpha/docs/adr/README.md) - the architecture decision records and their index
+- [`docs/SECURITY.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/Alpha/docs/SECURITY.md) — security model and gaps
+- [`docs/PRIVACY.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/Alpha/docs/PRIVACY.md) — GDPR posture
+- [`docs/reference/api-contract.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/Alpha/docs/reference/api-contract.md) — live API
 - [`docs/ARCHITECTURE.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/docs/ARCHITECTURE.md) - current module map
 - [`docs/messaging.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/docs/messaging.md) - E2E message protocol, limits and tests
 - [`docs/adr/`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/docs/adr/README.md) - the architecture decision records and their index

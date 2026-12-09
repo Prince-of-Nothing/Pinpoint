@@ -1,0 +1,124 @@
+\chapter{Update of 8 December 2026}\label{ch:update}
+
+The rest of this report describes the repository at commit \code{3b5fcc8}. Work on the same day changed several things that those chapters describe. This chapter records the changes in one place. It does not rewrite the earlier chapters, so that each of them still states what was true at the snapshot.
+
+Each change carries one of three marks. \emph{Read} means that the change was checked by reading the code again. \emph{Run} means that an automated check passed on a clean build. \emph{Open} means that the change still needs a device test or a decision. The figures and commit identifiers in this chapter come from the reports of the project's working threads on that day. This report did not re-read those commits, and it marks where a claim rests on that second-hand source.
+
+\section{Security audit and fixes}\label{sec:upd-security}
+
+A security audit before release found one high-severity finding and five medium-severity ones. The high finding was that a stolen session cookie could replace or disable an account's second factor of sign-in. The medium findings included account lockouts that any person could trigger, and password checks with no limit on attempts. Table~\ref{tab:upd-security} lists the fixes on the Beta branch and how far each has been checked.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.9cm}>{\raggedright\arraybackslash}p{5.6cm}>{\raggedright\arraybackslash}p{3.6cm}@{}}
+\caption{Security fixes made on 8 December 2026}\label{tab:upd-security}\\
+\toprule
+Finding addressed & Fix on the Beta branch & Check \\
+\midrule
+\endfirsthead
+\toprule
+Finding addressed & Fix on the Beta branch & Check \\
+\midrule
+\endhead
+\midrule
+\multicolumn{3}{r}{\textit{Continued on the next page}}\\
+\endfoot
+\bottomrule
+\endlastfoot
+High: a stolen session cookie could replace or disable the second factor & A cookie alone can no longer disable the second factor & Read, in the follow-up review \\
+Medium: password guesses had no attempt limit & Password attempts are rate-limited & Read, in the follow-up review \\
+Medium: the local map server accepted requests without a token & The local map server needs a token & Read, in the follow-up review \\
+Medium: setting up the second factor did not ask for the password & Setting up the second factor requires the account password & Read by the fixing thread; not in the follow-up review \\
+Medium: anyone could trigger an account-wide lockout (audit M3) & Lockouts apply per account, not across the whole system & Read by the fixing thread; not in the follow-up review \\
+\end{longtable}
+
+The follow-up review read the code for the first three fixes and found each in place. The other two were made by the same work, and no second reviewer has read them. None of the fixes has been tested on a device. The residual risks in Chapter~\ref{ch:security} still apply, including the difference between the 30-minute idle timeout of the compose stack and the 120-minute default of the standalone server.
+
+\section{Test gate reliability}\label{sec:upd-gate}
+
+Earlier green results from the test gate may not show what they seemed to show. Some test programs had been linked against stale builds left in the build directory, so they ran older code. This explains failures that reported a locked account (HTTP 429) in tests that ran code from before the lockout change. Test isolation was fixed in commit \code{cf5af59b}. After the stale outputs were cleared, two fresh full runs each passed: 922 tests passed, none failed, and 3 were ignored.
+
+Earlier green results count as unverified, because a stale build may have produced them. A gate step that clears stale outputs before each run was approved and was being added at the time of writing. The gate had passed on commit \code{419390bc} with 912 tests, but that result is one of the earlier results. Two further commits were being gated when the working thread reported, and this report does not record their outcome.
+
+Table~\ref{tab:upd-counts} compares the test counts in this report. The counts come from different sources and commits, so they should not be added together or compared as if they measured the same thing.
+
+\begin{table}[H]
+\centering
+\caption{Test counts in this report and the update}\label{tab:upd-counts}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}p{3.4cm}@{}}
+\toprule
+Source & Basis & Count \\
+\midrule
+Attributes counted in the source tree (Chapter~\ref{ch:verification}) & Static count, not run & 730 in \file{src}, 172 in \file{tests} \\
+Gate on commit \code{419390bc} & Run, but possibly with stale builds & 912 tests \\
+Two fresh full runs after stale outputs were cleared & Run on clean builds & 922 passed, 0 failed, 3 ignored \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The fresh runs were made by the project's working thread. This report did not repeat them, and the count in Chapter~\ref{ch:verification} stays as a static figure. The fresh runs should replace the static count once the gate step that clears stale outputs is in place.
+
+\section{Design system}\label{sec:upd-design}
+
+The design work followed an eight-step plan. Each step is on the Beta branch, and each passed the gate on a clean copy. The work produced the following.
+
+\begin{itemize}
+  \item One colour palette, shared by the apps.
+  \item A type scale with no text below 12 px.
+  \item A token file, \file{design/tokens.json}, that holds the palette and the sizes in a form other tools can read.
+  \item Eight component specifications in \file{design/components}.
+  \item A light theme for the native app, chosen by a checkbox in the profile and settings. The dark theme stays the default.
+  \item Sign-out and stop-sharing buttons, now filled in red, so that the two actions that end something stand out.
+\end{itemize}
+
+Several items remain open. The web buttons use a pill shape, while the native buttons use a different corner radius. The native map chips were raised by 4 pt toward the 44 pt touch target, but they do not reach it yet. The borders of web input fields have less than 3:1 contrast against the background. The native close icon has no spoken name. A cut-off on the sign-in screen at 360 px was reported, and the working thread could not reproduce it.
+
+\section{Accessibility fixes}\label{sec:upd-a11y}
+
+Three accessibility fixes were made on the Beta branch.
+
+\begin{itemize}
+  \item Text on Android now follows the font size set in the system settings. This answers finding M7 in Chapter~\ref{ch:platforms}. The working thread checked it, not a device.
+  \item The spoken name of the SOS button matches the label on the screen.
+  \item Stopping a share asks for confirmation, and a stopped share can be undone.
+\end{itemize}
+
+TalkBack testing on a real device is still open. It needs a person with a device, and the project has not yet run it. The accessibility statements in Chapter~\ref{ch:platforms} therefore stand as written, and the report makes no accessibility claim for the Android client beyond them.
+
+\section{Effect on the earlier chapters}\label{sec:upd-effects}
+
+Table~\ref{tab:upd-effects} lists the points in the earlier chapters that the update changes, with the chapter that discusses each one. The earlier text stays as it was at the snapshot, and this table gives the status now.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{5.4cm}>{\raggedright\arraybackslash}p{1.4cm}>{\raggedright\arraybackslash}p{6.0cm}@{}}
+\caption{Points in the earlier chapters that the update changes}\label{tab:upd-effects}\\
+\toprule
+Point & Chapter & Status after the update \\
+\midrule
+\endfirsthead
+\toprule
+Point & Chapter & Status after the update \\
+\midrule
+\endhead
+\midrule
+\multicolumn{3}{r}{\textit{Continued on the next page}}\\
+\endfoot
+\bottomrule
+\endlastfoot
+Session and second-factor security & \ref{ch:security} & Fixed in code; a cookie alone can no longer disable the second factor \\
+Password attempts and lockouts & \ref{ch:security} & Fixed in code; attempts are limited and lockouts apply per account \\
+Android text size and the SOS button's name (M7 and related) & \ref{ch:platforms} & Fixed in code; the device check is still open \\
+Test count & \ref{ch:verification} & Fresh runs: 922 passed, 0 failed, 3 ignored; the static count stands until the gate step is in place \\
+Green gate results & \ref{ch:verification} & Unverified where stale builds may have produced them \\
+Gate on the release commit (checklist item 19) & \ref{ch:future} & Open; the step that clears stale outputs was being added \\
+Device tests for Android background location, battery and TalkBack & \ref{ch:platforms}, \ref{ch:future} & Still open \\
+\end{longtable}
+
+\section{What this update does not establish}\label{sec:upd-limits}
+
+The update does not establish any of the following.
+
+\begin{itemize}
+  \item A device run. TalkBack, background location and battery use on a phone remain unverified.
+  \item A published release. Release 4.0.0 has not been published, and the release request waits for the repository's merge settings to change.
+  \item A complete security audit. The follow-up review read the code for three of the fixes. The remaining fixes have not been re-read.
+  \item A load, latency or battery figure. None was measured on that day.
+  \item A verified gate result for the newest commits. The fresh runs were made by the working thread, and this report did not repeat them.
+\end{itemize}

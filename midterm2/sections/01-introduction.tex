@@ -1,0 +1,60 @@
+\chapter{Introduction}\label{ch:intro}
+
+\section{Motivation}
+
+Sharing where you are with people you trust is an ordinary social act that software has made continuous, automatic and precise. Families use it to know that a child has reached school. Friends use it to meet in a crowded station. Couples use it, sometimes for good reasons and sometimes to watch each other. The same mechanism that gives comfort can give a stalker a live map. Research on location disclosure found that people share their location selectively, by relationship, time of day and purpose, and that they want control over who sees them and when \cite{consolvo2005location,sadeh2009understanding}. Later work on intimate-partner abuse found that abusers repurpose ordinary consumer technology, including location features, to monitor partners \cite{freed2018stalker}.
+
+The commercial market has also shown how fragile the trust is. Life360, the largest family-location product in the sources reviewed for this report, sells subscription tiers in the United States at \$9.99, \$16.99 and \$24.99 a month \cite{life360plans}. Its earlier data practices included selling precise location data through a subsidiary, which it later said it would stop \cite{themarkup2022life360}. In 2026 the US Federal Trade Commission took action against a data broker subsidiary over the sale of sensitive location data, alleging that consumers were unaware of the sharing \cite{ftc2026kochava}. In 2018 an exercise tracker's public heatmap exposed the outlines of military bases and routines, which shows how aggregation can reveal far more than any one user intended \cite{techcrunch2018strava}.
+
+Pinpoint started from a narrow question: what would a location-sharing product look like if the privacy rules were enforced by the server, tested as code, and stated in public only where the code backed them? This report records the answer as it stands at release 4.0.0.
+
+\section{Problem statement}
+
+A location-sharing system must answer four questions for every read: who is asking, what they are allowed to see, at what precision, and for how long. Most consumer products answer the first question with the social graph. In Pinpoint, friendship is necessary but never sufficient. A recipient receives a location only when the sharer has created an active, unexpired, unpaused share for that recipient at a precision the sharer chose. The server enforces this on every request, and the client is treated as untrusted.
+
+The engineering problem is to make that rule hold across a multi-service deployment with sessions, cookies, CSRF protection, end-to-end encrypted messages, offline maps, native clients on three operating systems and a web client, while keeping the claims made to users accurate. Each of those surfaces can break the rule. A forgotten cache, a second replica that has not reloaded, a notification that names a friend, or a privacy page that promises more than the code does can each expose a location.
+
+\section{Research questions}
+
+The report is organised around five research questions. They are answered in Chapter~\ref{ch:discussion}.
+
+\begin{description}[leftmargin=2.2cm,style=nextline]
+  \item[RQ1] Can a consent model in which friendship grants no access be enforced on the server and checked by executable tests?
+  \item[RQ2] What security architecture does a multi-service Rust deployment need for sessions, authentication, messaging and data at rest, and what residual risks remain?
+  \item[RQ3] Where do public privacy claims and the code diverge, and do the repository's documents and tests detect that drift?
+  \item[RQ4] What is the state of release readiness at version 4.0.0 in function, security, accessibility and platform coverage?
+  \item[RQ5] What blocks publication, and which blockers are technical and which need legal or owner decisions?
+\end{description}
+
+\section{Contributions}
+
+The report makes five contributions. They are intended as the basis of a later academic paper, and each is traceable to evidence in the repository or the literature.
+
+\begin{enumerate}
+  \item A specification of the consent model (Chapter~\ref{ch:security}), with the enforcement points in the server and the test matrix that pins them.
+  \item A catalogue of security controls with their implementation locations, their tests and their known limits (Chapter~\ref{ch:security}, Appendix~\ref{app:evidence}).
+  \item A privacy analysis that inventories collected data, retention and purposes, and reconciles the public policy with the design documents (Chapter~\ref{ch:privacy}).
+  \item An evidence-based gap analysis that separates what is built, what is partly built, and what is a plan, with the competitor and user-complaint context (Chapter~\ref{ch:market}).
+  \item A verification method for a small team: a test gate, a panic ratchet that only allows the count of \texttt{unwrap}, \texttt{expect} and \texttt{panic!} in production code to fall, drift tests that compare documents with the routes and the code, and a full functional run against a Docker stack (Chapter~\ref{ch:verification}).
+\end{enumerate}
+
+\section{Method}
+
+The report uses four sources of evidence, and each claim in the text says which it relies on.
+
+\begin{enumerate}
+  \item \textbf{Repository artefacts.} The public repository at commit \texttt{3b5fcc8} (release 4.0.0) was read directly. This includes the architecture and privacy documents, the security architecture, 31 architecture decision records (ADRs), the testing strategy, the README, the changelog and the source tree. Counts were taken with \texttt{grep}, \texttt{wc} and a short script over the OpenAPI file.
+  \item \textbf{Internal audits.} Four internal documents were used: a publish-readiness threat model dated 27 November 2026, an API security review and a hardening review from the same period, an accessibility review, and a SOLID audit dated 4 December 2026. The audits are dated and their findings are reported with their dates. Where a later release note says a finding is fixed, the report says so and attributes the status to the release note, because the audits were not rerun.
+  \item \textbf{Functional run.} A full run of the Docker stack against fictional accounts, from 28 to 29 November 2026, produced a feature table, a bug list and screenshots. Its results are reported as recorded, with the note that the run predates release 4.0.0.
+  \item \textbf{Literature and market.} Academic and standards sources were searched on the web and their identifiers recorded in the bibliography. Market evidence (prices, complaints, shutdowns and regulatory actions) comes from a research note and from the sources cited in it. Where the research note could not confirm a claim, the report does not repeat it.
+\end{enumerate}
+
+The method has limits, discussed in Chapter~\ref{ch:discussion}. The report contains no new user study, no load or battery benchmarks, and no run on a physical Android or iOS device. It is not legal advice; it identifies legal questions that need a lawyer.
+
+\section{Scope and non-claims}
+
+In scope are the released 4.0.0 code and documents, the internal audits, and the market and regulatory context needed to judge the product. Out of scope are the detailed design of the wiki, which was not read, the unreleased \texttt{Beta} branch history beyond the release notes, and any claim about a deployment operated by someone else. The report makes no claim that Pinpoint is secure in an absolute sense. It makes claims of the form ``this control exists at this location, is exercised by these tests, and has this known limit''.
+
+\section{Structure of the report}
+
+Chapter~\ref{ch:background} reviews the related work on location privacy, location-sharing products, secure messaging, password and session security, memory-safe systems, offline routing and accessibility standards. Chapter~\ref{ch:requirements} derives the requirements and threat actors. Chapter~\ref{ch:architecture} describes the architecture. Chapter~\ref{ch:security} is the security design. Chapter~\ref{ch:privacy} is the privacy analysis. Chapter~\ref{ch:live-location} covers live updates and the location pipeline, and Chapter~\ref{ch:maps} covers maps and offline use. Chapter~\ref{ch:platforms} reports platforms and accessibility. Chapter~\ref{ch:verification} is the verification method and its results. Chapter~\ref{ch:quality} reviews engineering quality. Chapter~\ref{ch:market} evaluates the product against the market. Chapter~\ref{ch:discussion} discusses the research questions and the limits. Chapters~\ref{ch:future} and \ref{ch:conclusion} cover future work and the conclusion. The appendices index the evidence, the ADRs, the commands that reproduce the checks, and the glossary.

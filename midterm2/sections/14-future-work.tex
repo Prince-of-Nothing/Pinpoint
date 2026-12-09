@@ -1,0 +1,101 @@
+\chapter{Future work and publication checklist}\label{ch:future}
+
+This chapter turns the findings of the report into an order of work. It has two parts. The first is a checklist of what must be settled before any public release, with the kind of step that settles each item and the party who must act. The second is a list of work that can follow publication, together with the research questions that the Pinpoint case raises for an academic paper. Chapter~\ref{ch:verification} noted that several gaps have no run behind them. The checklist names the run that would close each one.
+
+The ordering uses two principles. The first is reversibility: a decision that changes what the product stores, or what a user is told, is ordered before a code change that can be reverted, because the user may see the change before anyone can take it back. The second is ownership: an item that only the owner can decide, such as the seven-day trail, is listed as a decision and not as a task, so that it does not stall in a developer's queue. The checklist has no dates, because the project's own notes set no ship date and the owner has said that quality takes priority over the release date.
+
+\section{Before any public release}
+
+Table~\ref{tab:pre-release} lists the items that the report found blocking, or that the project's own notes marked as needed before publication. The ``Type'' column says whether the item is a decision, a run, a legal review or a code change. The ``Closed by'' column names the evidence that would show it is done.
+
+\begin{table}[H]
+\centering
+\caption{Checklist before any public release}\label{tab:pre-release}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.8cm}>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}p{2.2cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\# & Item & Type and owner & Closed by \\
+\midrule
+1 & Rotate every historical database credential on each live host. The owner has decided against rewriting history & Owner action & Rotation recorded; secret scanning stays on \\
+2 & Take down or suspend any publicly reachable hosted instance that exposed a credential or demonstration accounts & Owner action & Instance unreachable or rebuilt; the report did not verify the current state \\
+3 & Decide the seven-day trail: keep under its own ADR, gate it off, or remove it & Owner decision & ADR accepted; code and privacy page agree \\
+4 & Choose the default expiry for new shares (the research note suggests 8 or 24 hours) & Owner decision & Default changed; sharing status visible \\
+5 & Make SOS copy and the code comment match what the server sends, and state that Pinpoint is not an emergency service & Owner decision, then code & Copy and comment reviewed against the server path \\
+6 & Run background sharing on a physical Android device, including the battery at the 60-second default & Device run & Recorded run with battery figures and logs \\
+7 & Run the consent path, the Keystore wrap and SOS on a physical device & Device run & Recorded run \\
+8 & Choose the Android accessibility route: publish with a stated gap, or pass the GameActivity device gate, or move to a WebView & Owner decision and device run & ADR-0031 accepted or rejected; listing wording matches \\
+9 & Check the Google Play background-location disclosure screen and the single-background-feature rule & Owner and counsel & Disclosure text and declaration reviewed \\
+10 & Complete the data safety form and list every software development kit & Owner & Form matches the privacy notice \\
+11 & Obtain a legal opinion on Moldova's geolocation rules, including prior checking and foreign transfers & Counsel & Written opinion; this could gate the launch \\
+12 & Obtain a legal opinion on GDPR scope, a data protection impact assessment, and the need for an EU representative & Counsel & Written opinion \\
+13 & Decide the age policy and confirm whether under-13 or under-16 accounts can exist & Owner decision and counsel & Age gate or policy in the privacy notice \\
+14 & Check US state rules if US users are in scope & Counsel & Written opinion \\
+15 & Extend the deletion test to every table that holds a user's data (SEC-15), and set an emergency retention period & Code and owner decision & Test passes; period written in the privacy notice \\
+16 & Reconcile the privacy page, the security architecture document, the store listing and the trail with the code: the export statements, the accessibility claim and the trail & Owner and code & Each claim cites its code path or is removed \\
+17 & Build the offline catalogue signing key ceremony and publish the first signed catalogue & Owner action & Signed catalogue verifies with the pinned key \\
+18 & Rerun the migration path to confirm B-08 is closed, and decide B-11 (per-replica rate limits) & Run and decision & Migration run passes on a fresh database; rate-limit decision recorded \\
+19 & Run the gate on the release commit and publish the count of tests that run & Test run & Gate log; executed-test count stated \\
+20 & Rebuild the owner's stack from the release commit and rerun the November checks, including the anonymous-account recovery path & Run & Recorded run with the same checks \\
+21 & Decide whether HTTPS is the default gateway profile (issue \#670) & Owner decision & Default changed or the reason recorded \\
+22 & Implement the administrator password reset (issue \#704) as the owner agreed: an audited reset with a visible flag and a notice at the next sign-in & Code, as agreed by the owner & Test of the audit row and the notice \\
+23 & Refresh the release-readiness backlog so that its open items match the workflow files & Documentation & Backlog reviewed against the repository \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Three items in the table deserve comment. Item 3 is the most consequential, because the seven-day trail is the one place where the code keeps more location history than the architecture decision allows, and the decision determines whether the privacy page can stand as written. Item 6 is the most expensive, because it needs a physical device and the project's battery claim cannot be made without it. Item 11 is the one most likely to change the schedule, because no code change can satisfy a legal opinion.
+
+Item 1 reflects a decision the project has taken. Rewriting the repository's history would remove the exposed credentials from the record, but it would also change every commit reference that clones and other records hold. The project's notes record that the owner chose not to rewrite history, and that the related issue was closed on that basis. Rotation is therefore the remedy the project has chosen.
+
+\section{After publication}
+
+Table~\ref{tab:post-release} gives the work that can follow publication. It is ordered by the research note's priority scale, which ranks each item by its effect on trust and its effort, and by the architecture chapters' recommendations.
+
+\begin{table}[H]
+\centering
+\caption{Work after publication, in the order the report recommends}\label{tab:post-release}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.8cm}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\# & Work & Reason and constraint \\
+\midrule
+1 & Push delivery for SOS and check-ins & Without push, a contact with the app closed learns of an alert only when the app next polls. Payloads must carry no coordinates, and the push provider must appear in the privacy notice and the data safety form \\
+2 & A global pause and a hidden mode & Pause works per share only. A viewer should see ``paused'', not a silent stale marker. The research note warns that an undetectable hidden mode would weaken consent \\
+3 & Self-serve export of the user's own data & The privacy page says the export is not yet available. An export that includes friend records would leak other users' data, so the export covers only the user's own records \\
+4 & Measure and then repair the whole-store reload and persist & Measure first, as the plan requires; the fix must keep read-after-write across replicas \\
+5 & Build iOS location, with a CoreLocation implementation, correct purpose strings and a sandbox data directory & Find My ships on every iPhone. App Review scrutinises location use and emergency wording, so the SOS wording needs a prior check \\
+6 & Make Android usable with TalkBack and follow the system font size & Depends on the device gate in item 8 of Table~\ref{tab:pre-release} \\
+7 & Decide location end-to-end encryption by an ADR & The plan requires the decision first. The message code already uses end-to-end keys (ADR-0023), and RFC 9420 \cite{rfc9420} fits group circles. The server could no longer evaluate alerts or keep history on plaintext. No verified rival offers it, so it is positioning, not parity \\
+8 & Replace the message scheme's lack of a ratchet, if the threat model requires it & A double-ratchet design \cite{perrin2016ratchet} would evolve keys per message. This is a design decision with a cost in group messaging, and the report makes no recommendation without the threat analysis \\
+9 & Refactor the client's shared state and the server's state, in the order of the SOLID plan & Phase A moves first, then per-feature state, then the owner decisions in Phase C \\
+10 & Remove or keep the \code{patterns} module & An owner decision; the module is not wired in, and its repository holds Postgres tests \\
+11 & Record the decisions on ADR-0003 and ADR-0020, and correct the architecture guide & The index must show ADR-0003 as partly superseded, and ADR-0020 as proposed or superseded \\
+12 & Resolve the two ADRs numbered 0003 and index the one that is missing & Documentation only \\
+13 & Measure: battery at the default interval, the load of open streams, the read path under load & Each is an unmeasured quantity that the chapters rely on for a qualitative claim \\
+14 & Run the suite and publish the number of tests that pass; reconcile the test count and the backlog's \code{unsafe} count & The route count (72 paths, 83 operations) and the nine \code{unsafe} blocks are now measured. The test count and the backlog's \code{unsafe} figure still need a run or a parsing tool \\
+15 & Rerun the ZAP baseline and the CodeQL analysis at the release commit & The security architecture document's figures may be stale \\
+16 & Finish the accessibility checks: NVDA on Windows, Orca on Linux, 200\% zoom and 320-pixel reflow on the web, and the signed-in web views & Listed as not yet checked in the project's accessibility page \\
+17 & Review CarPlay, Android Auto and public transport plans & Parked after launch. Plans exist under \file{docs/plans/}; this report did not read them \\
+18 & Refresh the market evidence: Reddit, Google Play reviews and App Store reviews, read directly & The sources most likely to change the complaint ranking were not reached \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The after-publication list contains several items that the project has already named, and it also contains two that the report adds. The first is item 14, the reconciliation of counts. The project's counts disagree, and until one run settles them, every claim that uses a count is provisional. The second is item 16 in the pre-release table. The project's accessibility page is careful about what it has not checked, and the report follows that practice.
+
+\section{Research agenda}
+
+The Pinpoint case raises questions that an academic paper could take further. The report lists four, in the order it judges most useful.
+
+\begin{enumerate}
+  \item \textbf{Claims and the code.} How often do the public statements of a privacy-sensitive product diverge from its code, and do tests, reviews or documents detect the divergence? The case found divergence and found that structural tests do not catch behavioural claims. A study across several projects would show whether this is general. A possible method is a claims register, in which each public statement is linked to a test, a code path or a stated limit, and the register is checked at each release.
+  \item \textbf{Consent as an observable property.} Can a recipient of a location share tell, from the interface, what the server will show them, and does the answer match the server's behaviour? The consent model is designed to be predictable, and predictability is an empirical property. A user study would test whether it holds.
+  \item \textbf{The cost of trust.} How much of a location product's user base would accept fewer features for a stronger consent model? The market evidence in Chapter~\ref{ch:market} is a sample of complaints, not a measure of choice. A choice experiment would give a better estimate, and it would need to respect the privacy of its participants.
+  \item \textbf{Battery and freshness together.} The trade-off between the interval of location publication, the battery cost and the freshness that a recipient sees is central to the product and unmeasured. A measurement study on target devices, with the freshness labels of Chapter~\ref{ch:live-location}, would turn that trade-off into a figure a designer can use. The measurement must be made on target devices, because the cost depends on hardware and workload \cite{carroll2010power}.
+\end{enumerate}
+
+A fifth direction concerns the method of the report itself. The report used a case-study design \cite{runeson2009case} and a threat model \cite{hernan2006stride} to organise its evidence. A replication of the method on a second location-sharing project would test whether the findings depend on this project's documentation culture.
+
+\section{Summary}
+
+The checklist before release is long, and most of it is decisions and legal review rather than code. The after-release list is also long, and it is ordered by trust. The clearest next step is the first item of Table~\ref{tab:pre-release}, rotating the exposed credentials, followed by the trail decision, which determines what the privacy page can say. The report's view is that most of the code items are small beside the device and legal items, although the report has not estimated their effort, and that the public text must be made to match the code before the release, not after it.

@@ -1,7 +1,7 @@
 # Signing and distribution
 
 Every release artifact is built by `.github/workflows/release.yml` when a
-`v*` tag is pushed on `main`. The owner has no paid signing credentials yet,
+`v*` tag is pushed on `Alpha`. The owner has no paid signing credentials yet,
 so this document covers the free path first. Paid or store credentials are
 listed last, as options for later.
 
@@ -74,7 +74,7 @@ These are not needed to build or install the artifacts above.
 ## Release order
 
 1. Land the work on `Beta` and run the gate.
-2. Open the one release PR from `Beta` to `main` and merge it with a merge
+2. Open the one release PR from `Beta` to `Alpha` and merge it with a merge
    commit (never a squash), as `COMMIT_RULES.md` requires.
 3. Bump `version` in `Cargo.toml` in the release commit. Merging the PR publishes
    the release on its own: the workflow builds every platform, tags the merge commit

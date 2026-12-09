@@ -1,0 +1,158 @@
+\chapter{Privacy analysis}\label{ch:privacy}
+
+Privacy is the product, so this chapter is the longest treatment of a single concern after security. It answers RQ3 and part of RQ5. It has four parts: the data that Pinpoint collects and why, the consent lifecycle as the product implements it, the third parties that can see data, and the legal questions that remain open. Throughout, it compares what the public policy says with what the design documents and the code say, because that comparison is where the most important drift in the project appears.
+
+\section{Privacy principles as stated}
+
+The privacy design note lists what Pinpoint does not do. There is no advertising, no profiling, no third-party analytics and no data sales. There is no background tracking beyond what the user actively publishes. Friendship grants no visibility, and only an explicit directional share does. Nothing the recipient can see is hidden from the sharer. OpenStreetMap queries contain only what the user types, and friend coordinates never leave Pinpoint. The only automatic external request is an opt-out release check. Pinpoint also does not derive location from IP addresses, WebRTC candidates or other side channels, and it does not store IP addresses for analytics.
+
+These statements are checked in part by the code and the tests described in Chapter~\ref{ch:security}. They are not checked by a third party, and the report does not treat them as audited.
+
+\section{Data inventory}
+
+Table~\ref{tab:inventory} reproduces the inventory from the privacy design note, with the retention stated there. Where the code differs from the note, the difference is noted in the text below the table.
+
+\begin{table}[H]
+\centering
+\caption{Data collected by the server, purposes and retention (from the privacy design note)}\label{tab:inventory}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{5.4cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Data & Purpose & Retention \\
+\midrule
+Email and Argon2id hash & Account identification and authentication & Until account deletion \\
+Pseudonymous display name & Shown to consenting recipients & Until changed or deleted \\
+Role and account flags & Access control & Until changed or deleted \\
+Current location publish & Serving explicitly granted shares & Overwritten by the next publish; deleted with the account \\
+Private trail (owner only) & The owner's Today list and map line & Seven days retained, last 24 hours returned; deleted with the account \\
+Share permissions & The consent records themselves & Until revoked or expired \\
+Friendship relations & Precondition for any share & Until removed \\
+Emergency alert (SOS) & Telling friends with an active share that help is needed; location and time, sent only when confirmed & Until resolved, or account deletion \\
+Check-ins & A place and time the user records & Until deleted, or account deletion \\
+Private notes & The user's own notes, encrypted at rest (ADR-0025) & Until deleted, or account deletion \\
+Two-step sign-in & Authenticator secret and hashed recovery code & Until turned off, or account deletion \\
+Google or GitHub sign-in & Provider account identifier, email and name, where configured (ADR-0024) & Until account deletion \\
+Saved places, GPS tracks, nicknames & On the device only, never sent to the server or to friends & Until deleted in the app or app data cleared \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The inventory is short, and most of it is ordinary for an account system. Three rows need comment. The first is the private trail, which the note says is kept for seven days. ADR-0005 accepted a store of the latest location only, and it said that trails would need their own ADR. Section~\ref{sec:trail} discusses the conflict. The second is the emergency alert, which the note keeps until it is resolved. The note does not say what resolution means, how long a resolved alert is kept, or whether a resolved alert is ever deleted before the account is. That is a question for counsel, and the report marks it open. The third is the device-only data. Saved places, tracks and nicknames never reach the server according to the design, which is a strong privacy property if it holds. The desktop client keeps these in local files, and the report did not verify the file-level behaviour of every platform.
+
+\section{Consent lifecycle}
+
+The privacy note defines the lifecycle of a share as five steps. Each step corresponds to a code path that the consent tests exercise.
+
+\begin{enumerate}
+  \item \textbf{Grant.} The sharer creates a permission that names one recipient, one precision, an optional label and an optional expiry.
+  \item \textbf{Use.} Each read re-validates the permission on the server, including its state, pause and expiry.
+  \item \textbf{Pause and resume.} A pause freezes the share without destroying its audit trail.
+  \item \textbf{Revoke.} Revocation takes effect on the next request. The note says there is no grace period and no cache.
+  \item \textbf{Expire.} Expiry is the automatic equivalent of revocation at the time the sharer chose.
+\end{enumerate}
+
+The lifecycle is sound as far as it goes. Two gaps remain. The first is the default: a new share has no expiry unless the sharer types one, as Section~\ref{sec:consent} explains. The second is that expiry happens on the clock and sends no signal to the recipient's open client. The live-updates design states this explicitly (ADR-0030), so the recipient's map may show a share that has just expired until the next refresh. The design calls the recipient's freshness indicator the honest answer, because it marks old positions as stale.
+
+The product also lacks a global pause and a hidden mode. A sharer must pause each share separately, and the release audit lists a global pause as post-launch work. Google's location-sharing product offers hiding and blocking, and the research note cites App Review Guideline 5.1.1(ii), which requires that consent be easy to withdraw. A global pause would close that gap, and it needs its own tests on the consent path.
+
+\section{The owner-only trail}\label{sec:trail}
+
+The seven-day trail is the place where the implemented product, the public policy and the design record disagree most clearly. The sources say the following.
+
+\begin{itemize}
+  \item The privacy design note keeps a seven-day private trail, returned as the last 24 hours, and says that a feature which extends collection needs a written threat and privacy analysis in \file{docs/} before implementation. It cites the requirement at \file{docs/PRIVACY.md}, lines 98 and 99.
+  \item ADR-0005, which is accepted, says that no location history is kept in the minimum product, and that trails ``will need a new, separately governed store with its own ADR''.
+  \item The public policy at \code{/privacy}, as updated in release 4.0.0, says that sharing uses only the latest location and that ``the private trail is the one history kept''.
+  \item The security architecture rates the trail as a threat (T-06) and says the trail is pruned hourly.
+  \item The release audit says that the trail contradicts ADR-0005, that no threat analysis exists, and that the write sits in the publish path (\file{src/server/\allowbreak locations\_handlers.rs}, line 409), so a test must cover live sharing if the trail is changed.
+\end{itemize}
+
+The state of the record is therefore this. The trail is implemented and disclosed in the public policy. No ADR accepts it. The threat analysis that the design note requires does not appear in the repository. The backlog still lists the target as latest-only (SEC-19). The report's view is that this is a governance gap that can be closed in two ways: write the threat analysis and an ADR that accepts the trail with a stated purpose, or remove the trail and its read and write paths behind a default-off flag. Either path is a decision for the owner. The report does not recommend one without the purpose of the trail, which the sources do not state beyond ``your Today list and map line''.
+
+\section{Third parties and data flows}
+
+Table~\ref{tab:flows} lists every party that can receive data from a Pinpoint client or server, with the data it receives.
+
+\begin{table}[H]
+\centering
+\caption{Third parties and data flows}\label{tab:flows}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.8cm}>{\raggedright\arraybackslash}p{4.4cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Party & Data received & Condition and notes \\
+\midrule
+OpenStreetMap search, routing and points of interest (self-hostable) & The user's typed search, chosen route endpoints, and the visible map centre with a category & Only on user action. Friend and shared coordinates are never sent (ADR-0011). Production should self-host. \\
+OpenFreeMap (Streets layer) & IP address and tile coordinates of the visible area & Off by default. Named in the privacy note. The Content Security Policy admits only this host for the layer. \\
+EOX Sentinel-2 cloudless 2016 (Satellite layer) & IP address and tile coordinates & Off by default. Licence CC BY 4.0. \\
+Terrain tiles on AWS open data (Terrain layer) & IP address and tile coordinates & Off by default. \\
+GitHub releases feed & Application version in the User-Agent, and the network request metadata & At most one check a day, plus one after an upgrade. Opt-out in the settings. Manual checks remain available. \\
+Diagnostic recipient (operator) & Report text the user writes, and a redacted crash summary & Only when the user chooses to send. No address, email, coordinates or device identifier. \\
+Identity providers (Google, GitHub) & The sign-in exchange only & Only if the operator configures them and the user chooses to sign in that way. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The design excludes several parties that the market commonly uses. It has no advertising network, no analytics SDK, no crash-reporting SDK and no push provider. The Android manifest and the Gradle dependencies should be checked before a store submission, because the store data-safety form must list every SDK. That check was not part of this report.
+
+The store review material, which is Google Play's data-safety form and Apple's privacy labels, is a separate statement. It has not been drafted in the repository, so it cannot yet be compared with the code. Both must match the code at release.
+
+\section{Data subject rights}
+
+The privacy note lists four rights. Access means that the profile, friendships, permissions and current publish are visible in the app, and the note says a machine-readable export is not yet available. Rectification means that profile update endpoints exist. Erasure means that account deletion removes relations, permissions and the current location; release 4.0.0 extends the erasure test to every row that names the user, including shares, check-ins, emergencies, location history, notes, pending e-mail changes and rate-limit counters. Objection and withdrawal are met by revocation, which is immediate.
+
+The security architecture contradicts the privacy note on one point. Its compliance table lists ``GDPR data export'' as a server-side export on account deletion, while the privacy note says that no export exists and the research note records self-serve export as missing. The report treats the privacy note and the research note as the more reliable statements, because they were written against the code and the store listing requirement, and it asks the owner to confirm. The release audit recommends an export of the user's own records, and it warns that an export including friend records would leak other users' data. That warning is correct and should shape the implementation.
+
+\section{Public claims and the code}
+
+The README and the public policy contain several claims that the release audit tested against the code. Table~\ref{tab:claims} lists the ones that matter.
+
+\begin{table}[H]
+\centering
+\caption{Public claims compared with the code and the design documents}\label{tab:claims}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.4cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.6cm}@{}}
+\toprule
+Claim & What the code or documents show & Status \\
+\midrule
+Shares are ``purpose-bound'' (README, as cited in the 3 December research note) & The 4.0.0 README does not use the phrase. The share model still holds only a label, with no purpose enforcement (\file{src/server/state/\allowbreak locations.rs}, line 34). & Wording removed from the README; it must not return unless the feature is built. \\
+Data export (privacy note) & The public page (\file{web/privacy.html}, line 87) says no machine-readable export is available yet. The security architecture lists one. & Contradiction to resolve. \\
+Location history (public policy, release 4.0.0) & The trail is kept for seven days. ADR-0005 says none is kept. & Governance decision open (Section~\ref{sec:trail}). \\
+SOS turns on every share (native comment) & The server keeps paused shares paused (lines 906 and 907). & Copy to change. Intended behaviour is an owner decision. \\
+Accessibility status (README, ACCESSIBILITY.md) & The README says the native Android client cannot yet be used with TalkBack, and the document says the store listing must not claim accessibility until that is fixed. & Consistent. Keep the claim out of the store listing (Chapter~\ref{ch:platforms}). \\
+Idle timeout 30 minutes (deployment) & True for the compose stack; 120 minutes for the standalone server. & True with a stated exception. \\
+No trackers, no analytics (privacy note) & No analytics SDK appears in the Rust dependency list or the Android bridge files read for this report. The Gradle dependency list was not reviewed. & Consistent so far; the store data-safety form still needs checking. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The pattern in the table matters more than any single row. Claims in public documents are written at the level of intent, and the release audit found that several of them went ahead of the code. Release 4.0.0 corrects the public policy's list of collected data, which now names emergency alerts, check-ins, notes and the device-only data, and the report credits that correction. The remaining gaps are the ones the project should close before publication, because an untrue public claim is a larger exposure than a missing feature.
+
+\section{Legal questions}
+
+The report is not legal advice. It records the legal questions that the project's own analysis raises, with the sources it used. Table~\ref{tab:legal} lists them with the action that the sources suggest.
+
+\begin{table}[H]
+\centering
+\caption{Legal and store questions before publication}\label{tab:legal}
+\small
+\begin{tabularx}{\textwidth}{@{}p{3.2cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.8cm}@{}}
+\toprule
+Question & What the sources say & Action and owner \\
+\midrule
+Moldovan geolocation law & Law No. 133/2011, in an unofficial translation, requires prior checking for geolocation processing, authorisation from the national authority for processing, and authorisation for transfers abroad (\cite{moldova2011}, articles 24, 25 and 32 of the translation). A replacement act is mentioned in search results but was not read. & Counsel must confirm the law in force and whether it reaches users and servers. May gate launch. \\
+GDPR scope & Location is not a special category under Article 9 on its face, but the EDPB treats location as highly revealing \cite{edpb2026vehicles}. Article 27 can require an EU representative. The regulation text was not read in full \cite{gdpr2016}. & Counsel: DPIA need and representative. \\
+Minors & Article 8 sets the age of consent for information society services at 16, lowerable to 13. The US COPPA text was not read. No age gate was found. & Counsel: whether under-13 or under-16 accounts can exist. \\
+US states & The research note cites Maryland's ban on selling sensitive data from 1 October 2025, and it reports secondhand summaries for other states. & Counsel, if US users are in scope. \\
+FTC order against Kochava & The FTC says the order is final and requires affirmative express consent for sharing \cite{ftc2026kochava}. Commentary disagrees about its status. & Keep all sharing consent-based. \\
+Apple emergency services & App Review Guideline 5.1.5 says location services should not be used to provide emergency services \cite{applereview}. & Describe SOS as contact notification. Pre-check with App Review before iOS. \\
+Google Play background location & Play requires a prominent in-app disclosure before the permission prompt, a declaration and a demonstration video, and the background-location feature must be declared \cite{googleplaybg}. The Android 14 rules for foreground service types apply \cite{androidfgs14}. & Verify the disclosure screen and the declaration; list every SDK in the data-safety form. \\
+Deletion and emergency retention & In-app deletion is required by store rules \cite{applereview}. The privacy note keeps emergencies until resolved, with no period. & Counsel to set the period for resolved emergencies. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The Moldovan row is the largest open risk in the project's own analysis. It could move the launch date regardless of any technical work. The GDPR and minors rows could require changes to the account system. The store rows are checklist items that the team can complete without counsel, but the disclosure text should be reviewed by someone who knows the store policy in force on the day of submission.
+
+\section{Summary}
+
+The privacy design is strong in intent and in its central mechanism, which is that the server enforces consent and that the client cannot widen it. It is weaker in three places. The owner-only trail has no accepted decision behind it. The default share has no expiry. And several public statements about export, purpose and history do not match the code or the design record. None of these is a reason to abandon the design. Each is a specific item that the owner can settle, and the future-work chapter lists them in order.

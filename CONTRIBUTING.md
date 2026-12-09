@@ -70,24 +70,24 @@ every commit on your machine, opt in with `git config pinpoint.autoclean true`
 
 ## Branching and pull requests (Beta workflow)
 
-All work is committed directly to `Beta`. `main` is the release branch and is
+All work is committed directly to `Beta`. `Alpha` is the release branch and is
 updated only by a release PR.
 
 1. Commit each change to `Beta` with a type flag: `[FEATURE] area: ...`,
    `[FIX] ...`, `[SECURITY] ...`, `[DOCS] ...`, `[INFRA] ...`, `[RELEASE] vX.Y.Z`.
    Do not create per-change feature branches or open a PR per change.
 2. Run the full gate before each commit and keep `Beta` green.
-3. Keep `Beta` current with `main`: after each release, merge `main` back into
+3. Keep `Beta` current with `Alpha`: after each release, merge `Alpha` back into
    `Beta`.
-4. Release: open one PR from `Beta` to `main` when the release is ready. Its
+4. Release: open one PR from `Beta` to `Alpha` when the release is ready. Its
    title uses the `[RELEASE]` flag. Merge it with a merge commit, not a squash,
-   so `Beta` and `main` keep shared history, then tag `vX.Y.Z` on `main`.
+   so `Beta` and `Alpha` keep shared history, then tag `vX.Y.Z` on `Alpha`.
 
-Saying "push" means push `Beta`. Never push `main` directly.
+Saying "push" means push `Beta`. Never push `Alpha` directly.
 
 ## Pull request checklist
 
-- [ ] Commits are on `Beta`; a release PR is `Beta` to `main` with a `[RELEASE]` title
+- [ ] Commits are on `Beta`; a release PR is `Beta` to `Alpha` with a `[RELEASE]` title
 - [ ] PR title starts with the correct type flag
 - [ ] `cargo fmt --all -- --check` passes
 - [ ] `cargo clippy --all-targets -- -D warnings` passes
@@ -124,7 +124,7 @@ powershell -ExecutionPolicy Bypass -File scripts/new-issue.ps1 `
 
 `-DryRun` prints the next ID and command without creating anything. The full
 rules, severity/priority definitions and label set are in
-[`docs/ISSUE_TAXONOMY.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/main/docs/ISSUE_TAXONOMY.md).
+[`docs/ISSUE_TAXONOMY.md`](https://github.com/Prince-of-Nothing/Pinpoint/blob/Alpha/docs/ISSUE_TAXONOMY.md).
 
 ## Code style
 

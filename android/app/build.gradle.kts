@@ -42,11 +42,11 @@ val cargoTargetDir = System.getenv("CARGO_TARGET_DIR")
     ?: rootProject.file("../target").absolutePath
 
 android {
-    namespace = "com.pinpoint.desktop"
+    namespace = "party.oroboros.pinpoint"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.pinpoint.desktop"
+        applicationId = "party.oroboros.pinpoint"
         minSdk = 26
         targetSdk = 35
         versionCode = appVersionCode
@@ -83,6 +83,9 @@ dependencies {
     // adapter can reach the UI. 4.4.0 is the version android-activity 0.6 names
     // in its README. Keep the two in step.
     implementation("androidx.games:games-activity:4.4.0")
+    // AppCompat for Theme.AppCompat.NoActionBar used in styles.xml
+    // Use version compatible with games-activity's Kotlin stdlib
+    implementation("androidx.appcompat:appcompat:1.6.1")
 }
 
 val cargoApkBuilds = rustTargets.mapIndexed { index, target ->

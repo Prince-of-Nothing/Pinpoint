@@ -34,6 +34,7 @@ The per-item flagged list for this release is in
 - [DOCS] Quick start: `QUICKSTART.md` describes the Rust stack. It used to describe a Go backend on port 8000, an nginx client, a Python profile and a 1.0.0 release, and it told friends to open the server over plain HTTP, which the apps refuse.
 
 ### Security
+- [SECURITY] Server: the CSRF token is compared in constant time. A tile request that fails at every source returns a fixed message, and the upstream detail goes to the log only. The CARTO key branch, which was dead code, is removed.
 - [SECURITY] Server: a request reloads only the data that changed, not every table. Migration 25 adds `pinpoint_domain_versions` and a trigger on each data table that bumps its version (audit M2). Not yet run against Postgres.
 - [SECURITY] Auth: a wrong password no longer locks an account for everyone. Failed sign-ins count per account and client address (five in 15 minutes, then twenty in a day), and per account from any address (fifty an hour). A refusal applies only to the address that failed, a correct sign-in is never counted, and the owner is not locked out from another address. Audit M3.
 - [SECURITY] Auth: setting up a second factor needs the account password. `POST /auth/mfa/enroll` takes `current_password`, checked under the password attempt limit, and the web and desktop clients send it. An account with no password is refused with `NO_PASSWORD`. This is the owner's decision after audit H1.

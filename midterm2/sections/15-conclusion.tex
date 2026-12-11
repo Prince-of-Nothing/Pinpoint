@@ -1,0 +1,36 @@
+\chapter{Conclusion}\label{ch:conclusion}
+
+This report described Pinpoint at release 4.0.0, a location-sharing platform in Rust, and assessed its design, its security and privacy mechanisms, its live updates, its maps, its platforms and accessibility, its verification, its engineering quality and its market position. It was written as an engineering and research report, from which a later academic paper can be developed. It has three aims: to state what the system does and how that is evidenced, to separate the claims that are verified from those that are not, and to identify what blocks publication and who can resolve each blocker.
+
+\section{What the evidence supports}
+
+Five findings are supported by the evidence the report read.
+
+\begin{enumerate}
+  \item \textbf{The consent model is enforced on the server.} Friendship grants no access. Each read evaluates a directional, precision-scoped, optionally time-limited and revocable share, and the location test matrix covers fourteen cases. This answers RQ1 for the cases the tests cover. The paths that the tests do not cover, and the SOS path whose intended behaviour is unsettled, are the limits of the answer.
+  \item \textbf{The security design is coherent and largely documented in code.} Opaque sessions, Argon2id passwords, two-factor codes in the form that authenticator apps accept, PKCE for OAuth, encrypted messages with safety numbers, encryption at rest for notes, and a signed offline catalogue each point to a file or a test. The residual risks are recorded in Chapter~\ref{ch:security}, and the most important of them are metadata visible to the server, per-replica rate limits, and the owner's operational steps.
+  \item \textbf{Public claims have run ahead of the code, and the tests do not catch it.} The seven-day owner-only trail, the SOS comment, the conflicting statements about export, and the idle timeout in the documents are examples. The ``purpose-bound'' wording cited in the research note has since been removed from the README. The repository's guard tests detect structural drift such as a missing route or a broken link. They do not detect a claim about behaviour that no test states. This answers RQ3, and it is the report's most important finding for practice.
+  \item \textbf{Release readiness is uneven.} The server and the web client have the strongest evidence. The November functional run covered 34 features and found 17 defects, of which 11 were fixed in code by the end of the run. The Android client has the richest location features, has not run on a device, and cannot yet be used with TalkBack. The iOS target compiles but offers no location feature. This answers RQ4.
+  \item \textbf{Publication is blocked more by decisions, legal review and device evidence than by code.} The technical blockers are few. The owner must decide the trail, the default expiry, the meaning of SOS and the accessibility route. The legal review covers Moldova's geolocation rules, GDPR scope, minors and the US states, and the Moldovan question could gate the launch. This answers RQ5.
+\end{enumerate}
+
+\section{What the evidence does not establish}
+
+The report does not establish that the test suite passes at release 4.0.0. It counted test attributes, found 902 of them, and found three counts from the project that disagree with that figure and with each other. It did not run the gate, the browser checks or the device checks. It does not establish the battery cost of background location, because no device run has been made. It does not establish that the Android client works with a screen reader, or that the iOS client will, and it does not establish how many users would accept fewer features for a stronger consent model. It does not establish the load behaviour of the whole-store reload, because the project has not measured it. The market evidence is a sample of reviews from one dominant product, and the report does not generalise from it.
+
+Nor is the report a legal opinion. The legal review in Chapter~\ref{ch:privacy} lists the questions and the sources it read, and it marks which of them need counsel. The Moldovan text is an unofficial translation, and the report read parts of some other statutes only through search results.
+
+\section{What would change the conclusions}
+
+Four facts, if established, would change the conclusions most.
+
+\begin{itemize}
+  \item A run of the gate at the release commit showing a count of executed tests that differs substantially from the 902 attributes the report counted would change the statement about test coverage.
+  \item A device run that shows background location draining the battery at the default interval would change the answer on the Android client, and a run that fails the disclosure or the foreground-service rules would change the store position.
+  \item A counsel's opinion that Moldova's prior-checking rule applies to Pinpoint's users or servers would change the launch timing regardless of the code.
+  \item Recorded decisions on the trail and on SOS, implemented in code and documents, would move the open questions under RQ1 and RQ3 from unsettled to settled.
+\end{itemize}
+
+\section{Closing statement}
+
+Pinpoint's central design choice is to make location sharing a consent decision that the server enforces, rather than a convenience that the interface offers. The choice is sound, and the report found it specific, testable and largely implemented. The project's weakness lies in what it says about itself. A product that sells trust must make its public claims as checkable as its code, and the report's recommendation is that each claim be linked to a test, a code path or a stated limit before it is published. The project has the tools to do that, and it has not yet applied them to its prose. Until it does, the report's view is that the design is strong, that the evidence for the release is uneven, and that the public claims must be brought into line with the evidence before the release, not after it.

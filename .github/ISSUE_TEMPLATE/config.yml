@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Prince-of-Nothing/Pinpoint/security/advisories/new
+    about: Report security problems privately. Do not open a public issue for them.
+  - name: Wiki
+    url: https://github.com/Prince-of-Nothing/Pinpoint/wiki
+    about: Design notes, SDLC pages and the roadmap. Check here before asking a question.

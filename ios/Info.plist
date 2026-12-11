@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>pinpoint-desktop</string>
+	<key>CFBundleIdentifier</key>
+	<string>party.oroboros.pinpoint</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Pinpoint</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>4.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>40000</string>
+	<key>CFBundleSupportedPlatforms</key>
+	<array>
+		<string>iPhoneOS</string>
+	</array>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>MinimumOSVersion</key>
+	<string>15.0</string>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<!-- Location: publish/share is manual lat/lon today; these keys cover
+	     future GPS publish. Adding them without GPS use is harmless but the
+	     App Review notes must match the actual behavior. -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Pinpoint uses your location only for explicit shares you create for friends. You can pause or delete shares at any time.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Optional background location for active shares. Pinpoint never shares in the background unless you have an active share.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Pinpoint does not use the camera.</string>
+</dict>
+</plist>

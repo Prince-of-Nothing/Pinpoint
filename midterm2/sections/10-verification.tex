@@ -1,0 +1,210 @@
+\chapter{Verification method and evidence}\label{ch:verification}
+
+A security and privacy report is only as strong as its evidence. This chapter describes how Pinpoint is verified, what the verification covers, and what it does not. It separates three kinds of evidence. The first is the automated gate that runs on every change: formatting, linting, the compiler, the test suite, the dependency audit and the browser and Node checks. The second is the set of tests that guard specific claims the project makes about itself, such as the rule that a handler may not reach the database directly, or that a log line may not contain a secret. The third is the manual evidence from functional runs against a real stack, which in November 2026 covered 34 features and recorded 17 defects. The chapter then states the limits of each kind of evidence and gives the numbers that could not be reconciled.
+
+The report's own method was to read the code and the documents, to count what could be counted with search tools, and to compare claims with the code. It did not run the gate for this snapshot, and it did not run the device or browser checks. Where a figure comes from a run made by the project, the text says which run.
+
+\section{The gate}
+
+The testing document \file{docs/TESTING.md} lists the commands that define a passing change. They are the core of the gate:
+
+\begin{lstlisting}[language={},caption={Gate commands from docs/TESTING.md}]
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo build --locked && cargo test --locked
+cargo audit
+node web/app/test/sharing-ui.mjs
+node web/app/test/admin-ui.mjs
+\end{lstlisting}
+
+The \code{--locked} flag makes the build use the dependency versions in \file{Cargo.lock}, so a build cannot silently pick up a newer crate. The clippy step treats every warning as an error. The Node scripts exercise the web client's sharing and administration screens without a browser. The repository's continuous integration (CI) runs the same checks, and the file \file{.github/workflows/ci.yml} holds the jobs. The report did not read every step of the \code{rust} job, so it cannot say that the CI steps match the list line for line. The project's own documentation says they should.
+
+Table~\ref{tab:layers} lists the test layers that the testing document names. The ``Runner'' column shows what executes each layer.
+
+\begin{table}[H]
+\centering
+\caption{Test layers named in docs/TESTING.md}\label{tab:layers}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{4.8cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Layer & Command or file & What it covers \\
+\midrule
+Unit & \code{cargo test --lib} & \code{\#[cfg(test)]} modules in \file{src/}, including the consent, session, crypto and freshness code \\
+Native navigation & \code{cargo test --lib} & Banner advancement through manoeuvres and the route sheet, in \file{src/ui/route.rs} \\
+Offline packs & \code{cargo test --lib} & Region catalogue, pack installation and loopback serving \\
+Integration & \code{cargo test --test <name>} & Files under \file{tests/}, such as \file{location\_consent.rs}, \file{oauth.rs}, \file{account\_delete.rs} and \file{note\_encryption.rs} \\
+Request guards & \code{cargo test --test server\_guards} & Panic converted to a JSON 500, deadline to 408, body limit to 413, and shutdown on a stop signal \\
+Dependency audit & \code{cargo audit} and \file{tests/audit\_policy.rs} & The advisory list in \file{audit.toml} and the CI step accept the same advisories, each with a reason \\
+Static analysis & CodeQL and clippy & \file{.github/workflows/codeql.yml} runs CodeQL on Rust \\
+Browser and Node & \file{web/app/test/*.mjs} and headless checks & Sharing, administration and sign-in flows in the web client \\
+End-to-end smoke & \file{scripts/smoke.ps1}, \file{scripts/e2e.ps1} & A running server, signed-in sessions, and the auth input rules \\
+Device smoke & \file{scripts/android-smoke.ps1} & Install, launch, render and focus, and a crash or ANR check on a device or emulator \\
+Backup crypto & \file{scripts/backup-db.ps1 -SelfTest} & Encryption round trip; restore checks the header and hash \\
+Release consistency & \file{scripts/check-release.ps1} & Versions across Cargo, Gradle and the iOS plist; live \code{/health} and \code{/privacy} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:layers} is the project's description of its testing. It is not an audit of how thoroughly each layer tests its subject. The report read the sections of \file{docs/TESTING.md} that describe these layers and the names of most test files. It read the bodies of only some tests, chiefly those that the security and privacy chapters cite, and it took the rest from names and documents.
+
+\section{Guard tests for stated claims}
+
+A distinctive feature of the repository is a set of tests that check the project's own documents and architecture. These tests turn a written claim into something a build can fail on. The report counts them as evidence because they make drift visible, which Chapter~\ref{ch:discussion} argues is the main weakness of the project's documents.
+
+\begin{description}[leftmargin=3.4cm,style=nextline]
+  \item[Architecture] \file{tests/architecture.rs} exists to keep storage behind \code{AppState}. The release backlog's item ARCH-03 asks for a stronger guard that forbids direct database calls in the handler files, and that item was open on 3 December 2026. The existing test therefore does less than the ADR-0028 rule requires.
+  \item[Panic ratchet] \file{tests/panic\_ratchet.rs} counts panicking constructs in non-test code and fails when the count rises above a recorded ceiling. The backlog lists 20 explicit \code{panic!} sites in non-test code, and it asks that each be classified. The ratchet stops new sites from appearing without review; it does not remove the existing ones.
+  \item[Documentation and API drift] \file{tests/api\_reference\_drift.rs} and \file{tests/doc\_links.rs} compare the API reference and the links in the documents with the code. The backlog item TEST-03 asks for a route-drift test that compares every route on the router with the contract. The file exists; the report did not confirm that it covers every route.
+  \item[Logging] \file{tests/log\_hygiene.rs} is one of the release 4.0.0 additions. The privacy design requires that logs carry no coordinates or secrets. The item SEC-05 asks for a test that scans the logs of the authentication flows for passwords, tokens, session identifiers and recovery codes. The report could not establish from the file names alone how far \file{log\_hygiene.rs} reaches, so the claim that logs are clean rests on that test's body and on the project's statement, not on a full scan.
+  \item[Deployment] \file{tests/compose\_ports.rs}, \file{tests/gateway\_config.rs}, \file{tests/gateway\_trust.rs} and \file{tests/deploy\_secrets.rs} read the deployment files. The November functional run found that the Docker stack published PostgreSQL and the gateway on every interface (B-14), which is the kind of error a \file{compose\_ports} test exists to prevent. The 3.1.0 release notes record that the ports are no longer published.
+  \item[Android] \file{tests/android\_security.rs} reads the Android manifest. The backlog asks that it be extended to hold \code{allowBackup} at zero and cleartext traffic off.
+  \item[Accessibility palette] The palette test in \file{src/ui/theme.rs} reads \file{web/app/app.css} and fails when the web and native colours drift apart. Chapter~\ref{ch:platforms} describes the contrast evidence this test supports.
+\end{description}
+
+The names of the other test files, such as \file{login\_mfa\_lockout.rs}, \file{rate\_limit\_proxy.rs}, \file{registration\_generic.rs} and \file{oauth.rs}, correspond to the security claims in Chapter~\ref{ch:security}. The report read the \file{oauth.rs} and \file{location\_consent.rs} tests as part of the security review, and it took the rest from their names and from the project's descriptions.
+
+\section{Test inventory and the counting problem}
+
+The project does not publish a single test count that can be checked. The report made its own count by searching for the attribute \code{\#[test]} and \code{\#[tokio::test]} in the source tree at commit \texttt{3b5fcc8}, which is release 4.0.0. The search found 730 attributes in \file{src/} and 172 in \file{tests/}, giving 902 in all. The attribute \code{\#[ignore]} appears three times. An earlier count for the same snapshot found 171 in \file{tests/}, which differs by one from this count. The report did not resolve the difference, and it did not run the tests to check how many pass.
+
+Three other figures exist, and they do not agree with each other or with this count:
+
+\begin{itemize}
+  \item the release brief gives 881 tests;
+  \item the SOLID audit of 4 December 2026, at commit \texttt{446fb80d}, counted about 818 attributes, and the backlog of 3 December gives 799.
+\end{itemize}
+
+The spread between 799 and 902 is large enough to matter to a reader who wants to know how much is tested. A count of attributes is not a count of tests that run, because a test can be generated by a macro, excluded by a \code{cfg} flag, or ignored. The report therefore states the attribute count and records that the number of executed tests has not been measured here. The report recommends that the project publish the count from a run of the suite, not from a search of the source.
+
+The same care applies to the API reference. The 4.0.0 changelog says that \file{docs/reference/openapi.json} lists 70 paths and 81 operations. A count of the file made for this report, by reading its JSON, found 72 paths and 83 operations at commit \texttt{3b5fcc8}. The file is the primary artefact, so the changelog figure is out of date. A text search of the router finds 89 route calls in \file{src/server/}, but that is not a route count, because some calls sit inside loops. The drift test in \file{tests/api\_reference\_drift.rs} checks that the routes the server registers and the routes the reference lists agree.
+
+\section{Continuous integration and security scanning}
+
+The repository holds nine workflow files that run on push, on pull request, on a schedule or by hand. Table~\ref{tab:ci} lists the jobs that the report identified from the workflow files at the snapshot.
+
+\begin{table}[H]
+\centering
+\caption{Continuous integration and security jobs at the snapshot}\label{tab:ci}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.0cm}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Workflow and job & Trigger or runner & Purpose \\
+\midrule
+\file{ci.yml}: \code{rust} & push, pull request, Linux & The gate commands in TESTING.md \\
+\file{ci.yml}: \code{cargo-deny} & push, pull request & Licence, ban and source policy \\
+\file{ci.yml}: \code{web-tests}, \code{web-live} & push, pull request & Node tests and live browser checks \\
+\file{ci.yml}: \code{client-macos}, \code{client-ios} & macOS runner & Desktop build for macOS, and iOS target compile \\
+\file{ci.yml}: \code{docker-images}, \code{wasm} & Linux & Server image build and WebAssembly build \\
+\file{ci.yml}: \code{release-windows} & Windows runner & Windows build \\
+\file{codeql.yml} & push, pull request, schedule & Static analysis for Rust \\
+\file{secret-scan.yml} & push, pull request & gitleaks on the repository \\
+\file{dast.yml} & pull request, weekly schedule & OWASP ZAP baseline scan against a running server \\
+\file{browser-checks.yml} & schedule, manual & End-to-end checks in a browser \\
+\file{offline-data.yml}, \file{map-qa.yml} & pull request or push & Checks for offline data and map quality \\
+\file{release.yml} & tag or manual & Builds and verifies APK, Windows, Linux, macOS and iOS artifacts, then publishes \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:ci} differs from the release backlog of 3 December. The backlog lists gitleaks (CI-05), the Windows and macOS build jobs (CI-06), the iOS compile check (CI-08), Dependabot (CI-10) and a weekly end-to-end run (CI-04) as open. All five appear in the workflow files at the snapshot. The report did not establish when they were added, so the backlog is out of date, and the project's own status should be read against the repository rather than the backlog. This is one of the drift issues that Chapter~\ref{ch:discussion} discusses.
+
+The dependency policy of \file{Cargo.lock}, \file{audit.toml} and the CI step is the main supply-chain control. The security chapter describes the nine accepted advisories, two of them for \code{serde\_json} (RUSTSEC-2026-0649 and RUSTSEC-2026-0650). The backlog item SEC-06 asks that the two lists match and that each advisory be reviewed, and the test \file{tests/audit\_policy.rs} is the project's answer to that request. Dependabot is configured for Cargo and GitHub Actions, weekly for Cargo and monthly for Actions, as \file{.github/dependabot.yml} states.
+
+The weekly dynamic scan is the only check in Table~\ref{tab:ci} that tests a running server from the outside, as a client would. The OWASP ZAP baseline runs against a server started in the workflow. The security architecture document reports a baseline with zero failures, zero medium-risk warnings and four informational alerts. That document also says its figures may be stale, and the report did not rerun the scan, so it treats the result as a claim by the project.
+
+\section{The November functional run}
+
+The strongest evidence in the repository is a manual functional run against the Docker Compose stack, carried out on 28 and 29 November 2026. It used a stack of two replicas for most services, the migration and backup services, PostgreSQL~16 and a test-only static web host, and it used fictional accounts on the \code{example.invalid} domain. The run was on \texttt{origin/Beta} at commit \texttt{a941a494}, which is earlier than the 4.0.0 snapshot. Its results are therefore a snapshot of their own, and this report uses them as evidence of behaviour at that commit, not at release 4.0.0.
+
+The run's headline results were: the Linux gate green on every commit, 25 of 25 checks in the end-to-end script, 10 of 10 username checks through the API and 4 of 4 in the browser, 18 of 18 verified-email checks through the API and 4 of 4 in the browser, and 7 of 7 two-factor checks in the browser. Table~\ref{tab:feature-run} summarises the 34 feature rows in the run's report.
+
+\begin{table}[H]
+\centering
+\caption{Results of the November functional run by category}\label{tab:feature-run}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{7.2cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Result category & Features (run numbering) \\
+\midrule
+Pass, verified in the browser or without qualification (23) & Sign-up, sign-in, wrong-password refusal, sign-out, password policy, two-factor refusal and acceptance with replay refused, idle logout, privacy page, dark theme, friend request and acceptance, sharing and its save, location sharing, friends' locations on the map, own location, place search, directions, turn-by-turn guidance, encrypted messages, key-change warning, encrypted backup and restore, headers \\
+Pass through the API only, not verified in the browser (8) & Two-factor enrolment, friend removal, one-tap revoke, private notes, photo-note limits, check-ins, admin console, sessions list and logout \\
+Recorded through the API; no control in the web client (1) & SOS. The web client had no SOS control at this commit; the native client did \\
+Fail (1) & Anonymous account with recovery code. Bug B-07 \\
+Not verified (1) & Account display name, password change and help report, because the browser steps did not reach those controls \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The table shows that the run tested the core consent and messaging paths in a browser, and that several important features were exercised through the API only. Two of those, admin access and the one-tap revoke, are security controls, so the result is weaker than a browser run would be. The run also did not test the native desktop and Android clients, online map tiles, real authenticator apps or the SOS path in a browser.
+
+The run recorded 17 defects, listed in Table~\ref{tab:bugs}. The table gives the severity the run assigned and the status the run recorded for each. Later release notes may have changed some of these statuses, and the report states that where it is known.
+
+\begin{table}[H]
+\centering
+\caption{Defects recorded in the November functional run}\label{tab:bugs}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{1.4cm}>{\raggedright\arraybackslash}p{2.2cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.0cm}@{}}
+\toprule
+ID & Severity & Defect & Status recorded in November \\
+\midrule
+B-01 & Critical & Compose would not start the app services, because the data key was not passed to them & Fixed, \texttt{7499b672} \\
+B-02 & Critical & Session table not granted to the auth and locations roles; signed-in requests returned 401 & Fixed, \texttt{8bf7cdcc} \\
+B-03 & Important & Idle timeout and maximum session age not enforced for sessions read from Postgres & Fixed, \texttt{1357fcb9} \\
+B-04 & Critical & Two-factor state not durable; logins skipped the code on another replica & Fixed, \texttt{c855b4d4} \\
+B-05 & Important & A new account unknown to other services for about 5 s; the web app signed the user out & Fixed, \texttt{c855b4d4} \\
+B-06 & Important & Backup and restore scripts never ran & Fixed, \texttt{687a2fbd} \\
+B-07 & Critical & Anonymous accounts not written before their session existed & Fixed, \texttt{5b526f21}; not rebuilt on the owner's stack \\
+B-08 & Important & Migrations 16 to 18 fail with ``must be owner of table'' & Open; decision needed \\
+B-09 & Important & Docker stack serves no web client at the gateway root & Open; decision needed \\
+B-10 & Important & TOTP used SHA-256 where authenticator apps expect SHA-1 & Fixed, \texttt{052d35c4} (ADR-0027) \\
+B-11 & Medium & Rate limits kept per replica, so two replicas double the effective limit & Open; decision needed \\
+B-12 & Medium & Web app had no two-factor set-up and no SOS control & Two-factor fixed, \texttt{1b1a585a}; SOS open \\
+B-13 & Medium & HTTPS profile's redirect dropped the port & Fixed, \texttt{9af52514} \\
+B-14 & Critical (owner's PC) & Stack published PostgreSQL and the gateway on all interfaces & Resolved; gateway on loopback, Postgres not published \\
+B-15 & Low & End-to-end script predated cookie sessions & Fixed, \texttt{a941a494} \\
+B-16 & Low & Photo notes accepted any bytes behind a PNG or JPEG label & Fixed, \texttt{eb004329} \\
+B-17 & Low & Windows build failed with ``can't find crate'' & Not reproduced with a clean MSVC build \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Of the 17 defects, five were rated critical, six important, three medium and three low. The run recorded 11 as fixed in code, one as partly fixed (B-12, whose SOS part remained open), three as open with decisions needed (B-08, B-09 and B-11), one as resolved by configuration (B-14), and one as not reproduced (B-17). The open items show the limits of the run. B-08 is a migration ownership problem that affects the schema change process; B-09 means the Docker stack did not serve the web app at its root; B-11 means that a rate limit can be doubled by adding a replica. Each is a consequence of design choices in Chapter~\ref{ch:architecture}.
+
+The run's own recommendations are a useful reference point. For B-08 it recommended running migrations as the database owner and keeping least-privilege roles for everything else. The 4.0.0 design is consistent with that advice: a \code{pinpoint\_migrator} role creates the schema, and the release notes say the service roles cannot create or alter tables (Chapter~\ref{ch:architecture}). The report did not rerun the migration path, so B-08 is probably closed but not verified. For B-11 the run recommended moving the login and registration counters into Postgres. The report did not establish that this was done, so B-11 remains open on the evidence available.
+
+\section{Reproducing the evidence}
+
+Appendix~\ref{app:repro} gives the commands needed to repeat the gate, the Node checks and the smoke scripts. The scripts that drive a running stack require PowerShell, and the Android smoke test requires a device or an emulator. The report did not run any of them for this snapshot, because the environment for this work had no device, no running stack and no online tile source.
+
+\section{Limits of the evidence}
+
+The evidence supports the claims in the earlier chapters only to a stated degree. Table~\ref{tab:limits} lists what the report could not verify, and why.
+
+\begin{table}[H]
+\centering
+\caption{What was not verified and why}\label{tab:limits}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{5.0cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Claim or feature & Limit of the evidence \\
+\midrule
+Gate passes at 4.0.0 & Not run for this report; the CI result for the snapshot was not read \\
+Number of executed tests & Not measured; only attributes were counted \\
+Android background location & No physical device; the service compiles but has not run on a phone \\
+Android TalkBack & No device; the accessibility gap is confirmed only by the review's reading of the code \\
+Battery cost & Not measured on any device; the policy module is tested, the power cost is not \\
+Online map tiles and basemaps & No tile source in the environment \\
+Offline pack download (220 MB) & Not run in November, because the download was not approved for the test \\
+Real authenticator apps & Not run; TOTP was checked against the RFC and the code, not against an app \\
+Signed-in web accessibility & Not scanned; the review scanned the sign-in screen only \\
+Load and latency & No load test; the report makes no performance claim \\
+Security scans & ZAP and CodeQL results were not reread for this report; the ZAP summary is the project's claim \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+These limits are the honest core of the verification story. They do not mean the code is wrong. They mean that the release has several claims that rest on reading, on unit tests, or on a single run against a stack that has since changed. The publication checklist in Chapter~\ref{ch:future} lists the runs that would close each gap.
+
+\section{Summary}
+
+The project verifies itself with a strong automated gate, a larger set of guard tests than most open-source projects of this size, and one thorough manual run that found and fixed real defects. Its weaknesses are the ones a reader would expect of a project at this stage: an unresolved test count, a backlog that lags the repository, several claims that rest on reading or unit tests rather than runs, and no device evidence for the platform that matters most to the threat model. The report's conclusion is that the verification is adequate for a design report and not yet adequate for a claim of conformance or a store listing.

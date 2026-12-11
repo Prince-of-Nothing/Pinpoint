@@ -1,0 +1,28 @@
+#!/bin/sh
+# Opt-in build cleanup after each commit. OFF by default, so no contributor is surprised.
+# Enable once per clone (it is a local git setting, never committed):
+#   git config pinpoint.autoclean true   # checkout target dirs over the cap + stray Pinpoint targets in temp
+#   git config pinpoint.autoclean all    # the same, plus the Docker BuildKit cache and dangling images
+# Turn it off again with: git config --unset pinpoint.autoclean
+# See scripts/clean-build.ps1 for what it removes (regenerable build output only).
+mode=$(git config --get pinpoint.autoclean)
+case "$mode" in
+  true|all) ;;
+  *) exit 0 ;;
+esac
+root=$(git rev-parse --show-toplevel) || exit 0
+script="$root/scripts/clean-build.ps1"
+[ -f "$script" ] || exit 0
+if command -v powershell.exe >/dev/null 2>&1; then
+  ps=powershell.exe
+elif command -v pwsh >/dev/null 2>&1; then
+  ps=pwsh
+else
+  exit 0
+fi
+extra=""
+[ "$mode" = "all" ] && extra="-Docker"
+log="$(git rev-parse --absolute-git-dir)/clean-build.log"
+# Detached, so the commit returns at once. The script skips pruning while cargo or rustc runs.
+( "$ps" -NoProfile -ExecutionPolicy Bypass -File "$script" -Quiet $extra >>"$log" 2>&1 & )
+exit 0

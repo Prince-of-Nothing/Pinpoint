@@ -1,0 +1,403 @@
+/*
+ * Pinpoint route and turn-by-turn UI (route-ui.js).
+ *
+ * Scoped entirely under .pinpoint-route. It picks up the app's theme variables
+ * when present and falls back to the Pinpoint dark palette on standalone pages.
+ * Load this file once per page; the component never injects styles itself.
+ */
+
+.pinpoint-route {
+  --pr-bg: var(--panel);
+  --pr-panel: var(--panel-2);
+  --pr-border: var(--border);
+  --pr-text: var(--text);
+  --pr-muted: var(--muted);
+  --pr-accent: var(--accent);
+  --pr-accent-ink: var(--accent-ink);
+  --pr-danger: var(--danger);
+  --pr-accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --pr-accent-line: color-mix(in srgb, var(--accent) 55%, transparent);
+  --pr-danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
+  --pr-danger-line: color-mix(in srgb, var(--danger) 45%, transparent);
+  --pr-placeholder: var(--muted);
+  --pr-radius: var(--radius-sm);
+
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--pr-border);
+  border-radius: var(--radius-md);
+  background: var(--pr-bg);
+  color: var(--pr-text);
+  font: var(--type-body)/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.pinpoint-route *,
+.pinpoint-route *::before,
+.pinpoint-route *::after {
+  box-sizing: border-box;
+}
+
+.pinpoint-route [hidden] {
+  display: none !important;
+}
+
+.pinpoint-route[data-state="error"] {
+  border-color: var(--pr-danger-line);
+}
+
+/* --- Form ----------------------------------------------------------------- */
+
+.pinpoint-route__form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.pinpoint-route__field {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.pinpoint-route__badge {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-top: var(--space-5);
+  border: 1px solid var(--pr-border);
+  border-radius: var(--radius-round);
+  background: var(--pr-panel);
+  color: var(--pr-muted);
+  font-size: var(--type-caption);
+  font-weight: 700;
+}
+
+.pinpoint-route__control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pinpoint-route__label {
+  display: block;
+  margin: 0 0 var(--space-1);
+  color: var(--pr-muted);
+  font-size: var(--type-caption);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.pinpoint-route__input {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: var(--space-2) var(--space-2);
+  border: 1px solid var(--pr-border);
+  border-radius: var(--radius-sm);
+  background: var(--pr-panel);
+  color: var(--pr-text);
+  font: inherit;
+  font-size: var(--type-body);
+}
+
+.pinpoint-route__input::placeholder {
+  color: var(--pr-placeholder);
+}
+
+.pinpoint-route__input:focus-visible {
+  outline: 2px solid var(--pr-accent);
+  outline-offset: 1px;
+}
+
+.pinpoint-route__hint {
+  margin: var(--space-1) 0 0;
+  color: var(--pr-muted);
+  font-size: var(--type-caption);
+}
+
+/* --- Profiles ------------------------------------------------------------- */
+
+.pinpoint-route__profiles {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pinpoint-route__legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+  color: var(--pr-muted);
+  font-size: var(--type-caption);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.pinpoint-route__profile-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.pinpoint-route__profile {
+  min-height: 34px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--pr-border);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--pr-muted);
+  font: inherit;
+  font-size: var(--type-label);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pinpoint-route__profile:hover {
+  border-color: var(--pr-accent-line);
+  color: var(--pr-text);
+}
+
+.pinpoint-route__profile[aria-pressed="true"],
+.pinpoint-route__profile.is-active {
+  border-color: var(--pr-accent);
+  background: var(--pr-accent);
+  color: var(--pr-accent-ink);
+}
+
+.pinpoint-route__profile:focus-visible {
+  outline: 2px solid var(--pr-accent);
+  outline-offset: 2px;
+}
+
+/* --- Actions -------------------------------------------------------------- */
+
+.pinpoint-route__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.pinpoint-route__button {
+  min-height: 40px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--pr-accent);
+  color: var(--pr-accent-ink);
+  font: inherit;
+  font-size: var(--type-label);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.pinpoint-route__button--primary {
+  min-width: 6.5rem;
+}
+
+.pinpoint-route__button--quiet {
+  border-color: var(--pr-border);
+  background: transparent;
+  color: var(--pr-text);
+}
+
+.pinpoint-route__button--quiet[aria-pressed="true"] {
+  border-color: var(--pr-danger-line);
+  color: var(--pr-danger);
+}
+
+.pinpoint-route__button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.pinpoint-route__button--quiet:hover:not(:disabled) {
+  filter: none;
+  border-color: var(--pr-accent-line);
+}
+
+.pinpoint-route__button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pinpoint-route__button:focus-visible {
+  outline: 2px solid var(--pr-accent);
+  outline-offset: 2px;
+}
+
+.pinpoint-route__button[aria-busy="true"] {
+  cursor: progress;
+}
+
+/* --- Status --------------------------------------------------------------- */
+
+.pinpoint-route__error {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--pr-danger-line);
+  border-radius: var(--pr-radius);
+  background: var(--pr-danger-soft);
+  color: var(--pr-danger);
+  font-size: var(--type-label);
+}
+
+.pinpoint-route__summary {
+  margin: 0;
+  color: var(--pr-text);
+  font-size: var(--type-body);
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.pinpoint-route__summary:empty {
+  display: none;
+}
+
+.pinpoint-route__banner {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-3);
+  border: 1px solid var(--pr-accent-line);
+  border-radius: var(--pr-radius);
+  background: var(--pr-accent-soft);
+}
+
+.pinpoint-route__banner-kicker {
+  color: var(--pr-accent);
+  font-size: var(--type-caption);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pinpoint-route__banner-text {
+  color: var(--pr-text);
+  font-size: var(--type-body-lg);
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.pinpoint-route__banner-meta {
+  color: var(--pr-muted);
+  font-size: var(--type-caption);
+}
+
+/* --- Turn-by-turn list ---------------------------------------------------- */
+
+.pinpoint-route__directions-title {
+  margin: 0 0 var(--space-1);
+  color: var(--pr-muted);
+  font-size: var(--type-caption);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pinpoint-route__steps {
+  max-height: 240px;
+  margin: 0;
+  padding-left: 0;
+  overflow: auto;
+  list-style: none;
+  counter-reset: pinpoint-step;
+  font-size: var(--type-label);
+}
+
+.pinpoint-route__step {
+  display: grid;
+  grid-template-columns: 1.4rem minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  margin: 0 0 var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  counter-increment: pinpoint-step;
+}
+
+.pinpoint-route__step::before {
+  content: counter(pinpoint-step);
+  display: grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: var(--radius-round);
+  background: var(--pr-panel);
+  color: var(--pr-muted);
+  font-size: var(--type-caption);
+  font-weight: 700;
+}
+
+.pinpoint-route__step-text {
+  min-width: 0;
+}
+
+.pinpoint-route__step-meta {
+  color: var(--pr-muted);
+  font-size: var(--type-caption);
+  white-space: nowrap;
+}
+
+.pinpoint-route__step.is-current {
+  background: var(--pr-accent-soft);
+  color: var(--pr-text);
+}
+
+.pinpoint-route__step.is-current::before {
+  background: var(--pr-accent);
+  color: var(--pr-accent-ink);
+}
+
+.pinpoint-route__step.is-current .pinpoint-route__step-meta {
+  color: var(--pr-accent);
+}
+
+/* --- Light theme (shared map page sets data-theme) ------------------------ */
+
+@media (max-width: 460px) {
+  .pinpoint-route {
+    padding: var(--space-3);
+  }
+
+  .pinpoint-route__badge {
+    display: none;
+  }
+
+  .pinpoint-route__actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .pinpoint-route__button {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pinpoint-route * {
+    scroll-behavior: auto;
+  }
+}
+
+/* Stops between A and B (route-ui.js): one typed stop per row, with its remove button. */
+.pinpoint-route__stops {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+}
+
+.pinpoint-route__stop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pinpoint-route__stop .pinpoint-route__input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.pinpoint-route__stops > .pinpoint-route__button {
+  justify-self: start;
+}

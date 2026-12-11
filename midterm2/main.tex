@@ -1,0 +1,138 @@
+\documentclass[11pt,a4paper,oneside]{report}
+
+% ------------------------------------------------------------------ encoding and layout
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.6cm]{geometry}
+\usepackage{setspace}
+\setstretch{1.08}
+\usepackage{parskip}
+
+% ------------------------------------------------------------------ tables, lists, figures
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{makecell}
+\usepackage{enumitem}
+\setlist{itemsep=2pt,topsep=4pt}
+\usepackage{float}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc,backgrounds}
+
+% ------------------------------------------------------------------ code and colour
+\usepackage{xcolor}
+\usepackage{listings}
+\definecolor{codebg}{HTML}{F4F6F8}
+\definecolor{accent}{HTML}{1F5E8C}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{codebg},
+  breaklines=true,
+  frame=single,
+  framerule=0.3pt,
+  columns=flexible,
+  keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=4pt,xrightmargin=4pt
+}
+
+% ------------------------------------------------------------------ references and links
+\usepackage{csquotes}
+\usepackage{underscore}
+\usepackage[
+  backend=biber,
+  style=numeric,
+  sorting=none,
+  maxbibnames=99,
+  url=true,
+  doi=true,
+  isbn=false
+]{biblatex}
+\addbibresource{references.bib}
+
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalize,noabbrev,nameinlink]{cleveref}
+
+% ------------------------------------------------------------------ headers
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\nouppercase{\leftmark}}
+\fancyhead[R]{\small Pinpoint report journal}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\small\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+% ------------------------------------------------------------------ titles
+\usepackage{titlesec}
+\titleformat{\chapter}[display]{\normalfont\huge\bfseries\color{accent}}{\chaptertitlename\ \thechapter}{10pt}{\Huge}
+\titlespacing*{\chapter}{0pt}{-10pt}{24pt}
+
+% ------------------------------------------------------------------ helpers
+\newcommand{\file}[1]{\texttt{#1}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\tbd}[1]{\textcolor{red!60!black}{[#1]}}
+\newcommand{\status}[1]{\textsf{#1}}
+
+\title{\textbf{Pinpoint: Design, Security and Evaluation of a\\Privacy-First Location-Sharing Platform in Rust}\\[0.6em]
+\large Research and engineering report journal, release 4.0.0}
+% EDIT: replace [Author name] and [Affiliation] with your details.
+% John Doe and Jane Doe are placeholders for two hypothetical co-authors:
+% replace them, or delete their \and blocks, once the author list is known.
+\author{%
+  [Author name]\\[0.3em]\small [Affiliation]
+  \and
+  John Doe\\[0.3em]\small [Affiliation]
+  \and
+  Jane Doe\\[0.3em]\small [Affiliation]
+}
+\date{Snapshot of repository commit \texttt{3b5fcc8} (release 4.0.0, 8 December 2026), with an update later that day (Chapter~\ref{ch:update})}
+
+\sloppy
+\emergencystretch=3em
+\begin{document}
+
+\maketitle
+
+\begin{abstract}\small
+Location sharing is one of the most sensitive features a consumer application can offer. Commercial products have monetised location data, kept history beyond what users expect, and given friends access that is hard to see and hard to revoke. Pinpoint is a location-sharing platform written in Rust, with a desktop client, a web client, an Android client, and an Axum-based server split into services behind a gateway. Its central design rule is that friendship grants no visibility: every read is authorised on the server against a directional, precision-scoped, optionally time-limited and revocable share. This report documents the system as of release 4.0.0. It covers the motivation and related work, the requirements and threat model, the architecture, the security design (consent enforcement, session and authentication design, end-to-end encrypted messages, encryption at rest, the offline-map catalogue signature, and the admin audit), the privacy posture, live updates over server-sent events, maps and routing, platform and accessibility status, and the verification method (a test gate of about 900 test attributes, browser and Node checks, static analysis, a panic ratchet and drift tests). It also reports a functional run of 34 features against a Docker stack in late November 2026, and a competitor and user-complaint review. The evidence supports three conclusions. The server-side consent model is enforced and tested. Several public claims ran ahead of the code; some were corrected in release notes, and others remain open. Publication is blocked less by code than by legal review, Android accessibility, device validation and iOS. The report is written as a base for a later academic paper, so every claim links to a code path, a document or a cited source, and open questions are marked as such. A dated update in Chapter~\ref{ch:update} records the security fixes, the design system, the accessibility fixes and a repaired test gate made later on the same day, and it marks which of them have been checked and which remain open.
+\end{abstract}
+
+\noindent\textbf{Keywords:} location privacy; consent; end-to-end encryption; Rust; server-sent events; offline maps; accessibility; threat modelling; engineering report.
+
+\tableofcontents
+\listoftables
+\listoffigures
+
+\input{sections/01-introduction}
+\input{sections/02-background}
+\input{sections/03-requirements}
+\input{sections/04-architecture}
+\input{sections/05-security}
+\input{sections/06-privacy}
+\input{sections/07-live-location}
+\input{sections/08-maps-offline}
+\input{sections/09-platforms-accessibility}
+\input{sections/10-verification}
+\input{sections/11-engineering-quality}
+\input{sections/12-evaluation-market}
+\input{sections/13-discussion}
+\input{sections/14-future-work}
+\input{sections/15-conclusion}
+\input{sections/16-update}
+
+\appendix
+\input{sections/A-evidence-index}
+\input{sections/B-adr-index}
+\input{sections/C-reproduction}
+\input{sections/D-glossary}
+
+\printbibliography[heading=bibintoc,title={References}]
+
+\end{document}

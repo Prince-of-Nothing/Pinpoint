@@ -1,0 +1,52 @@
+\chapter{Architecture decision index}\label{app:adr}
+
+This appendix reproduces the index of architecture decisions in \file{docs/adr/README.md} at the 4.0.0 snapshot, and adds the report's notes. The index status is the project's own. The note column records what the report found when it compared the decision with the code or with another record. A status that the index shows as Accepted is not wrong in itself, but a decision that a later record has superseded, or that the code does not follow, is flagged. The log's rule is that accepted decisions are replaced by new records and not edited, so most of the notes below would be resolved by a superseding record or a status change.
+
+The directory holds one file that the index does not list. \file{0003-structure-backend-\allowbreak around-design-patterns.md} is dated 28 October 2026 and is marked Accepted. It shares the number 0003 with the password decision, which the index gives that number. Both are listed below.
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{1.0cm}>{\raggedright\arraybackslash}p{6.2cm}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{3.8cm}}
+\toprule
+No. & Title & Index status & Report note \\
+\midrule
+\endfirsthead
+\toprule
+No. & Title & Index status & Report note \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+0001 & Record Architecture Decisions & Accepted & \\
+0002 & Adopt Pinpoint Product Direction & Accepted & \\
+0003 & Password Authentication with Session-Bound JWTs and Rotating Refresh Tokens & Accepted & Token-transport part superseded by ADR-0012; index does not say so. Number shared with the next entry \\
+0003 & Structure the backend around object-oriented design patterns (file not in the index) & Accepted (file) & Not in the index; number collision with the entry above \\
+0004 & Web Client for the MVP Demonstration; Flutter Deferred & Accepted (named by title) & Index number 0004 does not match the file name \\
+0005 & Store Only the Latest Location; Derive States on Read & Accepted (named by title) & Index number 0005 does not match the file name; basis of the trail drift \\
+0006 & Rust Desktop Client Transport Policy and Session Contract & Accepted & \\
+0007 & Rust Multiplatform as the Sole Application Codebase & Accepted & Header records that it supersedes an archived dual-backend design \\
+0008 & Split Rust API into Independently Scalable Services Behind a Gateway & Accepted & \\
+0009 & Dual Authentication Models: Anonymous Device-Bound and Identity-Linked Accounts & Accepted (partial) & Anonymous-account recovery defect B-07, fixed in code and not rebuilt on the owner's stack in November \\
+0010 & Normalized, Encrypted, Modular Database Schema & Accepted (design target) & Design target; the report did not measure how far the schema meets it \\
+0011 & Self-Hosted OpenStreetMap Services & Accepted (config and docs) & Configuration and documents, not a run \\
+0012 & Opaque Server-Side Sessions Instead of JWT and Rotating Refresh Tokens & Accepted & States that it supersedes the token-transport part of ADR-0003 \\
+0013 & Use the Live Android Activity for JNI and Accept Cold-Start Share and Deep-Link Delivery & Accepted & Share-in part superseded by ADR-0014 \\
+0014 & Remove the ACTION\_SEND Target Until an onNewIntent Bridge Exists & Accepted & \\
+0015 & Throttled, Opt-Out Launch-Time Update Check & Accepted & \\
+0016 & Read-Only Service Status and Integration Discovery & Accepted & \\
+0017 & Minimal Java Android Bridge for Share-In, Biometrics and Background Location & Accepted & Would be superseded in part by ADR-0031 if accepted \\
+0018 & One Update Check After Installing a New App Version & Accepted & \\
+0019 & Self-Service Account Deletion & Accepted & Test coverage of every table open (SEC-15) \\
+0020 & Hybrid MapLibre Offline Maps (PMTiles, SQLite FTS5 and Valhalla) & Proposed & Names Valhalla; the code uses the native A* crate \\
+0021 & Global Map Catalog and Manifest-Driven Offline Regions & Proposed & Catalogue signature is in code (Chapter~\ref{ch:maps}) \\
+0022 & MFA Disable Requires a TOTP Proof & Accepted & \\
+0023 & End-to-End Encrypted 1:1 Messages (ECIES, not Signal Protocol) & Accepted & No double ratchet; metadata visible to the server \\
+0024 & Optional OAuth 2.0 (Google) Sign-In & Accepted & Title names Google only; the code also handles GitHub sign-in \\
+0025 & Encryption at Rest for Private Notes & Accepted & \\
+0026 & Opt-in Satellite Imagery, Terrain and 3D Buildings on the Web Map & Accepted & Not verified end to end: no online tile source in November \\
+0027 & TOTP Uses HMAC-SHA1 for Authenticator App Compatibility & Accepted & Fixes defect B-10 \\
+0028 & Handlers Reach Storage Through AppState Operations & Accepted & Guard test requested by ARCH-03 still open \\
+0029 & Finish Moving Persistence Behind AppState Incrementally & Proposed & Related backlog items DOC-02 and ARCH-01 concern the same move \\
+0030 & Live Updates Over Server-Sent Events & Accepted & Documented as planned in the architecture guide (drift) \\
+0031 & Android Uses GameActivity So TalkBack Can Read the UI & Proposed & Device gate not passed; TalkBack is the blocking gap C1 \\
+\end{longtable}
+
+Four patterns emerge from the table. The first is that the index is accurate about most entries and inaccurate about the ones where a later decision changed the design. The second is that two entries marked Accepted, ADR-0003 and ADR-0013, have had part of their content superseded by later records, and the index gives no sign of that. The third is numbering: two files share the number 0003, and three decisions are named only by title, so the index numbers do not match the files. The fourth is that the proposed decisions for offline maps and for the Android route are the ones on which the code and the documents most often disagree, and that the latest-location decision (ADR-0005) is contradicted by the seven-day trail, which has no record of its own. A reader who relies on the index for the current design should read the status of each proposed decision against the code.

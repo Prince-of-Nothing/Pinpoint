@@ -1,0 +1,29 @@
+# .dockerignore — Pure-Rust Docker builds
+.git/
+.github/
+.idea/
+docs/
+downloads/
+msvc/
+target/
+data/
+tools/native-router/target/
+tools/valhalla-web/node_modules/
+tools/valhalla-web/.data/
+dist/
+graphify-out/
+*.log
+
+# Local secrets and key material never belong in a build context or an image.
+# Tracked .env.example stays, so the file remains available to anyone reading the image.
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+**/*.p12
+**/*.jks
+**/*.keystore

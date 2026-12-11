@@ -1,0 +1,119 @@
+\chapter{Architecture}\label{ch:architecture}
+
+Pinpoint is one Rust crate, \file{pinpoint-desktop}, with a portable core and several binaries. The same core drives the desktop client, the Android client, the server and the web-facing code. This chapter describes the shape of the system at release 4.0.0. It uses the architecture document, the ADRs, the Cargo manifest and the Docker Compose file, and it notes where those sources disagree.
+
+\section{Overview}
+
+Figure~\ref{fig:arch} shows the main parts. Clients speak HTTPS to a gateway. The gateway routes \file{/api/v1} paths to five independently scalable services (auth, users, locations, messages and map), plus diagnostics and admin services that are reachable only from the local network. The services share one PostgreSQL database, with a separate role per service. The demo binary, \file{pinpoint-server}, mounts all routers in one process with an in-memory store.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, align=center, font=\small, minimum width=2.9cm, minimum height=0.75cm, inner sep=3pt},
+  cli/.style={box, fill=gray!12},
+  gw/.style={box, fill=green!12, minimum height=2.6cm, minimum width=2.6cm},
+  svc/.style={box, fill=blue!10},
+  db/.style={box, fill=orange!16, minimum height=1.2cm},
+  arr/.style={-{Stealth[length=2mm]}, thick}
+]
+\node[cli] (d) at (0,3.0) {Desktop client\\(egui)};
+\node[cli] (w) at (0,1.5) {Web client\\(MapLibre, vendored)};
+\node[cli] (a) at (0,0.0) {Android client\\(Rust core, Java bridge)};
+\node[cli, dashed] (i) at (0,-1.5) {iOS\\(planned, compile check)};
+\node[gw] (g) at (4.4,1.0) {Gateway\\TLS, HSTS, CSP\\rate limits\\\file{/api/v1}};
+\node[svc] (auth) at (8.6,3.2) {auth};
+\node[svc] (users) at (8.6,1.9) {users};
+\node[svc] (loc) at (8.6,0.6) {locations\\(SSE stream)};
+\node[svc] (msg) at (8.6,-0.7) {messages\\(SSE stream)};
+\node[svc] (map) at (8.6,-2.0) {map proxy\\(tiles, search, route)};
+\node[svc, fill=red!8] (adm) at (8.6,-3.3) {admin and diagnostics\\(local network only)};
+\node[db] (pg) at (12.4,-0.1) {PostgreSQL 16\\one role per service\\migrator owns schema};
+\draw[arr] (d.east) -- (g.west |- d) -- (g.north west);
+\draw[arr] (w.east) -- (g.west);
+\draw[arr] (a.east) -- (g.west |- a) -- (g.south west);
+\draw[arr] (g.east |- auth) -- (auth.west);
+\draw[arr] (g.east |- users) -- (users.west);
+\draw[arr] (g.east |- loc) -- (loc.west);
+\draw[arr] (g.east |- msg) -- (msg.west);
+\draw[arr] (g.east |- map) -- (map.west);
+\draw[arr] (auth.east) -- (pg.north west);
+\draw[arr] (users.east) -- (pg.north);
+\draw[arr] (loc.east) -- (pg.west);
+\draw[arr] (msg.east) -- (pg.west);
+\draw[arr] (map.east) -- (pg.south west);
+\end{tikzpicture}
+\caption{Pinpoint deployment in the Docker Compose stack. Arrows show the direction of requests. Admin and diagnostics services are not published on a host port.}\label{fig:arch}
+\end{figure}
+
+\section{Components}
+
+Table~\ref{tab:components} lists the components with the source location of each. The sizes are the counts measured on commit \texttt{3b5fcc8}.
+
+\begin{table}[H]
+\centering
+\caption{Components of release 4.0.0}\label{tab:components}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{4.7cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Component & Location & Responsibility and size \\
+\midrule
+Portable core & \file{src/lib.rs}, \file{src/models.rs}, \file{src/security/} & Domain models, pure maths for precision and freshness, the security mechanisms (one per file). \\
+Desktop client & \file{src/main.rs}, \file{src/app.rs}, \file{src/ui/} & eframe and egui application; 24 files under \file{src/ui/} for the screens and their helpers. \\
+HTTP client & \file{src/api.rs} & Session cookie and CSRF handling; HTTPS-only policy except loopback (ADR-0006). \\
+Backend abstraction & \file{src/backend/} & The \code{DynBackend} trait, with the REST adapter and a failover wrapper. \\
+Server & \file{src/server/} & Routers, middleware, handlers, state and store. Migrations 1 to 24. \\
+Offline maps & \file{src/tilepacks.rs}, \file{src/offline\_install/}, \file{src/offline\_search.rs}, \file{src/map\_server.rs} & Pack installation, range serving on loopback, on-device place search. \\
+Native router & \file{tools/native-router/} & A* over a local OpenStreetMap graph, with road names and manoeuvres; no HTTP client. \\
+Android bridge & \file{android/} (four Java classes) & Share-in, biometrics, Keystore wrapping, background location service. \\
+Web client & \file{web/app/} & Browser client, about 25 Node-tested modules and 16 headless-browser checks. \\
+Binaries & \file{Cargo.toml} & Sixteen declared binaries, including \code{pinpoint-server}, the five service binaries, \code{pinpoint-migrate}, \code{pinpoint-admin} and \code{pinpoint-diag}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The crate contains 171 Rust source files under \file{src/}, about 72,000 lines in total, and 33 integration-test files under \file{tests/}, with a shared helper directory. Chapter~\ref{ch:quality} reports the module-size findings from the SOLID audit.
+
+\section{Request pipeline}
+
+Every request to \file{/api/} follows the same path, as \file{docs/ARCHITECTURE.md} describes.
+
+\begin{enumerate}
+  \item The convergence middleware reloads the store from the database when the server runs with Postgres. This is the subject of the database-reload plan in Chapter~\ref{ch:quality}.
+  \item The \code{session\_auth} middleware parses the session cookie, looks up the session row by hash, rejects expired sessions, and requires the exact \code{X-CSRF-Token} header on unsafe methods (ADR-0012).
+  \item The handler validates input (coordinate bounds, lengths and enumerations) and uses the session user, never an identifier from the body.
+  \item The store enforces ownership and consent. Friendship alone grants nothing.
+  \item Location reads apply the precision downgrade before serialisation.
+  \item Errors use a single envelope, \code{\{error:\{code,message\}\}}, and details stay in the server log.
+\end{enumerate}
+
+The layering is handlers, then \code{AppState} operations under \file{src/server/state/}, then the in-memory store or Postgres. ADR-0028 records the rule that handlers reach storage through \code{AppState}, and ADR-0029 proposes finishing that move. \file{tests/architecture.rs} exists, but the release backlog (item ARCH-03) asks for a stronger guard that forbids direct database calls in the handler files, and that item is still open.
+
+\section{Storage modes}
+
+The server runs in one of two modes. With \code{DATABASE\_URL} unset it keeps everything in memory, which is useful for a demonstration and for tests. With the variable set, it persists users, friendships, shares, latest locations, check-ins, emergencies, messages, sessions, diagnostics and the admin audit trail to PostgreSQL. Since release 4.0.0, a server that cannot reach the database retries about 25 seconds and then stops. It used to start in memory, so writes could be lost at the next restart while users saw success.
+
+The persistence design has a known cost. Each request to \file{/api/} reloads the whole store from the database, and each write takes a snapshot of the store and rewrites the affected domains. The plan in \file{docs/performance/\allowbreak db-reload-plan.md} says that nothing has been measured yet, and it asks for a timed load test before any change. Chapter~\ref{ch:quality} returns to this.
+
+\section{Client architecture}
+
+The desktop and Android clients depend on the \code{DynBackend} trait, not on the REST client. The SOLID audit confirms that the only concrete \code{ApiClient} construction happens in the composition root. The trait is the adapter boundary, and it is a sound seam. The audit also notes that the trait requires nine sub-traits and 65 methods, which is wide, and that the \code{PinpointAppUI} struct has 116 fields. Those are maintainability issues rather than correctness issues, and Chapter~\ref{ch:quality} discusses them.
+
+The transport policy is enforced in code. \code{validate\_backend\_url} accepts HTTPS everywhere and plain HTTP only for loopback hosts. The security architecture document lists unit tests for the rejection of plain HTTP to other hosts.
+
+\section{Deployment}
+
+The Compose file defines the gateway, the five service containers, a migration service, a backup service, the diagnostics and admin services, and PostgreSQL~16. The migration service creates the schema as the \code{pinpoint\_migrator} role and exits, and the services start after it. The database grants in \file{db/02-grants.sql} and the cross-domain foreign keys in \file{db/init/03-fks.sql} are applied once as the superuser. The README documents the steps. The release notes for 3.1.0 record that PostgreSQL, diagnostics and the admin API no longer publish host ports, and that every gateway location sends HSTS. The release notes for 4.0.0 record that a service refuses to start on an old schema, and that the service roles cannot create or alter tables.
+
+The gateway configuration has three variants: the default HTTP gateway, an HTTPS overlay and a public profile that uses Caddy. The threat model found in November that the default gateway published plain HTTP on all interfaces. That finding is only partly addressed. Every gateway location now sends HSTS, and the owner's stack binds the gateway to loopback, but HTTPS is still not the default. The release notes record the HTTPS-by-default question as an owner decision under issue \#670.
+
+\section{Architecture decisions}
+
+The index lists 31 decisions, given in Appendix~\ref{app:adr}. Twenty-eight have numbered file names. Three are named by title only (password authentication, the web client decision and the latest-location decision), and the index gives them the numbers 0003, 0004 and 0005, which the file names do not show. The directory holds one more file, \file{0003-structure-backend-\allowbreak around-design-patterns.md}, that the index does not list and that carries the same number as the password decision. The ADR log is the main record of why the system looks as it does. Three drift issues are visible in the log and are worth stating here, because they affect how a reader should trust the documents.
+
+The first issue concerns ADR-0003. Its title, ``Password Authentication with Session-Bound JWTs and Rotating Refresh Tokens'', is marked Accepted in the index. ADR-0012 later states that it supersedes the token-transport portion of ADR-0003, and the architecture and security documents describe the opaque session design. The index still shows ADR-0003 as plainly Accepted, so a reader who starts there meets the superseded design. The log's own rule is that accepted decisions are replaced, not edited, so the status line of ADR-0003 should name the partial supersession. The second drift issue is the duplicate number. The two records numbered 0003 concern different subjects, and the index does not explain the clash, which is a documentation problem in its own right. The third issue concerns ADR-0020. It is marked Proposed and names Valhalla for offline routing. The code instead uses the local A* crate in \file{tools/native-router}. The ADR should either be superseded or marked as partly implemented.
+
+A further issue is that \file{docs/ARCHITECTURE.md} still lists WebSocket fan-out as planned and describes the demo as polling. ADR-0030 accepted server-sent events on 4 December 2026. These are small documentation problems, but they are the kind of drift that Chapter~\ref{ch:discussion} argues the project must detect with tests, not reviews alone.
+
+\section{Summary}
+
+The architecture separates concerns in a way that matches the threat model: clients are untrusted, the gateway is the single public edge, the services enforce ownership and consent, and the database holds ciphertext for messages and encrypted values for notes. The weak points are the whole-store reload and persist path, the width of the client abstraction, and documents that have not kept pace with accepted decisions.

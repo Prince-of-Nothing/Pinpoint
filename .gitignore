@@ -1,0 +1,129 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+
+# Environment and secrets (never commit real credentials)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local databases
+*.db
+*.sqlite3
+
+# Logs and temp files
+*.log
+*.tmp
+*.swp
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Go build output
+backend/server
+
+# Android and Gradle build artifacts (APKs are CI artifacts, never committed)
+*.apk
+/bin/
+!/src/bin/
+.gradle/
+
+# Rust build output and local check logs
+/target/
+/.cargo/
+check_out.txt
+test_out.txt
+clippy_out.txt
+release_out.txt
+audit_out.txt
+
+# Local MSVC/Windows SDK download artifacts (from get_msvc.py) — never committed
+/msvc/
+/downloads/
+
+# Installers and Android signing material
+*.msi
+*.cab
+*.vsix
+*.jks
+*.keystore
+*.p12
+
+# Local agent plan/ledger scratch
+.superpowers/
+
+# Local /goal claim locks (prompts themselves are tracked until consumed)
+goal/claimed/
+
+# Optional SMTP password for compose (never commit)
+mail.env
+
+# Local agent tooling and scratch (never committed)
+/.opencode/
+/.claude/*.lock
+/.claude/settings.local.json
+/data/
+local.properties
+
+# Trunk / wasm-bindgen output copied into web/ by a local `trunk build`
+/web/package-lock.json
+/web/pinpoint-web.js
+/web/pinpoint-web_bg.wasm
+/web/weba/pinpoint-weba.js
+/web/weba/pinpoint-weba_bg.wasm
+/web/webk/pinpoint-webk.js
+/web/webk/pinpoint-webk_bg.wasm
+
+# Local backups, git bundles and merge leftovers (never committed)
+*.bundle
+*.orig
+*.rej
+*.bak
+
+# Windows and tool output that can end up in the tree
+*.pdb
+*.rlib
+node_modules/
+.cache/
+desktop.ini
+
+# Generated thesis PDFs: kept on disk, built from the tracked sources (never committed)
+docs/midterm2/Midterm2-Report.pdf
+docs/midterm2/Design-Rationale.pdf
+docs/midterm2/Pinpoint-Midterm2.pdf
+docs/midterm2/Pinpoint-DAS.pdf
+
+# Original review logs, merged into reviews/ARCHIVE.md (kept on disk, not in git)
+docs/midterm2/reviews/artifact.md
+docs/midterm2/reviews/deck-qa.md
+docs/midterm2/reviews/live-security-a11y.md
+docs/midterm2/reviews/native-today.md
+docs/midterm2/reviews/offline.md
+docs/midterm2/reviews/proofread.md
+docs/midterm2/reviews/report-evidence-factcheck.md
+docs/midterm2/reviews/report-security-factcheck.md
+docs/midterm2/reviews/wiki-alignment.md

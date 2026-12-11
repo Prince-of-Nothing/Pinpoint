@@ -1,0 +1,52 @@
+# Dockerfile.server — Pinpoint pure-Rust API server (pinpoint-server)
+#
+# Build: docker build -f Dockerfile.server -t pinpoint-server:latest .
+# Run:   docker run --rm -p 8000:8000 -e DATABASE_URL=postgresql://user:pass@db:5432/pinpoint pinpoint-server:latest
+
+ARG RUST_VERSION=1.81
+ARG DEBIAN_VERSION=bookworm-slim
+
+FROM rust:bookworm AS builder
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential \
+      pkg-config \
+      libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build
+
+COPY Cargo.toml Cargo.lock ./
+COPY build.rs ./build.rs
+COPY src ./src
+COPY tests ./tests
+COPY web ./web
+# Path dependency used by the desktop/Android map windows. The server itself
+# does not enable local routing, but Cargo resolves the whole manifest.
+COPY tools/native-router/Cargo.toml tools/native-router/Cargo.lock ./tools/native-router/
+COPY tools/native-router/src ./tools/native-router/src
+
+RUN cargo build --locked --release --bin pinpoint-server
+
+FROM debian:${DEBIAN_VERSION} AS runtime
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      curl \
+      libssl3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -r pinpoint && useradd -r -g pinpoint -d /home/pinpoint -s /sbin/nologin pinpoint
+
+WORKDIR /app
+COPY --from=builder /build/target/release/pinpoint-server /app/pinpoint-server
+
+ENV BIND_ADDR=0.0.0.0:8000
+ENV PINPOINT_DATA_DIR=/home/pinpoint/.pinpoint
+
+USER pinpoint
+EXPOSE 8000
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl -fsS "http://127.0.0.1:8000/health" || exit 1
+
+ENTRYPOINT ["/app/pinpoint-server"]

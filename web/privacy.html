@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pinpoint — Privacy policy</title>
+  <link rel="stylesheet" href="/status.css" />
+</head>
+<body>
+<main>
+  <h1>Privacy policy</h1>
+  <p class="muted">Last updated 8 December 2026 · Version 4.0.0 · Academic project, not a commercial service.</p>
+
+  <p>
+    Pinpoint is a privacy-first location-sharing project. This page explains what
+    the Android app and the web client at <a href="/">the same host</a> collect,
+    why, and how to remove it. The short version: no advertising, no trackers,
+    no third-party analytics, no data sales, and no friend-visible location
+    history.
+  </p>
+
+  <h2>What we collect</h2>
+  <table>
+    <tr><th>Data</th><th>Why</th><th>Retention</th></tr>
+    <tr><td>Email and Argon2id password hash</td><td>Sign-in and account identification</td><td>Until account deletion</td></tr>
+    <tr><td>Display name and public username</td><td>Shown to people you share with; the username is how friends find you</td><td>Until changed or deleted</td></tr>
+    <tr><td>Role and account flags</td><td>Access control and lockout</td><td>Until changed or deleted</td></tr>
+    <tr><td>Current location publish</td><td>Served only to recipients of an active, explicit share</td><td>Latest overwritten by the next publish; a private trail is retained for 7 days, pruned hourly, and the app returns the last 24 hours. Only you can read it</td></tr>
+    <tr><td>Background sharing (Android, opt-in)</td><td>Publishes the latest location on the interval you choose while the app is in the background</td><td>Off by default; a persistent notification stays visible and you can stop it at any time</td></tr>
+    <tr><td>Share permissions</td><td>The consent records themselves</td><td>Until revoked or expired</td></tr>
+    <tr><td>Friend relations</td><td>Precondition for sharing</td><td>Until removed</td></tr>
+    <tr><td>Session metadata</td><td>Keep you signed in and let you revoke devices</td><td>Until sign-out, revoke, expiry or account deletion</td></tr>
+    <tr><td>Encrypted messages</td><td>1:1 text with accepted friends; the server stores ciphertext, public keys and read state</td><td>Until account deletion; the server cannot read the message body</td></tr>
+    <tr><td>Diagnostic or crash report</td><td>Debugging, only when you press Send report</td><td>Until reviewed and removed</td></tr>
+    <tr><td>Emergency alert (SOS)</td><td>Tells the friends who have an active share from you that you need help. Sent only when you confirm it, with your location and the time</td><td>Until you mark it resolved, or your account is deleted</td></tr>
+    <tr><td>Check-ins</td><td>A place and time you record yourself. Pinpoint never records one in the background</td><td>Until you delete it, or your account is deleted</td></tr>
+    <tr><td>Private notes</td><td>Notes you keep for yourself, encrypted on the server</td><td>Until you delete them, or your account is deleted</td></tr>
+    <tr><td>Two-step sign-in</td><td>Your authenticator secret and a hashed recovery code, if you turn two-step sign-in on</td><td>Until you turn it off, or your account is deleted</td></tr>
+    <tr><td>Sign-in with Google or GitHub</td><td>Optional, and only on a server configured for it. The provider confirms who you are; we keep the account ID it gives us, plus the email address and name it reports</td><td>Until your account is deleted</td></tr>
+    <tr><td>Saved places, GPS tracks and friend nicknames</td><td>Kept on your device to help you. Not sent to the server or to your friends</td><td>Until you delete them in the app, or clear the app's data</td></tr>
+  </table>
+
+  <h2>What we do not do</h2>
+  <ul>
+    <li>No advertising, profiling, third-party analytics or data sales.</li>
+    <li>No friend-visible location history: the server stores the latest publish plus a private trail that only you can read. The trail is pruned hourly after 7 days.</li>
+    <li>No IP-based geolocation, WebRTC location, or tracking IP addresses for analytics. Abuse limits use a short-lived keyed hash of the client address; raw IP addresses are not stored.</li>
+    <li>No friend list, account data or trail sent to OpenStreetMap. Your searches, map tiles and the route endpoints you choose reach the OSM services.</li>
+    <li>Offline map downloads are the only other requests, and you start each one. Each fetches a file from the project's GitHub releases, which sees your IP address, as with any download.</li>
+    <li>No hidden requests. The only automatic external request is at most one GitHub releases check a day for the same app version, plus one after installing a new version. It sends only <code>Pinpoint/&lt;version&gt;</code> as the User-Agent. GitHub sees the request IP, as with any HTTPS request. You can turn it off in Profile &amp; settings.</li>
+  </ul>
+
+  <h2>Location sharing and consent</h2>
+  <p>
+    A friendship alone grants no visibility. You create a directional share naming
+    one recipient, a precision level and an optional expiry. The server re-checks
+    the permission on every read. Pause, revoke or expiry takes effect immediately;
+    there is no grace period or cache. Sharing uses only your latest location. The private trail is the one history we keep, and only you can read it.
+  </p>
+
+  <h2>Transport, storage and devices</h2>
+  <p>
+    Location updates travel over HTTPS. The backend stores the latest location
+    record per user so it can deliver an active share, plus a private trail that
+    only the owner can read; there is no friend-visible location history. In the
+    current hosted build the backend can read the latest coordinates to enforce
+    precision and consent — server-delivered locations are not end-to-end
+    encrypted. Messages between friends are different: the client encrypts them
+    with X25519, HKDF-SHA256 and AES-256-GCM, and the server stores only
+    ciphertext, public keys and read state. The app keeps its local encryption
+    keys in the device keychain. The app lock PIN is stored only as an Argon2id
+    hash on the device; biometrics never leave the device. Signing out or
+    deleting the account removes the local session and the local keys.
+  </p>
+
+  <h2>Diagnostics and crash reports</h2>
+  <p>
+    A crash report is sent only when you press <strong>Send report</strong>. It
+    contains the error name, message and a short stack, with URLs and
+    token/password-like fields redacted. It never contains your location, IP
+    address, email, session cookie, CSRF token or a device identifier. The manual
+    Help &amp; diagnostics form sends only the category and the message you type.
+  </p>
+
+  <h2>Your rights and choices</h2>
+  <ul>
+    <li><strong>Access / export:</strong> your profile and current sharing state are visible in the app. A machine-readable export is not available yet.</li>
+    <li><strong>Rectification:</strong> edit your display name in Profile &amp; settings or the web Account panel.</li>
+    <li><strong>Erasure:</strong> delete your account in Profile &amp; settings → Danger zone, or the web Account → Delete account. This immediately removes your profile, friendships, shares, current location, private trail, notes, check-ins, emergencies, encrypted messages, message keys and sessions.</li>
+    <li><strong>Objection / withdrawal:</strong> revoke a share or turn off the update check at any time.</li>
+  </ul>
+
+  <h2>Contact</h2>
+  <p>
+    This is an academic project. For privacy questions or a deletion
+    request, open an issue at
+    <a href="https://github.com/Prince-of-Nothing/Pinpoint/issues">github.com/Prince-of-Nothing/Pinpoint/issues</a>.
+  </p>
+
+  <h2>OpenStreetMap</h2>
+  <p>
+    Map data is © OpenStreetMap contributors, available under the
+    <a href="https://www.openstreetmap.org/copyright">Open Database License</a>.
+    Pinpoint does not use the public OSM tile server; it uses a self-hosted tile
+    proxy or a configured provider.
+  </p>
+
+  <h2>Optional online map layers</h2>
+  <p>
+    The web map opens offline. Three map layers are off until you turn them on,
+    and each loads map images directly from its provider while it is on:
+  </p>
+  <table>
+    <tr><th>Layer</th><th>Provider (host)</th><th>What the provider sees</th></tr>
+    <tr><td>Streets (online map)</td><td>OpenFreeMap (<code>tiles.openfreemap.org</code>)</td><td rowspan="3">Your IP address and the tiles for the area on screen, like any website you load images from. Never your account, friends, shares, notes or published location.</td></tr>
+    <tr><td>Satellite</td><td>EOX Sentinel-2 cloudless (<code>tiles.maps.eox.at</code>)</td></tr>
+    <tr><td>Terrain</td><td>Terrain Tiles on AWS Open Data (<code>elevation-tiles-prod.s3.amazonaws.com</code>)</td></tr>
+  </table>
+  <p>
+    The page's security policy allows no other remote host. Satellite imagery:
+    Sentinel-2 cloudless by EOX IT Services GmbH (contains modified Copernicus
+    Sentinel data 2016), CC BY 4.0. Elevation: Mapzen terrain tiles, with SRTM
+    and GMTED2010 data courtesy of the U.S. Geological Survey and other sources.
+  </p>
+
+  <p class="muted">
+    <a href="/">Back to Pinpoint</a> ·
+    <a href="https://github.com/Prince-of-Nothing/Pinpoint">Source</a> ·
+    <a href="https://github.com/Prince-of-Nothing/Pinpoint/blob/Alpha/docs/PRIVACY.md">Design notes</a>
+  </p>
+</main>
+</body>
+</html>

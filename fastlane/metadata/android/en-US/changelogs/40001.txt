@@ -1,0 +1,9 @@
+Version 4.0.1
+* Android package renamed to party.oroboros.pinpoint
+* Light theme added in Profile & settings
+* Map dot appears immediately when permission granted
+* Stop sharing undo (5 seconds)
+* 44pt touch targets, 12pt minimum text size
+* Accessible close controls and form labels
+* Mutex poison recovery, --version flag works
+* CSRF constant-time compare, audit log scrubbed

@@ -1,0 +1,374 @@
+[package]
+name = "pinpoint-desktop"
+version = "4.0.1"
+edition = "2021"
+description = "Privacy-first location-sharing platform in pure Rust: multiplatform client + API server (desktop + Android + iOS, OSM maps)"
+publish = false
+# With several binaries in the package, a bare `cargo run` needs this key. The desktop
+# client is the one the docs run that way (`cargo run -- --backend <URL>`).
+default-run = "pinpoint-desktop"
+
+[lib]
+name = "pinpoint_desktop"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "pinpoint-desktop"
+path = "src/main.rs"
+
+[[bin]]
+name = "pinpoint-server"
+path = "src/bin/server.rs"
+
+[[bin]]
+name = "pinpoint-auth"
+path = "src/bin/auth.rs"
+
+[[bin]]
+name = "pinpoint-users"
+path = "src/bin/users.rs"
+
+[[bin]]
+name = "pinpoint-locations"
+path = "src/bin/locations.rs"
+
+[[bin]]
+name = "pinpoint-messages"
+path = "src/bin/messages.rs"
+
+[[bin]]
+name = "pinpoint-map"
+path = "src/bin/map.rs"
+
+[[bin]]
+name = "pinpoint-diag"
+path = "src/bin/diag.rs"
+
+[[bin]]
+name = "pinpoint-admin"
+path = "src/bin/admin.rs"
+
+[[bin]]
+name = "pinpoint-migrate"
+path = "src/bin/migrate.rs"
+
+[[bin]]
+name = "pinpoint-demo-client"
+path = "src/bin/demo_client.rs"
+
+[[bin]]
+name = "pinpoint-web"
+path = "src/bin/pinpoint-web.rs"
+
+[[bin]]
+name = "pinpoint-weba"
+path = "src/bin/pinpoint-weba.rs"
+
+[[bin]]
+name = "pinpoint-webk"
+path = "src/bin/pinpoint-webk.rs"
+
+[[bin]]
+name = "pinpoint-contours"
+path = "src/bin/contours.rs"
+
+[[bin]]
+name = "pinpoint-offline-index"
+path = "src/bin/offline_index.rs"
+required-features = ["offline-build"]
+
+[features]
+default = []
+offline-build = ["dep:osmpbfreader"]
+# Native desktop WebView window for the shared MapLibre page (`web/map/`).
+# Opt-in: the default egui build stays unchanged and Linux only needs the
+# WebKitGTK system libraries when this feature is enabled.
+map-webview = ["dep:wry", "dep:tao"]
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"
+osmpbfreader = { version = "0.19", optional = true }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json"] }
+url = "2.5"
+regex = "1"
+qrcode = { version = "0.15", default-features = false }
+# GPX and KML import/export for tracks. The parser reads elements and the five
+# predefined entities only: DTD entity declarations are never expanded.
+quick-xml = "0.41"
+
+# Security dependencies
+aead = "0.6"
+aes-gcm = "0.11"
+argon2 = "0.6"
+base64 = { version = "0.22", features = ["std"] }
+chrono = "0.4"
+crypto-common = "0.1.5"
+generic-array = "0.14"
+hybrid-array = "0.4"
+hmac = "0.12"
+rand = "0.8"
+sha1 = "0.10"
+sha2 = "0.10"
+typenum = "1.15"
+zeroize = "1.7"
+
+# End-to-end messaging: X25519 key agreement, Ed25519 message signatures and
+# HKDF-SHA256. This is an audited-primitive ECIES construction, not the Signal
+# Protocol; see ADR-0023 for the threat model and limits.
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+hkdf = "0.12"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# On-device place search (src/offline_search.rs) reads the installed FTS5 index,
+# so SQLite is always linked on native targets. `bundled` keeps the build free of
+# a system SQLite.
+rusqlite = { version = "0.41", features = ["bundled"] }
+# Reads elevation tiles (GeoTIFF, such as Copernicus GLO-30) for the contour builder.
+# Pure Rust; the same version the lock file already held.
+tiff = "0.11"
+# On-device routing engine (`tools/native-router`): A* over a local OSM graph
+# cache with road names and maneuvers. It has no HTTP client and no online
+# fallback; the map servers only hand it coordinates (ADR: local routing).
+native-router = { path = "tools/native-router", version = "0.1.0" }
+# Gzip decoding for the compressed routing-graph download. The pure-Rust
+# backend cross-compiles to Android/iOS and adds no C toolchain dependency.
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+# `signal` serves Ctrl-C and SIGTERM for the HTTP services' graceful shutdown (`server::shutdown_signal`).
+tokio = { version = "1.0", default-features = false, features = ["rt-multi-thread", "time", "net", "macros", "sync", "fs", "io-util", "signal"] }
+# `stream` keeps the offline-pack proxy from buffering a 220 MB artifact: the
+# GitHub release body is piped into the Axum response chunk by chunk. The map
+# server uses `tokio-util`'s `ReaderStream` so a downloaded 93 MB PMTiles pack
+# is streamed back with byte ranges instead of being read into memory.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+tokio-util = { version = "0.7", features = ["io"] }
+# Streams for live updates (server-sent events on the server, the native client's
+# event reader). Already in the lock file through reqwest and axum.
+futures-util = "0.3"
+webbrowser = "1.2"
+image = { version = "0.25", default-features = false, features = ["png"] }
+which = "8.0"
+
+# API server (pure Rust, replaces archived Go backend). Native-only: the
+# wasm web stubs must not compile axum/sqlx/tokio/mio.
+axum = "0.7"
+# Panic guard for the HTTP services (`server::guard`). Already in the lock file through
+# the axum stack; only the `catch-panic` layer is enabled here.
+tower-http = { version = "0.6", default-features = false, features = ["catch-panic"] }
+sqlx = { version = "0.8", default-features = false, features = [
+  "runtime-tokio-rustls",
+  "postgres",
+  "tls-rustls-ring",
+] }
+
+# Outbound mail for email-change codes. rustls with ring, the provider the
+# build already uses for reqwest and sqlx; no OpenSSL.
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }
+
+# Desktop keeps accesskit + Linux windowing; Android uses the native activity
+# backend (accesskit is only compatible with game-activity on Android). iOS has
+# no glutin/EGL backend, so it renders with wgpu (Metal) instead of glow.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+eframe = { version = "0.32", default-features = true, features = ["glow"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+eframe = { version = "0.32", default-features = false, features = ["wgpu", "default_fonts"] }
+
+# Separate native WebView window for the shared MapLibre map page. Optional
+# (`map-webview` feature) and desktop-only: it needs WebView2 on Windows,
+# WebKitGTK on Linux and WKWebView on macOS. The map window runs in a child
+# process because `tao` requires its event loop on the main thread, while
+# eframe already owns winit's main-thread loop (see src/map_window.rs).
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android"), not(target_os = "ios")))'.dependencies]
+wry = { version = "0.57", optional = true }
+tao = { version = "0.37", optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# GameActivity, not NativeActivity: AccessKit's Android adapter needs the
+# GameActivity view tree to expose the egui UI to TalkBack (review C1).
+eframe = { version = "0.32", default-features = false, features = ["glow", "default_fonts", "android-game-activity", "accesskit"] }
+# eframe's accesskit feature does not switch on accesskit_winit's Android
+# adapter. Its version must match the one egui-winit 0.32 uses (0.27).
+accesskit_winit = { version = "0.27", features = ["accesskit_android"] }
+winit = "0.30"
+jni = "0.22"
+ndk-context = "0.1"
+
+# OS keychain: Windows Credential Manager / macOS Keychain / Linux Secret
+# Service (see src/security/keychain.rs). Mobile/Web targets keep the
+# FileKeychain / in-memory fallback.
+[target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
+keyring = "4"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+  "console",
+  "Document",
+  "Element",
+  "HtmlElement",
+  "HtmlInputElement",
+  "HtmlButtonElement",
+  "Node",
+  "Window",
+  "Location",
+  "UrlSearchParams",
+  "Event",
+  "EventTarget",
+  "KeyboardEvent",
+] }
+getrandom = { version = "0.2", features = ["js"] }
+getrandom03 = { package = "getrandom", version = "0.3", features = ["wasm_js"] }
+# getrandom 0.4 is pulled by aes-gcm/argon2 on the wasm targets; its wasm
+# backend is opt-in and must be enabled explicitly for `cargo check`.
+getrandom04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
+
+[dev-dependencies]
+tokio = { version = "1.0", features = ["macros", "rt-multi-thread"] }
+tempfile = "3.6"
+tower = { version = "0.5", features = ["util"] }
+
+# Multiplatform targets (see the wiki SDLC-06 technical requirements page):
+# - Desktop: `cargo build --locked` (Windows/Linux/macOS)
+# - Android: `cargo apk build --lib --target x86_64-linux-android`
+#   (eframe/winit â†’ NativeActivity; see android/README.md)
+# - iOS:     `cargo xcodebuild` (eframe/winit â†’ aarch64-apple-ios)
+# The same `crate-type` serves all targets; `src/platform.rs` holds every
+# `cfg(target_os)` branch so the UI core stays portable.
+# - Web:     `trunk build` with `src/bin/pinpoint-web.rs` (wasm32, see `web/`)
+
+# Linux .deb packaging (cargo-deb, optional â€” see packaging/linux/README).
+[package.metadata.deb]
+name = "pinpoint"
+maintainer = "Pinpoint Team"
+section = "net"
+priority = "optional"
+assets = [
+    ["target/release/pinpoint-desktop", "/usr/bin/pinpoint-desktop", "755"],
+    ["packaging/linux/pinpoint.desktop", "/usr/share/applications/pinpoint.desktop", "644"],
+]
+
+# macOS .app bundle (cargo-bundle, optional â€” see packaging/macos/README).
+[package.metadata.bundle]
+name = "Pinpoint"
+identifier = "party.oroboros.pinpoint"
+resources = []
+category = "Social Networking"
+short_description = "Privacy-first location sharing (map-first, OSM)."
+copyright = "MIT Â© 2026 Pinpoint"
+# NSLocationWhenInUseUsageDescription etc. are optional: publish/share is
+# manual lat/lon today; GPS requires the same entitlements as Android/iOS
+# (see ios/Info.plist NSLocation* keys).
+
+# Windows installer (cargo-packager, NSIS). The release workflow builds the
+# release binaries first, then runs `cargo packager --release --formats nsis`;
+# the setup .exe is written to target/packager and copied into dist/. NSIS
+# replaces the WiX MSI: cargo-packager's WiX template fails in light.exe
+# (LGHT0094 WixCA). Unsigned until a code-signing certificate exists
+# (see packaging/SIGNING.md).
+[package.metadata.packager]
+product-name = "Pinpoint"
+identifier = "party.oroboros.pinpoint"
+publisher = "Pinpoint Team"
+description = "Privacy-first location-sharing client (offline map-first, OSM ODbL)."
+copyright = "Copyright (c) 2026 Pinpoint"
+license-file = "LICENSE"
+icons = ["packaging/windows/pinpoint.ico", "android/res/mipmap-xxxhdpi/ic_launcher.png"]
+formats = ["nsis"]
+binaries = [{ path = "pinpoint-desktop", main = true }]
+binaries-dir = "target/release"
+out-dir = "target/packager"
+
+# Android packaging (`cargo apk build --locked`, see `android/`).
+# cargo-apk builds the Rust .so; Gradle packages the Java bridge, DEX and
+# service manifest into the APK (ADR-0017). Do not install cargo-apk's APK.
+# cargo-apk 0.10 generates AndroidManifest.xml from this TOML; NativeActivity
+# and the android.app.lib_name meta-data are added automatically.
+[package.metadata.android]
+package = "party.oroboros.pinpoint"
+apk_name = "pinpoint"
+build_targets = ["x86_64-linux-android", "aarch64-linux-android"]
+resources = "android/res"
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 35
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.INTERNET"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.ACCESS_NETWORK_STATE"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.ACCESS_FINE_LOCATION"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.ACCESS_COARSE_LOCATION"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.ACCESS_BACKGROUND_LOCATION"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.FOREGROUND_SERVICE"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.FOREGROUND_SERVICE_LOCATION"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.POST_NOTIFICATIONS"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.USE_BIOMETRIC"
+
+[package.metadata.android.application]
+label = "Pinpoint"
+icon = "@mipmap/ic_launcher"
+theme = "@android:style/Theme.Material.NoActionBar"
+# Debug/emulator uses http://10.0.2.2:8080. Release builds must use HTTPS.
+# The debug manifest override (android/app/src/debug/) enables cleartext for 10.0.2.2.
+uses_cleartext_traffic = false
+
+[package.metadata.android.application.activity]
+name = "party.oroboros.pinpoint.PinpointActivity"
+config_changes = "orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout|uiMode"
+launch_mode = "singleTop"
+exported = true
+
+[[package.metadata.android.application.activity.intent_filter]]
+actions = ["android.intent.action.MAIN"]
+categories = ["android.intent.category.LAUNCHER"]
+
+[[package.metadata.android.application.activity.intent_filter]]
+actions = ["android.intent.action.VIEW"]
+categories = ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"]
+[[package.metadata.android.application.activity.intent_filter.data]]
+scheme = "pinpoint"
+[[package.metadata.android.application.activity.intent_filter.data]]
+scheme = "geo"
+
+[[package.metadata.android.application.activity.intent_filter]]
+actions = ["android.intent.action.SEND"]
+categories = ["android.intent.category.DEFAULT"]
+[[package.metadata.android.application.activity.intent_filter.data]]
+mime_type = "text/plain"
+
+[package.metadata.android.application.service]
+name = "party.oroboros.pinpoint.PinpointLocationService"
+exported = false
+foreground_service_type = "location"
+
+[package.metadata.android.application.receiver]
+name = "party.oroboros.pinpoint.LocationWarmupReceiver"
+exported = false
+[[package.metadata.android.application.receiver.intent_filter]]
+actions = ["party.oroboros.pinpoint.LOCATION_WARMUP"]

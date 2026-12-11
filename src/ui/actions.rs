@@ -1,0 +1,191 @@
+//! Background work for `PendingAction`s. `run` is the exhaustive router: a new
+//! action does not compile until it is routed here. The arms are the bodies that
+//! `spawn_action` used to run inline; domain modules take them over one at a time.
+mod account;
+
+mod social;
+
+mod today;
+
+mod geo;
+
+mod messages;
+
+mod admin;
+
+mod kiosk;
+
+mod system;
+
+use super::PendingAction;
+use crate::app::PinpointApp;
+use std::sync::Mutex;
+
+/// Runs one action on the runtime. `note_saved` and `restore_draft` are the two
+/// hand-off slots the screens read after the action finishes.
+pub(super) async fn run(
+    app: &PinpointApp,
+    note_saved: &Mutex<Option<(String, String)>>,
+    restore_draft: &Mutex<Option<(i64, String)>>,
+    action: PendingAction,
+) {
+    match action {
+        PendingAction::Login {
+            email,
+            password,
+            totp,
+        } => account::login(app, email, password, totp).await,
+        PendingAction::Register {
+            email,
+            password,
+            full_name,
+        } => account::register(app, email, password, full_name).await,
+        PendingAction::Logout => account::logout(app).await,
+        PendingAction::RestorePersistedSession => account::restore_persisted_session(app).await,
+        PendingAction::AnonymousSignIn => account::anonymous_sign_in(app).await,
+        PendingAction::RecoverAnonymous { code } => account::recover_anonymous(app, code).await,
+        PendingAction::SendFriendRequest { handle } => {
+            social::send_friend_request(app, handle).await
+        }
+        PendingAction::RespondFriendship { id, action } => {
+            social::respond_friendship(app, id, action).await
+        }
+        PendingAction::CreateShare {
+            friendship_id,
+            direction,
+            precision,
+        } => social::create_share(app, friendship_id, direction, precision).await,
+        PendingAction::ToggleShare {
+            share_id,
+            is_active,
+        } => social::toggle_share(app, share_id, is_active).await,
+        PendingAction::ChangePassword {
+            current,
+            new_password,
+            confirm,
+        } => account::change_password(app, current, new_password, confirm).await,
+        PendingAction::PublishLocation { lat, lon, accuracy } => {
+            today::publish_location(app, lat, lon, accuracy).await
+        }
+        PendingAction::CreateNote {
+            latitude,
+            longitude,
+            label,
+            message,
+        } => today::create_note(app, note_saved, latitude, longitude, label, message).await,
+        PendingAction::DeleteNote { id } => today::delete_note(app, id).await,
+        PendingAction::RefreshToday => today::refresh_today(app).await,
+        PendingAction::SearchPlaces { query } => geo::search_places(app, query).await,
+        PendingAction::DeleteShare { share_id } => social::delete_share(app, share_id).await,
+        PendingAction::CreateShareEx {
+            friendship_id,
+            direction,
+            precision,
+            duration_hours,
+        } => {
+            social::create_share_ex(app, friendship_id, direction, precision, duration_hours).await
+        }
+        PendingAction::DeleteFriendship { id } => social::delete_friendship(app, id).await,
+        PendingAction::SaveShare {
+            friendship_id,
+            share_id,
+            enabled,
+            precision,
+            duration_hours,
+            label,
+        } => {
+            social::save_share(
+                app,
+                friendship_id,
+                share_id,
+                enabled,
+                precision,
+                duration_hours,
+                label,
+            )
+            .await
+        }
+        PendingAction::CreateCheckIn {
+            lat,
+            lon,
+            note,
+            kind,
+        } => today::create_check_in(app, lat, lon, note, kind).await,
+        PendingAction::TriggerEmergency { lat, lon } => {
+            today::trigger_emergency(app, lat, lon).await
+        }
+        PendingAction::Route { from, to, mode } => geo::route(app, from, to, mode).await,
+        PendingAction::PlanRoute {
+            from,
+            to,
+            mode,
+            via,
+            avoid,
+        } => geo::plan_route(app, from, to, mode, via, avoid).await,
+        PendingAction::Poi { lat, lon, category } => geo::poi(app, lat, lon, category).await,
+        PendingAction::Reverse { lat, lon } => geo::reverse(app, lat, lon).await,
+        PendingAction::UpdateProfile { full_name } => account::update_profile(app, full_name).await,
+        PendingAction::PublishGpsLocation => today::publish_gps_location(app).await,
+        PendingAction::Locate => today::locate(app).await,
+        PendingAction::RefreshMessages => messages::refresh_messages(app).await,
+        PendingAction::LoadMessageThread { friend_id } => {
+            messages::load_message_thread(app, friend_id).await
+        }
+        PendingAction::LoadOlderMessages { friend_id } => {
+            messages::load_older_messages(app, friend_id).await
+        }
+        PendingAction::SendMessage { friend_id, text } => {
+            messages::send_message(app, restore_draft, friend_id, text).await
+        }
+        PendingAction::ExportGpx { name } => geo::export_gpx(app, name).await,
+        PendingAction::DownloadTilePack {
+            center_lat,
+            center_lon,
+            zoom,
+        } => geo::download_tile_pack(app, center_lat, center_lon, zoom).await,
+        PendingAction::RefreshAll => today::refresh_all(app).await,
+        PendingAction::CheckForUpdates => system::check_for_updates(app).await,
+        PendingAction::RefreshSessions => account::refresh_sessions(app).await,
+        PendingAction::RevokeSession { id, current } => {
+            account::revoke_session(app, id, current).await
+        }
+        PendingAction::LogoutAll => account::logout_all(app).await,
+        PendingAction::DeleteAccount { confirm, password } => {
+            account::delete_account(app, confirm, password).await
+        }
+        PendingAction::SubmitDiagnostic { category, message } => {
+            system::submit_diagnostic(app, category, message).await
+        }
+        PendingAction::KioskResolveToken { token } => kiosk::kiosk_resolve_token(app, token).await,
+        PendingAction::KioskSubmitCheckIn { request } => {
+            kiosk::kiosk_submit_check_in(app, request).await
+        }
+        PendingAction::AdminLoadOverview => admin::admin_load_overview(app).await,
+        PendingAction::AdminLoadUsers => admin::admin_load_users(app).await,
+        PendingAction::AdminLoadAudit => admin::admin_load_audit(app).await,
+        PendingAction::AdminLoadDiagnostics { status } => {
+            admin::admin_load_diagnostics(app, status).await
+        }
+        PendingAction::AdminUpdateUser {
+            id,
+            role,
+            is_active,
+            must_change_password,
+        } => admin::admin_update_user(app, id, role, is_active, must_change_password).await,
+        PendingAction::AdminDeleteUser { id } => admin::admin_delete_user(app, id).await,
+        PendingAction::AdminResetPassword {
+            id,
+            password,
+            reset_mfa,
+        } => admin::admin_reset_password(app, id, password, reset_mfa).await,
+        PendingAction::AdminCreateUser {
+            email,
+            full_name,
+            role,
+            password,
+        } => admin::admin_create_user(app, email, full_name, role, password).await,
+        PendingAction::AdminUpdateReport { id, status } => {
+            admin::admin_update_report(app, id, status).await
+        }
+    }
+}

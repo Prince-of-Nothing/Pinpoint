@@ -1,0 +1,79 @@
+\chapter{Maps, search, routing and offline use}\label{ch:maps}
+
+Maps are the surface on which users see their friends, so they are the most visible part of Pinpoint. They also carry three risks that the rest of the report treats seriously: map data is licensed and its use is governed by a tile policy, a map provider can see the requester's address, and a map pack downloaded over the network is code-adjacent data that a device trusts. This chapter describes how the map stack is put together, what it sends and to whom, and what has been checked. It answers part of RQ2 and RQ4.
+
+\section{Online map and basemaps}
+
+The web client uses MapLibre GL JS \cite{maplibre}, vendored into the repository so that no content delivery network is needed. The default view is an offline-capable map that draws the friends' pins and the user's own position. Three online basemap layers are optional and off by default: Streets from OpenFreeMap, Satellite from the EOX Sentinel-2 cloudless 2016 layer under CC BY 4.0, and Terrain from Terrain Tiles on AWS open data. When a layer is on, the browser loads its images directly from that provider, which sees the requester's IP address and the tile coordinates of the visible area. None of them receives account data, friend pins, shares or notes. The content security policy admits exactly these hosts for images and fetches. The three-dimensional buildings use the vector tiles already loaded and make no extra request.
+
+Production deployments are expected to use a self-hosted tile source. The variable \code{PINPOINT\_TILE\_URL} points the server at one, and the security architecture document lists the public fallback as demonstration-only. The OpenStreetMap Foundation's tile usage policy \cite{osmtilepolicy} forbids bulk use of its public servers, and the continuous-integration job searches the code for references to the forbidden host.
+
+\section{Search and geocoding}
+
+Place search has two paths. Online search uses Nominatim, and the desktop client throttles it to one request per second, as the Nominatim policy asks. The server proxies search and reverse geocoding with a cap of 60 requests a minute, and the security architecture lists the other caps: tiles 1,200 a minute and routes 120 a minute. The OpenStreetMap queries contain only what the user typed, the chosen route endpoints or the centre of the visible map. Friend coordinates are never sent, as the privacy note and ADR-0011 require.
+
+Offline place search uses an SQLite database with the FTS5 full-text extension \cite{sqlitefts5}, opened on the device. The module \file{src/offline\_search.rs} reads the installed index. A search fixture, \file{web/map/\allowbreak fixtures/balti-search.sqlite}, is tracked in git. The publish-readiness threat model listed it as a finding (F-16), because a tracked binary file needs a check for sensitive content, and the release notes list the tracked fixture as issue \#709, which is still open.
+
+\section{Routing}
+
+Routing exists in two forms, and the difference is a design point that the documents describe inconsistently.
+
+\begin{description}[leftmargin=3.2cm,style=nextline]
+  \item[Online routing] The desktop and web clients use the OSRM service for drive, walk and bike routes, with walk and bike available when a self-hosted instance is configured. The endpoints are the ones the user chose. Friend coordinates are not sent.
+  \item[Offline routing] The on-device router is the Rust crate in \file{tools/native-router}. It runs A* \cite{hart1968formal} over a local OpenStreetMap graph, with road names and manoeuvres, and it has no HTTP client and no online fallback. A compressed routing graph is downloaded and decompressed with \code{flate2}, using its pure Rust backend so that the code cross-compiles to Android and iOS.
+\end{description}
+
+ADR-0020, titled ``Hybrid MapLibre Offline Maps (PMTiles + SQLite FTS5 + Valhalla)'', is still marked Proposed. It names Valhalla \cite{valhalla} for offline routing. The code uses the native A* crate instead. The architecture chapter records this as a documentation drift. The honest reading is that the offline design has moved from the proposed ADR to a different engine, and the ADR should be superseded to say so. The report does not judge which engine is better; it records that the decision record and the code disagree.
+
+The routing evidence is an end-to-end run. In the November functional run, a route from a friend's position to a place of interest was computed as 67.3 km in 1 hour 3 minutes, with a route preview. The turn-by-turn banner advanced through the manoeuvres, and exiting navigation cleared it. Release 4.0.0 changed the offline recalculation so that stops already passed are dropped, which stops the route doubling back. The native routing module has unit tests for maneuver advancement, and the web tests cover the route interface.
+
+\section{Offline packs and the catalogue}
+
+Offline use relies on packs: a pack is a region's map data, served locally. The release notes and the design documents describe a region catalogue, a signed manifest, SHA-256 checks on each pack, and an installer. The November run did not download a pack, because the download is 220 MB and was not approved for the test, so the offline pack path is evidenced by unit tests and not by a full run.
+
+The catalogue is the first line of defence for packs. Until release 4.0.0 it was unsigned, and the publish-readiness threat model rated that a medium risk (F-8). The catalogue is now signed with Ed25519 \cite{bernstein2012ed25519}, and a remote catalogue is used only with a valid signature at \file{catalog.json.sig}, under a public key pinned in the application. The design has one important operational consequence. Until the owner publishes a signed catalogue, the application uses the bundled catalogue, so the protection applies from the first signed release. The signing steps and the key ceremony are described in \file{docs/offline/catalog-security.md}.
+
+The installer also checks each pack's hash. A hash check protects against corruption and against a pack that does not match the catalogue, but it does not protect against a catalogue that was itself altered. That is why the catalogue signature exists, and why the two controls are described together in Chapter~\ref{ch:security}.
+
+\section{The loopback map server}
+
+The desktop and Android clients run a small HTTP server on \code{127.0.0.1} to serve map tiles and packs to the embedded map view. The server supports HTTP range requests, which PMTiles needs, and it streams large files without reading them into memory. The source describes a 93 MB pack being streamed back in byte ranges.
+
+A loopback server is reachable by any application on the same device, so the publish-readiness threat model rated its unauthenticated write routes as a medium risk (F-7). Those routes include a pack download and, on Android, a pack deletion. Release 3.1.0 added a per-launch token for map writes, and the release notes record F-7 as addressed. The report did not check the token's strength or its handling on Android, so that statement is taken from the release notes.
+
+The map server also serves the map pages to the native map window, which is an opt-in feature built with the \code{map-webview} flag. The window uses WebView2 on Windows, WebKitGTK on Linux and WKWebView on macOS. If the platform WebView is missing, the application opens the same loopback URL in the system browser.
+
+\section{Attribution and licence}
+
+OpenStreetMap data is licensed under the ODbL \cite{odbl}, which requires attribution, and the attribution must be visible wherever the data is shown. Release 4.0.0 fixed a defect in which the copyright sign in the attribution header broke every tile response, because the newer HTTP library refuses that character in a header value. The attribution header is now ASCII, and the JSON attribution still carries the sign. This is a small defect, but it shows that a standards-compliant attribution has to be tested through the server, not only in the page.
+
+\section{What has been evidenced}
+
+Table~\ref{tab:maps-evidence} separates the evidence for the map features. The grade column is a plain judgement about the strength of the evidence, not a measure of quality.
+
+\begin{table}[H]
+\centering
+\caption{Evidence for map and routing features}\label{tab:maps-evidence}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{2.6cm}@{}}
+\toprule
+Feature & Evidence & Strength \\
+\midrule
+Online search and place card & End-to-end run, two results, place card opened & Run, November 2026 \\
+Online route and preview & End-to-end run, 67.3 km, 1 h 3 min & Run, November 2026 \\
+Turn-by-turn banner & End-to-end run, banner advanced and cleared & Run, November 2026 \\
+Offline route recalculation & Release 4.0.0 notes; unit tests in the native router & Tests only \\
+Offline place search & Tests on the installed index; fixture tracked in git & Tests only \\
+Offline pack download (220 MB) & Not run; not approved for the test & Not evidenced \\
+Basemap tiles from an online source & Not verified; no online tile source was available & Not evidenced \\
+Signed catalogue & Code and documentation; key ceremony owner-only & Tests and documents \\
+Loopback write token & Release 3.1.0 notes & Release note only \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The table shows that the core search and route features have a real run behind them, while the offline pack path and the online basemap have not been exercised end to end. Both are required for the product to be as described in the README, so they belong in the list of items to verify before publication.
+
+\section{Summary}
+
+The map stack is designed around the consent model. The online layers are optional and disclosed, the search and routing requests carry only what the user chose, the offline catalogue is signed, and the loopback server has a token for writes. The design has two weaknesses that the report records. The offline routing decision is recorded in an ADR that disagrees with the code, and the offline pack path has not been run from download to use.

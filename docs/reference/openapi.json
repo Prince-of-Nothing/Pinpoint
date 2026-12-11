@@ -1,0 +1,3632 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Pinpoint API",
+    "version": "4.0.0",
+    "description": "The HTTP API of the Pinpoint server, generated from the routes the server registers. Signed-in calls use the session cookie (`session_id`, or `__Host-pinpoint_session` over HTTPS). Requests that change data also send the `X-CSRF-Token` header that the sign-in response returned. Every error uses the envelope `{\"error\": {\"code\": ..., \"message\": ...}}`; a body over 1 MiB is refused with 413 and a request over 30 seconds with 408 in that envelope. Response bodies are described only as JSON objects: the handler is the reference for their fields."
+  },
+  "paths": {
+    "/api/v1/admin/audit": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "List audit",
+        "operationId": "get_api_v1_admin_audit",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/diagnostics": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "List reports",
+        "operationId": "get_api_v1_admin_diagnostics",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/diagnostics/{id}": {
+      "patch": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Update report",
+        "operationId": "patch_api_v1_admin_diagnostics_id",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/overview": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Overview",
+        "operationId": "get_api_v1_admin_overview",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "List users",
+        "operationId": "get_api_v1_admin_users",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}": {
+      "patch": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Update user",
+        "operationId": "patch_api_v1_admin_users_id",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "type": "string"
+                  },
+                  "is_active": {
+                    "type": "boolean"
+                  },
+                  "must_change_password": {
+                    "type": "boolean"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Delete user",
+        "operationId": "delete_api_v1_admin_users_id",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/password": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Reset password",
+        "operationId": "post_api_v1_admin_users_id_password",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  },
+                  "reset_mfa": {
+                    "type": "boolean"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/anonymous": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Anonymous",
+        "operationId": "post_api_v1_auth_anonymous",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "device_name": {
+                    "type": "string"
+                  },
+                  "public_key": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/anonymous/recover": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Anonymous recover",
+        "operationId": "post_api_v1_auth_anonymous_recover",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "recovery_code": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/email/change": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Request change",
+        "operationId": "post_api_v1_auth_email_change",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "new_email": {
+                    "type": "string"
+                  },
+                  "current_password": {
+                    "type": "string"
+                  },
+                  "totp_code": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      },
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Pending change",
+        "operationId": "get_api_v1_auth_email_change",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Cancel change",
+        "operationId": "delete_api_v1_auth_email_change",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/email/confirm": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Confirm change",
+        "operationId": "post_api_v1_auth_email_confirm",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Login",
+        "operationId": "post_api_v1_auth_login",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "totp": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Logout",
+        "operationId": "post_api_v1_auth_logout",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/logout-all": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Logout all",
+        "operationId": "post_api_v1_auth_logout_all",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Me",
+        "operationId": "get_api_v1_auth_me",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/disable": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Mfa disable",
+        "operationId": "post_api_v1_auth_mfa_disable",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/enroll": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Mfa enroll",
+        "operationId": "post_api_v1_auth_mfa_enroll",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "current_password"
+                ],
+                "properties": {
+                  "current_password": {
+                    "type": "string",
+                    "description": "The account password. The server checks it under the password attempt limit before it starts a new second factor. An account with no password gets 400 NO_PASSWORD."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/password/reset/request": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Password reset request",
+        "operationId": "post_api_v1_auth_password_reset_request",
+        "responses": {
+          "202": {
+            "description": "Accepted. The same answer whether or not the address has an account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/password/reset/confirm": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Password reset confirm",
+        "operationId": "post_api_v1_auth_password_reset_confirm",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "new_password": {
+                    "type": "string"
+                  },
+                  "confirm_password": {
+                    "type": "string"
+                  },
+                  "totp_code": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/mfa/status": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Mfa status",
+        "operationId": "get_api_v1_auth_mfa_status",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/verify": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Mfa verify",
+        "operationId": "post_api_v1_auth_mfa_verify",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/oauth/{provider}/callback": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Callback",
+        "operationId": "get_api_v1_auth_oauth_provider_callback",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "security": []
+      }
+    },
+    "/api/v1/auth/oauth/{provider}/start": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Start",
+        "operationId": "get_api_v1_auth_oauth_provider_start",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": []
+      }
+    },
+    "/api/v1/auth/password/change": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Change password",
+        "operationId": "post_api_v1_auth_password_change",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "new_password": {
+                    "type": "string"
+                  },
+                  "current_password": {
+                    "type": "string"
+                  },
+                  "confirm_password": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/password/force-change": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Force change password",
+        "operationId": "post_api_v1_auth_password_force_change",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/providers": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Providers",
+        "operationId": "get_api_v1_auth_providers",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Register",
+        "operationId": "post_api_v1_auth_register",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "full_name": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/session": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Session",
+        "operationId": "post_api_v1_auth_session",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/sessions": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "List sessions",
+        "operationId": "get_api_v1_auth_sessions",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/sessions/{id}": {
+      "delete": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Revoke session",
+        "operationId": "delete_api_v1_auth_sessions_id",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/diagnostics/report": {
+      "post": {
+        "tags": [
+          "Diagnostics"
+        ],
+        "summary": "Submit report",
+        "operationId": "post_api_v1_diagnostics_report",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "category": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "platform": {
+                    "type": "string"
+                  },
+                  "app_version": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/friendships/": {
+      "get": {
+        "tags": [
+          "Friendships"
+        ],
+        "summary": "List friendships",
+        "operationId": "get_api_v1_friendships",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Friendships"
+        ],
+        "summary": "Create friendship",
+        "operationId": "post_api_v1_friendships",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "receiver_username": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/friendships/{id}": {
+      "delete": {
+        "tags": [
+          "Friendships"
+        ],
+        "summary": "Delete friendship",
+        "operationId": "delete_api_v1_friendships_id",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/friendships/{id}/respond": {
+      "post": {
+        "tags": [
+          "Friendships"
+        ],
+        "summary": "Respond friendship",
+        "operationId": "post_api_v1_friendships_id_respond",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/check-ins": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "List check ins",
+        "operationId": "get_api_v1_locations_check_ins",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Create check in",
+        "operationId": "post_api_v1_locations_check_ins",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "latitude": {
+                    "type": "number"
+                  },
+                  "longitude": {
+                    "type": "number"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/check-ins/{id}": {
+      "delete": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Delete check in",
+        "operationId": "delete_api_v1_locations_check_ins_id",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/emergency": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "List emergencies",
+        "operationId": "get_api_v1_locations_emergency",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Trigger emergency",
+        "operationId": "post_api_v1_locations_emergency",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "latitude": {
+                    "type": "number"
+                  },
+                  "longitude": {
+                    "type": "number"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/emergency/{id}": {
+      "patch": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Resolve emergency",
+        "operationId": "patch_api_v1_locations_emergency_id",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "resolved": {
+                    "type": "boolean"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/stream": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Live location signals",
+        "description": "A long-lived text/event-stream (ADR 0030). A `locations` event means friends' locations, shares, friend requests or SOS alerts the caller can see changed, so fetch them again. A `resync` event means signals were missed, so fetch everything. A comment line is sent every 20 seconds to keep the connection open.",
+        "operationId": "get_api_v1_locations_stream",
+        "responses": {
+          "200": {
+            "description": "An open text/event-stream of `locations` and `resync` events.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/friends": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "List friend locations",
+        "operationId": "get_api_v1_locations_friends",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/history": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "List history",
+        "operationId": "get_api_v1_locations_history",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/me": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Get my location",
+        "operationId": "get_api_v1_locations_me",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Publish location",
+        "operationId": "post_api_v1_locations_me",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "latitude": {
+                    "type": "number"
+                  },
+                  "longitude": {
+                    "type": "number"
+                  },
+                  "accuracy": {
+                    "type": "number"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/notes": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "List notes",
+        "operationId": "get_api_v1_locations_notes",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Create note",
+        "operationId": "post_api_v1_locations_notes",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "latitude": {
+                    "type": "number"
+                  },
+                  "longitude": {
+                    "type": "number"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "photo": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/notes/{id}": {
+      "delete": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Delete note",
+        "operationId": "delete_api_v1_locations_notes_id",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/shares": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "List shares",
+        "operationId": "get_api_v1_locations_shares",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Create share",
+        "operationId": "post_api_v1_locations_shares",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "friendship_id": {
+                    "type": "integer"
+                  },
+                  "direction": {
+                    "type": "string"
+                  },
+                  "precision_level": {
+                    "type": "string"
+                  },
+                  "duration_hours": {
+                    "type": "integer"
+                  },
+                  "expires_at": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/shares/{id}": {
+      "patch": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Update share",
+        "operationId": "patch_api_v1_locations_shares_id",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "is_active": {
+                    "type": "boolean"
+                  },
+                  "precision_level": {
+                    "type": "string"
+                  },
+                  "direction": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "expires_at": {
+                    "type": "string"
+                  },
+                  "duration_hours": {
+                    "type": "integer"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Delete share",
+        "operationId": "delete_api_v1_locations_shares_id",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/messages": {
+      "post": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Send",
+        "operationId": "post_api_v1_messages",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendBody"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/messages/conversations": {
+      "get": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Conversations",
+        "operationId": "get_api_v1_messages_conversations",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/messages/key": {
+      "put": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Set key",
+        "operationId": "put_api_v1_messages_key",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/messages/key/{user_id}": {
+      "get": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Get key",
+        "operationId": "get_api_v1_messages_key_user_id",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/messages/read": {
+      "post": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Mark read",
+        "operationId": "post_api_v1_messages_read",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadBody"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/messages/unread": {
+      "get": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Unread",
+        "operationId": "get_api_v1_messages_unread",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/messages/stream": {
+      "get": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Live message signals",
+        "description": "A long-lived text/event-stream (ADR 0030). A `messages` event means the caller's inbox, threads or read state changed, so fetch them again. A `resync` event means signals were missed, so fetch everything. A comment line is sent every 20 seconds to keep the connection open.",
+        "operationId": "get_api_v1_messages_stream",
+        "responses": {
+          "200": {
+            "description": "An open text/event-stream of `messages` and `resync` events.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/messages/{friend_id}": {
+      "get": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Thread",
+        "operationId": "get_api_v1_messages_friend_id",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "friend_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "nullable": true
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "nullable": true
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/services": {
+      "get": {
+        "tags": [
+          "Status"
+        ],
+        "summary": "Json status",
+        "operationId": "get_api_v1_services",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/sync-status": {
+      "get": {
+        "tags": [
+          "Status"
+        ],
+        "summary": "Sync status",
+        "operationId": "get_api_v1_sync_status",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/users/": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "List users",
+        "operationId": "get_api_v1_users",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Create user",
+        "operationId": "post_api_v1_users",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "full_name": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "role": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/lookup": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Lookup user",
+        "operationId": "get_api_v1_users_lookup",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me": {
+      "delete": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Delete me",
+        "operationId": "delete_api_v1_users_me",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "type": "string"
+                  },
+                  "current_password": {
+                    "type": "string"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/search": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Search users",
+        "operationId": "get_api_v1_users_search",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/{id}": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Get user",
+        "operationId": "get_api_v1_users_id",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Update user",
+        "operationId": "patch_api_v1_users_id",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "type": "string"
+                  },
+                  "is_active": {
+                    "type": "boolean"
+                  },
+                  "must_change_password": {
+                    "type": "boolean"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Delete user",
+        "operationId": "delete_api_v1_users_id",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Health",
+        "operationId": "get_health",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
+    "/map/attribution": {
+      "get": {
+        "tags": [
+          "Map"
+        ],
+        "summary": "Attribution",
+        "operationId": "get_map_attribution",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
+    "/map/capabilities": {
+      "get": {
+        "tags": [
+          "Map"
+        ],
+        "summary": "Capabilities",
+        "operationId": "get_map_capabilities",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
+    "/map/catalog": {
+      "get": {
+        "tags": [
+          "Map"
+        ],
+        "summary": "Catalog",
+        "operationId": "get_map_catalog",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
+    "/map/health": {
+      "get": {
+        "tags": [
+          "Map"
+        ],
+        "summary": "Health",
+        "operationId": "get_map_health",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
+    "/map/packs/{pack}/manifest.json": {
+      "get": {
+        "tags": [
+          "Map"
+        ],
+        "summary": "Manifest",
+        "operationId": "get_map_packs_pack_manifest_json",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "pack",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": []
+      }
+    },
+    "/map/packs/{pack}/{file}": {
+      "get": {
+        "tags": [
+          "Map"
+        ],
+        "summary": "Asset",
+        "operationId": "get_map_packs_pack_file",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "pack",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": []
+      }
+    },
+    "/map/reverse": {
+      "get": {
+        "tags": [
+          "Map"
+        ],
+        "summary": "Reverse",
+        "operationId": "get_map_reverse",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "security": []
+      }
+    },
+    "/map/route": {
+      "get": {
+        "tags": [
+          "Map"
+        ],
+        "summary": "Route",
+        "operationId": "get_map_route",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "from_lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "from_lon",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "to_lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "to_lon",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "alternatives",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "via",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "avoid",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "security": []
+      }
+    },
+    "/map/search": {
+      "get": {
+        "tags": [
+          "Map"
+        ],
+        "summary": "Search",
+        "operationId": "get_map_search",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "nullable": true
+            }
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "nullable": true
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "nullable": true
+            }
+          }
+        ],
+        "security": []
+      }
+    },
+    "/map/tiles/{z}/{x}/{y}": {
+      "get": {
+        "tags": [
+          "Map"
+        ],
+        "summary": "Tile",
+        "operationId": "get_map_tiles_z_x_y",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "z",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "x",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "y",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "security": []
+      }
+    },
+    "/offline/packs/{pack}/manifest.json": {
+      "get": {
+        "tags": [
+          "Offline packs"
+        ],
+        "summary": "Manifest",
+        "operationId": "get_offline_packs_pack_manifest_json",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "pack",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": []
+      }
+    },
+    "/offline/packs/{pack}/{file}": {
+      "get": {
+        "tags": [
+          "Offline packs"
+        ],
+        "summary": "Asset",
+        "operationId": "get_offline_packs_pack_file",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "pack",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": []
+      }
+    },
+    "/metrics": {
+      "get": {
+        "tags": [
+          "Operations"
+        ],
+        "summary": "Prometheus metrics",
+        "description": "Counts for this service in Prometheus text format. The endpoint answers 404 unless `PINPOINT_METRICS_TOKEN` is set. Without the right bearer token it answers 401. The body holds counts only, never names, emails or locations.",
+        "operationId": "get_metrics",
+        "responses": {
+          "200": {
+            "description": "Success. Prometheus text exposition, version 0.0.4.",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "metricsToken": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "ReadBody": {
+        "type": "object",
+        "properties": {
+          "friend_id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "friend_id"
+        ]
+      },
+      "SendBody": {
+        "type": "object",
+        "properties": {
+          "recipient_id": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "recipient_id",
+          "message"
+        ]
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "Error envelope. The status says what went wrong: 400, 401, 403, 404, 408, 409, 413, 429 or 500.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "sessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "session_id",
+        "description": "Over HTTPS the cookie is named `__Host-pinpoint_session`."
+      },
+      "csrfToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-CSRF-Token"
+      },
+      "metricsToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The value of `PINPOINT_METRICS_TOKEN`, sent as `Authorization: Bearer <token>`."
+      }
+    }
+  }
+}

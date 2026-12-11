@@ -1,0 +1,2733 @@
+/* Colour, radius, spacing, type, motion and shadow tokens are generated into
+   web/app/tokens.css from design/tokens.json. This file keeps layout-level
+   custom properties only. */
+:root {
+  /* Display face: a heavy sans, not a serif (kept as --serif for existing rules). */
+  --serif: "Segoe UI Variable Display", "SF Pro Display", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding-top: var(--safe-top);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 56px;
+  padding: 0 var(--space-4);
+  border-bottom: 0;
+  background: transparent;
+  position: relative;
+  z-index: 1000;
+}
+
+header h1 {
+  font-family: var(--serif);
+  font-size: var(--type-title);
+  font-weight: 600;
+  margin: 0;
+  letter-spacing: 0.01em;
+}
+
+#session-bar { display: flex; align-items: center; gap: var(--space-3); }
+/* The header shows the public @handle only; the email (or an anonymous
+   account's placeholder address) stays on the Account screen, so it is not
+   on view over the map or in a shared screen. */
+#user-email { display: none; }
+#theme-toggle,
+#logout {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--border);
+  font-weight: 500;
+}
+#theme-toggle:hover,
+#logout:hover { background: var(--panel-2); }
+
+main { max-width: 1100px; margin: var(--space-5) auto; padding: 0 var(--space-4); }
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+h2 { font-size: var(--type-body-lg); margin: 0 0 var(--space-3); }
+
+label { display: block; margin-bottom: var(--space-2); font-size: var(--type-label); color: var(--muted); }
+
+input {
+  display: block;
+  width: 100%;
+  margin-top: var(--space-1);
+  padding: var(--space-3) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--control-border);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: var(--type-body);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
+  outline: none;
+}
+
+/* Buttons: one base for every button, then five variants (primary, secondary, danger,
+   ghost, icon). Legacy classes join a variant's selector list below, so a button looks
+   the same whichever class it carries. Layout classes keep their own rules. */
+button,
+.btn {
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 650;
+  cursor: pointer;
+}
+.btn--primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.btn--ghost { background: transparent; color: var(--accent); border-color: transparent; }
+
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button.secondary,
+.btn--secondary { background: transparent; color: var(--text); border-color: var(--control-border); }
+button:hover { filter: brightness(1.05); }
+
+.row { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: var(--space-4);
+}
+
+.map-card { padding-bottom: var(--space-2); }
+
+.map-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.map {
+  position: relative;
+  width: 100%;
+  height: 420px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  cursor: grab;
+  touch-action: none;
+}
+
+.map:active { cursor: grabbing; }
+
+.tile {
+  position: absolute;
+  width: 256px;
+  height: 256px;
+  user-select: none;
+  pointer-events: none;
+}
+
+.tile-error { display: none; }
+
+.marker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+
+.marker .dot {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-round);
+  background: var(--danger);
+  border: 2px solid var(--scrim);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--danger) 20%, transparent);
+}
+
+.marker .label {
+  margin-top: var(--space-1);
+  font-size: var(--type-caption);
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--scrim) 65%, transparent);
+  padding: 0 var(--space-1);
+  border-radius: 0;
+}
+
+.marker.center .dot {
+  width: 10px;
+  height: 10px;
+  background: var(--accent);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.attribution { font-size: var(--type-caption); color: var(--muted); margin: var(--space-2) 0 0; }
+.attribution a { color: var(--muted); }
+
+.list { list-style: none; padding: 0; margin: 0 0 var(--space-3); }
+
+.list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--type-label);
+}
+
+/* People rows: avatar, name over a one-line status, actions on the right. */
+.list li.person {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+.avatar {
+  --avatar-hue: 30;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--radius-round);
+  background: hsl(var(--avatar-hue) 55% 88%);
+  color: hsl(var(--avatar-hue) 45% 26%);
+  font-size: var(--type-caption);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+[data-theme="dark"] .avatar {
+  background: hsl(var(--avatar-hue) 35% 26%);
+  color: hsl(var(--avatar-hue) 70% 86%);
+}
+.person-text { display: grid; min-width: 0; }
+/* Wrap rather than cut off: the status is the useful part of the row. */
+.person-name,
+.person-status { overflow-wrap: anywhere; }
+.person-name { font-weight: 600; line-height: 1.25; }
+.person-handle { color: var(--muted); font-size: var(--type-caption); font-weight: 400; }
+.person-status { color: var(--muted); font-size: var(--type-caption); }
+.person-actions { display: flex; align-items: center; gap: var(--space-1); }
+.person-actions button { padding: var(--space-1) var(--space-3); font-size: var(--type-caption); }
+.list li.person.incoming {
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.list li.person.share-expired .person-status { color: var(--danger); }
+
+/* "⋯" overflow menu for secondary row actions. */
+.row-menu { position: relative; }
+.row-menu summary {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--type-body-lg);
+  line-height: 1;
+  list-style: none;
+  cursor: pointer;
+}
+.row-menu summary::-webkit-details-marker { display: none; }
+.row-menu[open] summary { background: var(--panel-2); }
+.row-menu-list {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  z-index: 20;
+  display: grid;
+  min-width: 11rem;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.row-menu-list .row-menu-item {
+  padding: var(--space-2) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-weight: 500;
+  text-align: left;
+}
+.row-menu-list .row-menu-item:hover,
+.row-menu-list .row-menu-item:focus-visible { background: var(--panel-2); }
+.row-menu-list .row-menu-item.danger-text { color: var(--danger); }
+
+/* Share my location: one GPS button, coordinates folded away. */
+.publish-gps { width: 100%; padding: var(--space-3) var(--space-4); font-size: var(--type-body); }
+.publish-manual { margin-top: var(--space-2); }
+.publish-card .publish-manual-toggle {
+  padding: var(--space-1) 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  font-size: var(--type-label);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.publish-card .publish-manual-toggle[aria-expanded="true"] { color: var(--text); }
+
+/* Emergency alert: one danger button, a confirmation step, and the alert log. */
+.sos-card { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
+.sos-button { width: 100%; padding: var(--space-3) var(--space-4); font-size: var(--type-body); font-weight: 700; }
+.sos-confirm,
+.sos-manual { margin-top: var(--space-2); }
+.sos-confirm-text { margin: 0 0 var(--space-2); color: var(--danger); font-weight: 600; }
+.sos-confirm-text:focus { outline: none; }
+.sos-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.sos-list .sos-open .person-status,
+.sos-list .sos-open strong { color: var(--danger); }
+
+.badge {
+  font-size: var(--type-caption);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.badge.accepted { color: var(--accent); border-color: var(--accent); }
+.badge.pending { color: var(--accent); border-color: var(--accent); }
+.badge.rejected { color: var(--danger); border-color: var(--danger); }
+
+.muted { color: var(--muted); font-size: var(--type-label); }
+.hidden { display: none !important; }
+/* Two-factor enrolment: the QR code is drawn with a white quiet zone of its own. */
+.mfa-qr:empty { display: none; }
+.mfa-qr svg { display: block; width: 200px; height: 200px; margin: var(--space-2) 0; }
+
+.auth-alt { margin: var(--space-1) 0 var(--space-3); }
+
+.card.warn {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--status-warning) 18%, transparent);
+}
+
+.recovery-code {
+  margin: var(--space-2) 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--status-warning);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--status-warning) 12%, var(--panel));
+  overflow-x: auto;
+}
+
+.recovery-code code {
+  font-size: var(--type-body-lg);
+  letter-spacing: 0.06em;
+  background: transparent;
+  white-space: nowrap;
+}
+
+#status {
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow);
+  font-size: var(--type-label);
+  min-height: 1.5rem;
+  max-width: 90vw;
+}
+
+#status.error { color: var(--danger); border-color: var(--danger); }
+
+.card h3 { margin: var(--space-4) 0 var(--space-2); font-size: var(--type-body); }
+
+.danger-zone {
+  margin-top: var(--space-4);
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+}
+
+.danger-zone summary {
+  cursor: pointer;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.danger-zone p { margin: var(--space-2) 0; }
+
+button.danger,
+.sos-button,
+.btn--danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--accent-ink);
+}
+/* Dark theme: the danger red is light, so its label takes the dark ink. */
+[data-theme="dark"] button.danger { color: var(--accent-ink); }
+
+.crash-banner {
+  position: fixed;
+  bottom: calc(4.5rem + var(--safe-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  width: min(92vw, 520px);
+  background: var(--panel);
+  border: 1px solid var(--status-warning);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--scrim) 35%, transparent);
+}
+
+.crash-banner p { margin: var(--space-1) 0 var(--space-2); }
+
+code { background: var(--panel-2); padding: 0 var(--space-1); border-radius: var(--radius-sm); }
+
+@media (max-width: 600px) {
+  .map { height: 320px; }
+  header { padding: var(--space-2) var(--space-4); }
+}
+
+/* ---------------------------------------------------------------------------
+   v1.1 map-first shell (MapLibre GL JS + PMTiles)
+   --------------------------------------------------------------------------- */
+header { height: 56px; }
+
+.app-shell {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+}
+
+/* Signed in: the map owns the viewport and the header floats over it. */
+body:has(#app-panel:not(.hidden)) > header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: auto;
+  padding: calc(var(--space-2) + var(--safe-top)) var(--space-4) var(--space-2);
+  background: transparent;
+  border-bottom: 0;
+  pointer-events: none;
+}
+body:has(#app-panel:not(.hidden)) > header h1,
+body:has(#app-panel:not(.hidden)) #session-bar {
+  pointer-events: auto;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow);
+}
+
+.app-shell .map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: var(--panel-2);
+}
+
+/* Attribution is mandatory (OSM / OpenMapTiles / ODbL) and always visible. */
+.map-attribution {
+  position: absolute;
+  left: 0.6rem;
+  bottom: calc(7.7rem + var(--safe-bottom));
+  z-index: 800;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--glass);
+  color: var(--muted);
+  font-size: var(--type-caption);
+  line-height: 1.4;
+  pointer-events: auto;
+}
+.map-attribution a { color: var(--text); text-decoration: none; }
+.map-attribution a:hover { color: var(--accent); }
+.map-attribution .sep { margin: 0 var(--space-1); }
+
+/* Opt-in worldwide basemap (drawer settings). */
+.online-map-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 var(--space-2);
+  font-size: var(--type-label);
+}
+.online-map-toggle input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--accent);
+}
+.online-map-note {
+  margin: 0;
+  font-size: var(--type-caption);
+  line-height: 1.4;
+}
+.online-map-error {
+  margin: var(--space-2) 0 0;
+  color: var(--danger);
+  font-size: var(--type-caption);
+  line-height: 1.35;
+}
+
+/* MapLibre controls follow the shell theme. */
+.maplibregl-ctrl-group {
+  background: var(--glass-strong);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+.maplibregl-ctrl-group button + button { border-top-color: var(--border); }
+/* MapLibre ships 29 px controls; keep the touch target at 44 px. */
+.maplibregl-ctrl-group button { width: 44px; height: 44px; }
+[data-theme="dark"] .maplibregl-ctrl button .maplibregl-ctrl-icon { filter: invert(1) hue-rotate(180deg); }
+.maplibregl-ctrl-scale {
+  background: var(--glass);
+  border-color: var(--muted);
+  color: var(--text);
+  font-size: var(--type-caption);
+}
+
+.map-topbar {
+  position: absolute;
+  top: auto;
+  bottom: calc(4.6rem + var(--safe-bottom));
+  left: 1rem;
+  right: 1rem;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  z-index: 900;
+}
+
+.search-form {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  max-width: 560px;
+  align-items: center;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow);
+}
+.search-form input {
+  min-width: 0;
+  min-height: 40px;
+  margin: 0;
+  padding: var(--space-2) var(--space-2);
+  border: 0;
+  background: transparent;
+}
+.search-form input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.icon-btn,
+.btn--icon {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: var(--radius-round);
+  border: 1px solid var(--border);
+  background: var(--glass-strong);
+  color: var(--text);
+  padding: 0;
+  box-shadow: var(--shadow);
+}
+.icon-btn:hover { filter: brightness(1.04); }
+
+/* Icon-only map controls name themselves on pointer hover and keyboard focus.
+   Touch screens get no hover tip; those controls keep their accessible name. */
+@media (hover: hover) and (pointer: fine) {
+  [data-tip] { position: relative; }
+  [data-tip]::after {
+    content: attr(data-tip);
+    position: absolute;
+    top: calc(100% + 0.45rem);
+    left: 50%;
+    z-index: 1400;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: var(--type-caption);
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+    box-shadow: var(--shadow);
+    opacity: 0;
+    transform: translate(-50%, -2px);
+    pointer-events: none;
+    transition: opacity 120ms ease, transform 120ms ease;
+  }
+  [data-tip]:hover::after,
+  [data-tip]:focus-visible::after {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    transition-delay: 300ms;
+  }
+}
+
+.search-results {
+  position: absolute;
+  top: auto;
+  bottom: calc(7.6rem + var(--safe-bottom));
+  left: 1rem;
+  width: min(560px, calc(100% - 2rem));
+  max-height: min(48vh, 420px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  z-index: 900;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow);
+}
+.search-results .result {
+  display: block;
+  width: 100%;
+  padding: var(--space-3) var(--space-3);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-weight: 400;
+  cursor: pointer;
+}
+.search-results .result:last-child { border-bottom: 0; }
+.search-results .result:hover,
+.search-results .result:focus-visible { background: var(--panel-2); }
+.search-results .result .name { display: block; font-weight: 600; }
+.search-results .result .meta { display: block; color: var(--muted); font-size: var(--type-caption); }
+.search-results div.result { cursor: default; }
+.search-results div.result:hover { background: transparent; }
+.search-results .search-error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--danger);
+}
+.search-results .search-retry {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: var(--space-1) var(--space-3);
+}
+
+.side-panel {
+  position: absolute;
+  bottom: calc(4.7rem + var(--safe-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(520px, calc(100% - 2rem));
+  z-index: 900;
+}
+
+/* The floating sheet and the bottom drawer share one base: surface, border, sheet radius,
+   shadow, the padding token and the scroll contract. Position, size and the drawer's own
+   shadow stay with each. */
+.drawer,
+.sheet {
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow);
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.sheet {
+  position: relative;
+  max-height: calc(100dvh - 10rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  margin-bottom: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow);
+}
+.sheet h2 { margin-right: var(--space-5); }
+.sheet-close {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.5rem;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--radius-round);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--type-title);
+  border: 1px solid transparent;
+}
+.sheet-close:hover { color: var(--text); border-color: var(--border); }
+
+/* E2E message thread */
+.message-thread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: min(46vh, 380px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1) 0;
+  margin-bottom: var(--space-2);
+}
+.message-row { display: flex; }
+.message-row.mine { justify-content: flex-end; }
+.message-row.theirs { justify-content: flex-start; }
+.message-bubble {
+  max-width: 82%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--type-label);
+}
+.message-row.mine .message-bubble {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+}
+.message-meta {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: var(--type-caption);
+  opacity: 0.72;
+}
+.message-verify { margin: 0 0 var(--space-2); }
+
+.route-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.route-field input { margin: 0; }
+.route-dot {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-round);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  font-size: var(--type-caption);
+  font-weight: 700;
+}
+.mode-tabs { display: flex; gap: var(--space-1); }
+.mode {
+  padding: var(--space-2) var(--space-3);
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  font-weight: 500;
+}
+.mode.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.mode:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.route-summary { margin: var(--space-2) 0; }
+.route-alternatives { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-2); }
+.route-alternatives button {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--type-caption);
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+}
+.route-alternatives button.active { border-color: var(--accent); color: var(--accent); }
+.route-steps {
+  max-height: 220px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  margin: var(--space-1) 0 var(--space-3);
+  padding-left: var(--space-4);
+  font-size: var(--type-label);
+}
+.route-steps li { margin-bottom: var(--space-1); }
+
+.drawer {
+  position: absolute;
+  top: auto;
+  right: 0;
+  bottom: calc(4.6rem + var(--safe-bottom));
+  left: 0;
+  margin: 0 auto;
+  width: min(640px, 100%);
+  max-height: 72vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0 var(--space-4) var(--space-5);
+  background: var(--glass-strong);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 -18px 44px color-mix(in srgb, var(--ink) 18%, transparent);
+  z-index: 900;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  transition: transform 180ms ease;
+}
+.drawer.dragging { transition: none; animation: none; }
+.drawer.open { animation: sheet-in 180ms ease-out; }
+.drawer.closing {
+  animation: sheet-out 180ms ease-in forwards;
+  pointer-events: none;
+}
+@keyframes sheet-in {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes sheet-out {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(24px); }
+}
+.drawer-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-5) 0 var(--space-3);
+  background: var(--glass-strong);
+  border-bottom: 1px solid var(--border);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.drawer.dragging .drawer-head { cursor: grabbing; }
+.drawer-grab {
+  position: absolute;
+  top: 0.45rem;
+  left: 50%;
+  width: 42px;
+  height: 4px;
+  transform: translateX(-50%);
+  border-radius: var(--radius-pill);
+  background: var(--border);
+}
+.drawer-head h2 {
+  margin: 0 0 0;
+  font-family: var(--serif);
+  font-size: var(--type-title);
+  font-weight: 600;
+}
+.eyebrow {
+  display: block;
+  color: var(--accent);
+  font-size: var(--type-caption);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.drawer .card {
+  margin: 0;
+  padding: var(--space-4) 0;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  backdrop-filter: none;
+  scroll-margin-top: 6rem;
+}
+.drawer .card:last-of-type { border-bottom: 0; }
+.drawer.closed { display: none; }
+
+/* The panel's order is set in the markup, so Tab follows what is on screen. */
+/* One install prompt at a time: while the first-run map card offers the
+   Moldova pack, the panel's banner waits. After "Not now" it shows here. */
+body:has(#map-empty-state:not(.hidden)) #offline-map-banner { display: none; }
+
+/* shortcut: the route sheet is bottom-anchored, so the old top-based drag
+   would stretch it. The collapse button is the control for now; restore drag
+   with a height-aware handler when the sheet gets snap points. */
+#route-drag { pointer-events: none; cursor: default; }
+
+/* The sheet owns the bottom edge; hide the floating search while it is open. */
+body:has(.drawer:is(.open, .closing)) .map-topbar,
+body:has(.drawer:is(.open, .closing)) .category-chips,
+body:has(.side-panel .sheet:not(.hidden)) .map-topbar,
+body:has(.side-panel .sheet:not(.hidden)) .category-chips {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+body:has(.drawer:is(.open, .closing)) > header h1,
+body:has(.drawer:is(.open, .closing)) #session-bar {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+body:has(.search-results:not(.hidden)) .category-chips { display: none; }
+
+/* Bottom tab bar: opaque, 44 px targets, sits above the map and sheet. */
+.tab-bar {
+  position: absolute;
+  left: 50%;
+  bottom: calc(0.5rem + var(--safe-bottom));
+  z-index: 960;
+  display: flex;
+  width: min(560px, calc(100% - 1.5rem));
+  padding: var(--space-1);
+  transform: translateX(-50%);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.tab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-1);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--type-caption);
+  font-weight: 550;
+}
+.tab-icon {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+}
+.tab::after {
+  content: "";
+  width: 18px;
+  height: 2px;
+  border-radius: var(--radius-pill);
+  background: transparent;
+}
+.tab:hover { background: var(--panel-2); color: var(--text); }
+.tab.active { color: var(--pin-self); }
+.tab.active::after { background: currentColor; }
+
+body:has(#login-panel:not(.hidden)) .tab-bar,
+body:has(#recovery-panel:not(.hidden)) .tab-bar { display: none; }
+
+body:has(#app-panel:not(.hidden)) #status { bottom: calc(4.8rem + var(--safe-bottom)); }
+
+/* Markers */
+.pin-friend, .pin-selected, .pin-route-end {
+  background: none;
+  border: 0;
+}
+.pin-friend .pin-dot,
+.pin-selected .pin-dot,
+.pin-route-end .pin-dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-round);
+  background: var(--pin-friend);
+  color: var(--accent-ink);
+  border: 2px solid var(--panel);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 18%, transparent);
+  font-size: var(--type-caption);
+  font-weight: 800;
+}
+.pin-selected .pin-dot {
+  width: 20px;
+  height: 20px;
+  background: var(--accent);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--status-warning) 20%, transparent);
+}
+.pin-route-end .pin-dot.pin-a,
+.pin-route-end .pin-dot.pin-b {
+  width: 24px;
+  height: 24px;
+  background: var(--pin-friend);
+  color: var(--accent-ink);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.pin-route-end .pin-dot.pin-b {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--status-warning) 20%, transparent);
+}
+.pin-friend .pin-label,
+.pin-selected .pin-label {
+  position: absolute;
+  left: 0;
+  top: 15px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--ink) 82%, transparent);
+  color: var(--on-scrim);
+  font-size: var(--type-caption);
+  font-weight: 500;
+}
+
+@media (max-width: 900px) {
+  .drawer {
+    max-height: 78vh;
+    padding: 0 var(--space-4) var(--space-4);
+  }
+  .side-panel { bottom: calc(4.5rem + var(--safe-bottom)); width: calc(100% - 1.5rem); }
+  .sheet { margin: 0; }
+  .search-form { max-width: none; }
+}
+
+.category-chips {
+  position: absolute;
+  top: auto;
+  bottom: calc(7.6rem + var(--safe-bottom));
+  left: 1rem;
+  display: flex;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+  max-width: min(540px, calc(100% - 2rem));
+  z-index: 890;
+}
+.category-chips button {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--glass-strong);
+  color: var(--text);
+  font-size: var(--type-caption);
+  font-weight: 500;
+}
+.category-chips button:hover { border-color: var(--accent); color: var(--accent); }
+
+@media (max-width: 900px) {
+  .category-chips { bottom: calc(7.5rem + var(--safe-bottom)); }
+}
+
+.list .link {
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-weight: 500;
+}
+.list .link:hover { color: var(--accent); }
+.list .mini {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: var(--radius-round);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+}
+.list .mini:hover { color: var(--danger); border-color: var(--danger); }
+
+/* Current-position marker (only after explicit locate / follow) */
+.pin-self { background: none; border: 0; }
+.pin-self .pin-dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-round);
+  background: var(--accent);
+  border: 3px solid var(--on-scrim);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.pin-self .pin-dot::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border-radius: var(--radius-round);
+  border: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  animation: pinpoint-pulse 2.2s ease-out infinite;
+}
+.pin-self .pin-label {
+  position: absolute;
+  left: 0;
+  top: 13px;
+  transform: translateX(-50%);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--scrim) 78%, transparent);
+  color: var(--on-scrim);
+  font-size: var(--type-caption);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.self-accuracy {
+  stroke-dasharray: 4 4;
+}
+@keyframes pinpoint-pulse {
+  0% { transform: scale(0.65); opacity: 0.9; }
+  70% { transform: scale(1.25); opacity: 0; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pin-self .pin-dot::after { animation: none; opacity: 0.35; }
+}
+
+/* Navigation preview banner (works with or without GPS) */
+.nav-banner {
+  position: absolute;
+  top: 4.6rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 950;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: min(620px, calc(100% - 2rem));
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow);
+}
+.nav-next { flex: 1; min-width: 0; }
+.nav-next span { display: block; }
+#nav-step {
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#nav-meta { font-size: var(--type-caption); margin-top: var(--space-1); }
+.nav-banner button { flex: 0 0 auto; padding: var(--space-2) var(--space-3); }
+@media (max-width: 900px) {
+  .nav-banner { top: 4.4rem; }
+}
+
+/* ---------------------------------------------------------------------------
+   Modular admin console
+   --------------------------------------------------------------------------- */
+.admin-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: grid;
+  grid-template-columns: 230px 1fr;
+  background: var(--bg);
+}
+.admin-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-right: 1px solid var(--border);
+  background: var(--panel);
+}
+.admin-brand { font-weight: 800; letter-spacing: 0.02em; margin-bottom: var(--space-3); }
+.admin-brand span { color: var(--accent); }
+.admin-nav-item {
+  display: block;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  font-weight: 500;
+}
+.admin-nav-item:hover { color: var(--text); background: var(--panel-2); }
+.admin-nav-item.active {
+  color: var(--accent);
+  border-color: var(--border);
+  background: var(--panel-2);
+}
+.admin-sidebar #admin-close { margin-top: auto; }
+.admin-main { overflow: auto; padding: var(--space-5) var(--space-5); }
+.admin-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.admin-header h2 { margin: 0; }
+.admin-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+}
+.admin-card {
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+.admin-value { display: block; font-size: var(--type-display); font-weight: 800; color: var(--accent); }
+.admin-label { color: var(--muted); font-size: var(--type-caption); text-transform: uppercase; letter-spacing: 0.04em; }
+.admin-toolbar { display: flex; gap: var(--space-2); margin-bottom: var(--space-3); align-items: center; }
+.admin-toolbar input { margin: 0; max-width: 360px; }
+.admin-toolbar select { margin: 0; max-width: 180px; }
+.admin-create, .admin-reset { margin-bottom: var(--space-4); }
+.admin-create summary, .admin-reset summary { cursor: pointer; color: var(--muted); font-size: var(--type-label); padding: var(--space-1) 0; }
+.admin-create form, .admin-reset form { display: grid; gap: var(--space-2); max-width: 420px; padding: var(--space-2) 0; }
+.admin-create label, .admin-reset label { display: grid; gap: var(--space-1); font-size: var(--type-caption); color: var(--muted); }
+.admin-create input, .admin-create select, .admin-reset input, .admin-reset select { margin: 0; }
+.admin-create button, .admin-reset button { justify-self: start; }
+.admin-reset label.admin-reset-mfa { display: flex; align-items: center; gap: var(--space-2); }
+.admin-reset label.admin-reset-mfa input { width: auto; }
+.admin-report {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-2);
+}
+.admin-report header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-bottom: var(--space-2);
+}
+.admin-report-message {
+  white-space: pre-wrap;
+  margin: var(--space-2) 0 var(--space-2);
+  font-size: var(--type-body);
+}
+.admin-report label { font-size: var(--type-caption); }
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--type-label);
+}
+.admin-table th {
+  text-align: left;
+  color: var(--muted);
+  font-size: var(--type-caption);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: var(--space-2) var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+.admin-table td {
+  padding: var(--space-2) var(--space-2);
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.admin-table td strong { display: block; }
+.admin-table td .muted { display: block; font-size: var(--type-caption); }
+.admin-table select { margin: 0; padding: var(--space-1); }
+.admin-actions { text-align: right; }
+.admin-empty {
+  padding: var(--space-5);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  max-width: 620px;
+}
+.admin-empty h3 { margin-top: 0; }
+#admin-tab { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+
+@media (max-width: 760px) {
+  .admin-overlay { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .admin-sidebar { flex-direction: row; flex-wrap: wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--border); }
+  .admin-brand { margin: 0 auto 0 0; }
+  .admin-nav-item { width: auto; }
+  .admin-sidebar #admin-close { margin: 0; }
+}
+
+.share-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+  color: var(--text);
+}
+.share-toggle input { width: auto; margin: 0; }
+#share-sheet select, #share-sheet #share-label { margin-top: var(--space-1); }
+#share-incoming { margin: var(--space-2) 0 var(--space-3); }
+
+.route-stop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--type-caption);
+  color: var(--muted);
+  padding: var(--space-1) 0;
+}
+.route-avoid {
+  border: 0;
+  padding: 0;
+  margin: var(--space-2) 0;
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.route-avoid legend {
+  color: var(--muted);
+  font-size: var(--type-caption);
+  padding: 0;
+  margin-bottom: var(--space-1);
+}
+.route-avoid label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  color: var(--text);
+  font-size: var(--type-caption);
+}
+.route-avoid input { width: auto; margin: 0; }
+.pin-route-end .pin-dot.pin-stop {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
+  font-size: var(--type-caption);
+}
+
+:root {
+  --map-label-size: 12px;
+  --map-pin-size: 26px;
+}
+
+.pin-friend .pin-dot {
+  width: var(--map-pin-size);
+  height: var(--map-pin-size);
+  font-size: calc(var(--map-pin-size) * 0.28);
+}
+.pin-selected .pin-dot {
+  width: calc(var(--map-pin-size) * 0.77);
+  height: calc(var(--map-pin-size) * 0.77);
+}
+.pin-self .pin-dot {
+  width: calc(var(--map-pin-size) * 0.64);
+  height: calc(var(--map-pin-size) * 0.64);
+}
+.pin-route-end .pin-dot.pin-a,
+.pin-route-end .pin-dot.pin-b,
+.pin-route-end .pin-dot.pin-stop {
+  width: calc(var(--map-pin-size) * 0.92);
+  height: calc(var(--map-pin-size) * 0.92);
+  font-size: calc(var(--map-pin-size) * 0.26);
+}
+.pin-friend .pin-label,
+.pin-selected .pin-label,
+.pin-self .pin-label {
+  font-size: var(--map-label-size);
+}
+
+.route-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 var(--space-1);
+}
+.rp-node {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-round);
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: var(--type-caption);
+  font-weight: 700;
+}
+.rp-node.next {
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.rp-line {
+  flex: 1;
+  height: 2px;
+  background: var(--border);
+}
+.route-next { font-size: var(--type-caption); margin-bottom: var(--space-2); }
+
+#map-label-size, #map-icon-size { padding: 0; background: transparent; }
+
+.saved-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+.saved-filter {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--type-caption);
+  font-weight: 500;
+}
+.saved-filter.active { border-color: var(--accent); color: var(--accent); }
+/* "Leave now" on a saved place: a quiet pill, not a second primary action. */
+.list .go-now {
+  min-height: 32px;
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--type-caption);
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+/* Category heading inside the saved list, shown under "All". */
+.list li.group-label {
+  display: block;
+  padding: var(--space-3) 0 var(--space-1);
+  border: 0;
+  color: var(--muted);
+  font-size: var(--type-caption);
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.sheet-drag {
+  height: 10px;
+  margin: calc(var(--space-2) * -1) var(--space-5) var(--space-1);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  cursor: grab;
+  position: relative;
+}
+.sheet-drag::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  width: 42px;
+  height: 4px;
+  transform: translateX(-50%);
+  border-radius: var(--radius-pill);
+  background: var(--border);
+}
+.sheet-drag:active { cursor: grabbing; }
+.sheet-collapse {
+  position: absolute;
+  top: 0.35rem;
+  right: 2.45rem;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--radius-round);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.sheet-collapse:hover { color: var(--text); border-color: var(--border); }
+.sheet.collapsed .route-field,
+.sheet.collapsed #route-stops,
+.sheet.collapsed #route-add-stop,
+.sheet.collapsed .route-avoid,
+.sheet.collapsed .route-progress,
+.sheet.collapsed #route-next,
+.sheet.collapsed .route-alternatives,
+.sheet.collapsed .route-steps,
+.sheet.collapsed .row { display: none; }
+.sheet.collapsed h2 { margin-bottom: var(--space-1); }
+.rp-node.done {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  opacity: 0.8;
+}
+
+/* Offline map prompt: visible only until the region pack is installed. */
+.offline-map-banner {
+  position: absolute;
+  right: 1rem;
+  bottom: 3.2rem;
+  z-index: 850;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: min(30rem, calc(100% - 2rem));
+  padding: var(--space-3) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--glass-strong);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.offline-map-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--type-caption);
+  line-height: 1.25;
+}
+.offline-map-copy strong { font-size: var(--type-label); }
+.offline-map-copy span { color: var(--muted); }
+.offline-map-banner button { white-space: nowrap; }
+@media (max-width: 600px) {
+  .offline-map-banner {
+    left: 0.6rem;
+    right: 0.6rem;
+    bottom: 2.8rem;
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* Auth: a small map-field panel, then a quiet form. */
+.auth-card {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  max-width: 1040px;
+  min-height: 560px;
+  margin: 4vh auto var(--space-6);
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+}
+
+.auth-brand {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-height: 560px;
+  padding: var(--space-6) var(--space-6);
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 28% 18%, color-mix(in srgb, var(--status-warning) 14%, transparent), transparent 44%),
+    linear-gradient(155deg, var(--panel) 0%, var(--panel-2) 72%);
+}
+
+.auth-brand::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--ink) 6%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--ink) 6%, transparent) 1px, transparent 1px);
+  background-size: 40px 40px;
+  -webkit-mask-image: linear-gradient(to bottom, var(--scrim) 20%, transparent 92%);
+  mask-image: linear-gradient(to bottom, var(--scrim) 20%, transparent 92%);
+}
+
+.auth-brand::after {
+  content: "";
+  position: absolute;
+  top: -150px;
+  right: -150px;
+  width: 380px;
+  height: 380px;
+  border: 1px solid color-mix(in srgb, var(--status-warning) 28%, transparent);
+  border-radius: var(--radius-round);
+  box-shadow:
+    0 0 0 40px color-mix(in srgb, var(--status-warning) 5%, transparent),
+    0 0 0 88px color-mix(in srgb, var(--status-warning) 3%, transparent);
+}
+
+.auth-mark {
+  position: relative;
+  z-index: 1;
+  width: 118px;
+  height: 118px;
+  margin-bottom: auto;
+  color: var(--accent);
+}
+
+.auth-tagline {
+  position: relative;
+  z-index: 1;
+  max-width: 15ch;
+  margin: 0;
+  color: var(--text);
+  font-family: var(--serif);
+  font-size: clamp(1.55rem, 2.5vw, 2.25rem);
+  line-height: 1.12;
+}
+
+.auth-coords {
+  position: relative;
+  z-index: 1;
+  margin: var(--space-2) 0 0;
+  color: var(--accent);
+  font-size: var(--type-caption);
+  font-weight: 650;
+  letter-spacing: 0.08em;
+}
+
+.auth-place {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--type-caption);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: var(--space-6) var(--space-6);
+}
+
+.auth-form h2 {
+  margin: 0 0 var(--space-5);
+  font-family: var(--serif);
+  font-size: var(--type-display);
+  font-weight: 600;
+}
+
+.auth-form label {
+  margin-bottom: var(--space-3);
+  color: var(--muted);
+  font-size: var(--type-caption);
+  letter-spacing: 0.015em;
+}
+
+.auth-form input {
+  height: 46px;
+  background: var(--panel-2);
+}
+
+.auth-form .row {
+  margin-top: var(--space-2);
+  gap: var(--space-2);
+}
+
+.auth-form .row button {
+  min-height: 44px;
+  flex: 1 1 140px;
+}
+
+.auth-form .auth-alt {
+  margin: var(--space-4) 0 var(--space-4);
+}
+
+.auth-form .muted {
+  max-width: 40ch;
+  margin: var(--space-1) 0;
+  font-size: var(--type-caption);
+  line-height: 1.55;
+}
+
+.auth-form .muted a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+
+/* The recovery code is a blocking step: a centred dialog over a scrim. The
+   scrim is the card's own spread shadow, so the markup stays as it was. */
+#recovery-panel {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 1200;
+  width: min(560px, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  transform: translate(-50%, -50%);
+  background: var(--panel);
+  box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--ink) 50%, transparent), var(--shadow);
+}
+.recovery-ack {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-4) 0 0;
+  color: var(--text);
+  font-size: var(--type-label);
+}
+.recovery-ack input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--accent); }
+
+/* Persistent SOS on the map: a round control above the zoom buttons. It opens
+   the Emergency alert card in People; the two-step confirm lives there. */
+.map-sos {
+  position: absolute;
+  right: 1rem;
+  bottom: calc(11.5rem + var(--safe-bottom));
+  z-index: 870;
+  width: 56px;
+  height: 56px;
+  min-height: 56px;
+  padding: 0;
+  border: 2px solid var(--panel);
+  border-radius: var(--radius-pill);
+  background: var(--danger);
+  color: var(--accent-ink);
+  font-size: var(--type-label);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  box-shadow: var(--shadow);
+}
+[data-theme="dark"] .map-sos { color: var(--accent-ink); }
+body:has(.side-panel .sheet:not(.hidden)) .map-sos,
+body:has(#recovery-panel:not(.hidden)) .map-sos { display: none; }
+/* On phones the open panel covers the map, so the control steps aside. */
+@media (max-width: 980px) {
+  body:has(.drawer.open) .map-sos { display: none; }
+}
+/* On phones MapLibre's zoom group rises to 6.6rem, so the SOS control moves to the
+   bottom left, where nothing else sits above the attribution. */
+@media (max-width: 980px) {
+  .map-sos { right: auto; left: 1rem; bottom: calc(7.2rem + var(--safe-bottom)); }
+}
+
+/* Sign-in on wide screens: the form leads on the left, where the eye starts,
+   and the brand panel moves to the right. Phones keep the brand on top. */
+@media (min-width: 801px) {
+  .auth-card { grid-template-columns: 0.95fr 1.05fr; }
+  .auth-form { order: -1; }
+}
+
+@media (max-width: 800px) {
+  .auth-card {
+    grid-template-columns: 1fr;
+    min-height: 0;
+    margin: var(--space-4);
+    border-radius: var(--radius-lg);
+  }
+
+  .auth-brand {
+    min-height: 190px;
+    padding: var(--space-5);
+  }
+
+  .auth-mark {
+    width: 68px;
+    height: 68px;
+    margin-bottom: var(--space-2);
+  }
+
+  .auth-tagline {
+    max-width: 20ch;
+    font-size: var(--type-display);
+  }
+
+  .auth-form {
+    padding: var(--space-5);
+  }
+}
+
+@media (max-width: 480px) {
+  header {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  header h1 {
+    font-size: var(--type-title);
+  }
+
+  .auth-form {
+    padding: var(--space-5);
+  }
+
+  .auth-form h2 {
+    font-size: var(--type-display);
+  }
+}
+
+/* Shared overlay surfaces inherit the light/dark tokens above. */
+#status:empty {
+  display: none;
+}
+
+.rp-node.done {
+  color: var(--accent-ink);
+}
+
+/* Empty first map: a privacy-preserving prompt under the command bar. It must
+   not cover the map: the location dot and friend pins sit underneath it, so
+   only the card itself takes pointer events and the rest stays pannable. */
+.map-empty-state {
+  position: absolute;
+  top: calc(4.5rem + var(--safe-top));
+  left: 0;
+  right: 0;
+  z-index: 800;
+  display: flex;
+  justify-content: center;
+  padding: 0 var(--space-5);
+  pointer-events: none;
+}
+.map-empty-card {
+  pointer-events: auto;
+  width: min(34rem, 100%);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow);
+  /* A compact strip: it sits over the map top and must leave pins readable. */
+  display: grid;
+  gap: var(--space-1) var(--space-2);
+}
+.map-empty-card .eyebrow { display: none; }
+.map-empty-card h2 {
+  font-family: var(--serif);
+  font-size: var(--type-body-lg);
+  font-weight: 600;
+  margin: 0;
+}
+.map-empty-card > p.muted:not(.small) { margin: 0; font-size: var(--type-label); line-height: 1.35; }
+.map-empty-card .row { margin: 0 0 0; flex-wrap: wrap; }
+.map-empty-card .small { margin: 0; font-size: var(--type-caption); line-height: 1.35; }
+
+/* Offline prompt now lives in the side panel, not over the map cards. */
+.drawer .offline-map-banner {
+  position: static;
+  inset: auto;
+  z-index: auto;
+  max-width: none;
+  margin: 0;
+  padding: var(--space-3) var(--space-3);
+  flex-direction: column;
+  align-items: stretch;
+}
+.drawer .offline-map-banner .offline-map-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.drawer .offline-map-banner button { width: 100%; }
+
+/* Today trail */
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+.card-head h2 { margin: 0; }
+.trail-list {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  max-height: 12rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  border-top: 1px solid var(--border);
+}
+.trail-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--type-label);
+}
+.trail-list time { color: var(--muted); white-space: nowrap; }
+.trail-list .coords { color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* Private notes */
+.note-preview {
+  display: block;
+  width: 100%;
+  max-height: 11rem;
+  object-fit: cover;
+  margin: var(--space-2) 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+.notes-list { margin-top: var(--space-3); }
+.notes-list li {
+  display: block;
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border);
+}
+.notes-list summary {
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.notes-list summary::-webkit-details-marker { display: none; }
+.notes-list summary::after { content: "+"; color: var(--accent); font-weight: 700; }
+.notes-list details[open] summary::after { content: "–"; }
+.note-body { margin-top: var(--space-2); color: var(--muted); font-size: var(--type-label); }
+.note-body img {
+  display: block;
+  width: 100%;
+  max-height: 16rem;
+  object-fit: cover;
+  margin-top: var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+.note-actions { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+.note-marker {
+  width: 2.1rem;
+  height: 2.1rem;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-pill) var(--radius-pill) var(--radius-pill) var(--radius-sm);
+  border: 2px solid var(--accent-ink);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: var(--type-body-lg);
+  font-weight: 800;
+  padding: 0;
+  overflow: hidden;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--scrim) 35%, transparent);
+  cursor: pointer;
+}
+.note-marker-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
+}
+.note-marker:hover { filter: brightness(1.08); }
+
+/* Larger, visible targets and focus. */
+button, .button, summary, .icon-btn { min-height: 44px; }
+.icon-btn { width: 44px; height: 44px; }
+a:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+textarea {
+  display: block;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+}
+input[type="file"] {
+  display: block;
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--muted);
+  font: inherit;
+}
+input[type="file"]::file-selector-button {
+  margin-right: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 650;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+@media (max-width: 900px) {
+  .drawer { width: 100%; }
+}
+@media (max-width: 720px) {
+  #user-email { display: none; }
+  #session-bar { gap: var(--space-2); min-width: 0; }
+  #user-handle {
+    max-width: 7.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #session-bar button { padding: var(--space-2) var(--space-3); min-height: 44px; }
+  .drawer {
+    padding: 0 var(--space-4) var(--space-4);
+    border-radius: var(--radius-lg);
+  }
+  .drawer.closed { display: none; }
+}
+
+@media (max-width: 520px) {
+  /* Share sheet: stack the two selects, full-width 44 px controls. */
+  #share-sheet label:not(.share-toggle) { display: block; }
+  #share-sheet label:not(.share-toggle) select,
+  #share-sheet label:not(.share-toggle) input[type="text"] {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    margin-top: var(--space-1);
+  }
+  #share-sheet .row { flex-direction: column; gap: var(--space-2); }
+  #share-sheet .row button { width: 100%; }
+}
+
+/* ---------------------------------------------------------------------------
+   Phone-sized app shell (360-430 px): keep the map-first layout, tighten the
+   floating chrome, and let every bottom surface clear the home indicator.
+   --------------------------------------------------------------------------- */
+@media (max-width: 520px) {
+  #user-handle { display: none; }
+  #user-email { display: none; }
+  #session-bar { flex-wrap: nowrap; }
+  #logout { white-space: nowrap; }
+}
+
+@media (max-width: 480px) {
+  body:has(#app-panel:not(.hidden)) > header {
+    padding: calc(var(--space-2) + var(--safe-top)) var(--space-2) var(--space-2);
+    gap: var(--space-2);
+  }
+  body:has(#app-panel:not(.hidden)) > header h1,
+  body:has(#app-panel:not(.hidden)) #session-bar {
+    padding: var(--space-1) var(--space-3);
+  }
+  body:has(#app-panel:not(.hidden)) #session-bar { gap: var(--space-1); }
+  body:has(#app-panel:not(.hidden)) #session-bar button { padding: var(--space-1) var(--space-2); }
+
+  /* Search row: the pill plus locate and menu fit from 320 px up. */
+  .map-topbar { left: 0.6rem; right: 0.6rem; gap: var(--space-2); }
+  .search-form { padding-left: var(--space-3); }
+  .search-form input { font-size: var(--type-label); }
+
+  /* Empty map prompt: a compact strip, actions wrap, no sideways scroll. */
+  .map-empty-state { padding: 0 var(--space-2); }
+  .map-empty-card { padding: var(--space-3) var(--space-3); border-radius: var(--radius-md); }
+  .map-empty-card .row button { min-height: 2.5rem; }
+
+  /* Drawer header: smaller title, tighter padding, close stays 44 px. */
+  .drawer { padding: 0 var(--space-3) var(--space-4); }
+  .drawer-head { padding: var(--space-4) 0 var(--space-2); gap: var(--space-2); }
+  .drawer-head > div { min-width: 0; }
+  .drawer-head h2 { font-size: var(--type-body-lg); line-height: 1.25; }
+  .drawer-head .eyebrow { font-size: var(--type-caption); }
+  .drawer .card { scroll-margin-top: 4.4rem; }
+
+  /* Login: tighter card, stacked full-width actions. */
+  .auth-card { margin: var(--space-2); border-radius: var(--radius-lg); }
+  .auth-brand { min-height: 150px; padding: var(--space-4) var(--space-4); }
+  .auth-mark { width: 56px; height: 56px; }
+  .auth-tagline { font-size: var(--type-title); }
+  .auth-form { padding: var(--space-4) var(--space-4) var(--space-5); }
+  .auth-form .row { flex-direction: column; gap: var(--space-2); }
+  .auth-form .row button { width: 100%; flex: 1 1 auto; }
+  .auth-form .auth-alt { margin: var(--space-3) 0 var(--space-4); }
+  .auth-form .muted { max-width: none; }
+
+  /* Tab bar: five 48 px targets with icons, clear of the gesture bar. */
+  .tab-bar {
+    width: calc(100% - 1rem);
+    bottom: calc(0.4rem + var(--safe-bottom));
+    border-radius: var(--radius-lg);
+  }
+  .tab { min-height: 48px; padding: var(--space-1) 0; font-size: var(--type-label); }
+}
+
+/* Map options: basemap and layer toggles on the map itself. */
+.map-controls {
+  position: absolute;
+  right: 1rem;
+  bottom: calc(8.4rem + var(--safe-bottom));
+  z-index: 940;
+  display: grid;
+  gap: var(--space-3);
+  width: min(260px, calc(100% - 2rem));
+  padding: var(--space-4) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.map-control-group { display: grid; gap: var(--space-1); }
+.map-control-label {
+  color: var(--muted);
+  font-size: var(--type-caption);
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.map-layer { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--type-label); }
+.map-layer input { width: auto; margin: 0; accent-color: var(--accent); }
+
+/* Map type: three picture-style choices instead of two pale text tabs. */
+.map-controls { width: min(290px, calc(100% - 2rem)); }
+.basemap-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-2);
+}
+.basemap-card {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--type-caption);
+  font-weight: 600;
+  cursor: pointer;
+}
+.basemap-swatch {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border: 2px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-size: cover;
+}
+.basemap-card:hover .basemap-swatch { border-color: var(--muted); }
+.basemap-card.active { color: var(--accent); }
+.basemap-card.active .basemap-swatch {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.basemap-card:focus-visible { outline: none; }
+.basemap-card:focus-visible .basemap-swatch { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Basemap previews: fixed map-style colours, not UI colours. */
+/* illustration:start */
+.basemap-swatch.streets {
+  background:
+    linear-gradient(28deg, transparent 46%, #f4c26b 46% 53%, transparent 53%),
+    linear-gradient(-62deg, transparent 58%, #ffffff 58% 63%, transparent 63%),
+    radial-gradient(circle at 72% 30%, #b9d9a6 0 22%, transparent 23%),
+    #efe9dc;
+}
+.basemap-swatch.satellite {
+  background:
+    linear-gradient(28deg, transparent 47%, rgba(255, 255, 255, 0.55) 47% 51%, transparent 51%),
+    radial-gradient(circle at 25% 30%, #5f7a3d 0 26%, transparent 27%),
+    radial-gradient(circle at 75% 70%, #8b7a4f 0 30%, transparent 31%),
+    linear-gradient(135deg, #3f5a2c, #6b7c45 55%, #4b5c38);
+}
+.basemap-swatch.offline {
+  background:
+    linear-gradient(28deg, transparent 46%, #c9c2b3 46% 53%, transparent 53%),
+    repeating-linear-gradient(-45deg, #e8e4da 0 6px, #f1eee6 6px 12px);
+}
+/* illustration:end */
+
+.map-control-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--type-caption);
+  line-height: 1.4;
+}
+body:has(.drawer:is(.open, .closing)) .map-controls {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Each tab is its own screen: only that screen's cards are rendered. */
+.drawer[data-screen="friends"] .card:not([data-sections~="friends"]),
+.drawer[data-screen="sharing"] .card:not([data-sections~="sharing"]),
+.drawer[data-screen="today"] .card:not([data-sections~="today"]),
+.drawer[data-screen="chats"] .card:not([data-sections~="chats"]),
+.drawer[data-screen="account"] .card:not([data-sections~="account"]) {
+  display: none;
+}
+/* OAuth sign-in buttons: only rendered when a provider is configured. */
+.oauth-buttons {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+.oauth-buttons button { width: 100%; }
+/* ---------------------------------------------------------------------------
+   Desktop map shell
+   Wide screens get a persistent right column for the section cards, with the
+   map filling the rest. Mobile keeps the bottom sheets and floating tab bar.
+   --------------------------------------------------------------------------- */
+@media (min-width: 981px) {
+  body:has(#app-panel:not(.hidden)) > header {
+    background: var(--glass-strong);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .drawer {
+    top: 0;
+    right: auto;
+    bottom: 0;
+    left: 0;
+    width: 380px;
+    max-height: none;
+    padding: 0 var(--space-4) var(--space-5);
+    border: 0;
+    border-right: 1px solid var(--border);
+    border-radius: 0;
+    box-shadow: none;
+    transform: none;
+    animation: none;
+  }
+  .drawer.closing { animation: none; }
+  .drawer-grab { display: none; }
+  .drawer-head {
+    padding-top: var(--space-4);
+    cursor: default;
+    touch-action: auto;
+  }
+  .drawer-head h2 { font-size: var(--type-title); }
+
+  /* The drawer is part of the layout while open: the map and its chrome
+     shrink instead of hiding underneath it. */
+  /* The panel is a left column: the map, its search bar and the tab bar
+     start after it, and the controls and sheets stay on the right edge. */
+  body:has(.drawer.open) .app-shell .map {
+    left: 380px;
+    right: auto;
+    width: calc(100% - 380px);
+  }
+  body:has(.drawer.open) .map-topbar { left: calc(380px + 1rem); }
+  body:has(.drawer.open) .tab-bar {
+    left: 380px;
+    right: 0;
+    width: min(560px, calc(100% - 380px - 2rem));
+  }
+  /* Overlays centred on the map must centre on the visible map, not the
+     window, or their left side ends up under the panel. */
+  body:has(.drawer.open) .map-empty-state { left: 380px; }
+  body:has(.drawer.open) .nav-banner {
+    left: calc(380px + (100% - 380px) / 2);
+    width: min(620px, calc(100% - 380px - 2rem));
+  }
+  body:has(.drawer.open) #status {
+    left: calc(380px + (100% - 380px) / 2);
+    max-width: calc(100% - 380px - 2rem);
+  }
+  /* The search bar sits at the top on desktop; keep the navigation banner
+     below it instead of covering search, locate and the panel toggles. */
+  .nav-banner { top: 4.6rem; }
+  /* Desktop never hides its chrome behind the drawer. */
+  body:has(.drawer.open) .map-topbar,
+  body:has(.drawer.open) .map-controls,
+  body:has(.drawer.open) > header h1,
+  body:has(.drawer.open) #session-bar {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .map-topbar {
+    top: 0.75rem;
+    right: 1rem;
+    bottom: auto;
+  }
+  .search-form { max-width: 560px; }
+  .category-chips {
+    top: 4.6rem;
+    bottom: auto;
+    left: 1rem;
+    max-width: min(560px, calc(100% - 380px - 2rem));
+  }
+  body:has(.drawer.open) .category-chips { left: calc(380px + 1rem); }
+  .map-controls {
+    top: 4.6rem;
+    right: 1rem;
+    bottom: auto;
+  }
+  /* Above the tab bar, not beside it: with satellite and terrain credits the
+     line is too long for the space left of a centred tab bar. */
+  .map-attribution {
+    bottom: 4.9rem;
+    left: 0.75rem;
+    max-width: min(640px, calc(100% - 1.5rem));
+  }
+  body:has(.drawer.open) .map-attribution {
+    left: calc(380px + 0.75rem);
+    max-width: min(640px, calc(100% - 380px - 1.5rem));
+  }
+  .tab-bar {
+    right: 0;
+    left: 0;
+    width: min(560px, calc(100% - 2rem));
+    margin: 0 auto;
+    transform: none;
+  }
+  .side-panel {
+    right: 1rem;
+    bottom: 5.4rem;
+    left: auto;
+    width: 400px;
+    transform: none;
+  }
+}
+/* Keep MapLibre's bottom-right controls clear of the mobile search bar and
+   tab bar; desktop has room at the map edge. */
+@media (max-width: 980px) {
+  .app-shell .maplibregl-ctrl-bottom-right {
+    bottom: calc(9.6rem + var(--safe-bottom));
+  }
+}
+@media (min-width: 981px) {
+  /* Results belong under the top-left search field, not above the tab bar. */
+  .search-results {
+    top: 4.6rem;
+    bottom: auto;
+    left: 1rem;
+  }
+  body:has(.drawer.open) .search-results { left: calc(380px + 1rem); }
+}
+/* Map actions menu (right-click / long-press) and the distance measure HUD. */
+.map-menu {
+  position: absolute;
+  z-index: 1200;
+  display: grid;
+  min-width: 220px;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow);
+}
+.map-menu button {
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-weight: 500;
+}
+.map-menu button:hover,
+.map-menu button:focus-visible {
+  background: var(--panel-2);
+  color: var(--accent);
+}
+.measure-hud {
+  position: absolute;
+  left: 1rem;
+  bottom: calc(8.8rem + var(--safe-bottom));
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow);
+}
+.measure-hud span {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.measure-hud button { padding: var(--space-1) var(--space-3); }
+.measure-dot {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--on-scrim);
+  border-radius: var(--radius-round);
+  background: var(--status-warning);
+  color: var(--status-warning-ink);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--scrim) 35%, transparent);
+  font-size: var(--type-caption);
+  font-weight: 700;
+}
+@media (max-width: 980px) {
+  .map-menu {
+    top: auto;
+    right: 1rem;
+    bottom: calc(9.4rem + var(--safe-bottom));
+    left: 1rem;
+    max-width: 360px;
+    margin: 0 auto;
+  }
+  .measure-hud {
+    right: 1rem;
+    justify-content: space-between;
+  }
+}
+@media (min-width: 981px) {
+  .measure-hud {
+    /* Above the attribution line, which sits just over the tab bar. */
+    bottom: 7rem;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  body:has(.drawer.open) .measure-hud {
+    left: calc(380px + (100% - 380px) / 2);
+  }
+}
+/* Friend name above the precision circle. DOM labels work on the offline
+   style, which has no glyphs for a MapLibre symbol layer. */
+.friend-label {
+  pointer-events: none;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--ink) 82%, transparent);
+  color: var(--on-scrim);
+  white-space: nowrap;
+  font-size: var(--type-caption);
+  font-weight: 600;
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--scrim) 30%, transparent);
+}
+/* ---------------------------------------------------------------------------
+   Search at the top on every width
+   Narrow windows and phones used to stack the search bar above the tab bar,
+   so results, chips and the layers menu opened upwards over the map and the
+   attribution sat on the search field. The bar now sits at the top as
+   on desktop; the bottom keeps only the tab bar, attribution and controls.
+   --------------------------------------------------------------------------- */
+@media (max-width: 980px) {
+  .map-topbar {
+    top: calc(0.75rem + var(--safe-top));
+    bottom: auto;
+  }
+  .search-results,
+  .category-chips,
+  .map-controls {
+    top: calc(4.6rem + var(--safe-top));
+    bottom: auto;
+  }
+  .search-results { max-height: min(50vh, 420px); }
+  .map-attribution { bottom: calc(4.7rem + var(--safe-bottom)); }
+  .app-shell .maplibregl-ctrl-bottom-right { bottom: calc(6.6rem + var(--safe-bottom)); }
+  .measure-hud,
+  .map-menu { bottom: calc(5.2rem + var(--safe-bottom)); }
+  .nav-banner { top: calc(4.6rem + var(--safe-top)); }
+}
+
+/* ---------------------------------------------------------------------------
+   Visual identity
+   Limestone surfaces, Codru ink, Sunflower for "shared right now" only.
+   Two shapes: pills for anything you press, 14 px for sheets and cards.
+   Sentence case throughout: no tracked-out capitals, no eyebrow labels.
+   --------------------------------------------------------------------------- */
+.icon-btn { border-radius: var(--radius-pill); }
+button { padding: var(--space-2) var(--space-4); font-weight: 600; }
+button.secondary { background: var(--panel); }
+button:focus-visible,
+.icon-btn:focus-visible,
+summary:focus-visible,
+.tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+input,
+select,
+textarea { border-radius: var(--radius-md); }
+
+.card,
+.sheet,
+.map-empty-card,
+.search-results,
+.map-controls,
+.row-menu-list { border-radius: var(--radius-sheet); }
+
+/* Headings: one heavy sans, slightly tight, no serif. */
+header h1,
+.drawer-head h2,
+.map-empty-card h2 {
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+header h1 {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--type-body-lg);
+}
+/* The mark: a pin seen from above, in Codru. */
+header h1::before {
+  content: "";
+  width: 0.62rem;
+  height: 0.62rem;
+  border: 0.2rem solid var(--accent);
+  border-radius: var(--radius-round);
+}
+.drawer-head h2 { font-size: var(--type-title); }
+.drawer .card h2 { font-size: var(--type-body-lg); font-weight: 700; }
+
+/* No eyebrow labels: the screen title says where you are. */
+.eyebrow { display: none; }
+
+/* Labels stay in sentence case. */
+.badge,
+.admin-label,
+.admin-table th,
+.map-control-label {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.map-control-label { font-size: var(--type-caption); font-weight: 700; color: var(--text); }
+.badge { font-size: var(--type-caption); }
+
+/* The active tab is ink on a pale ground; Sunflower stays reserved. */
+.tab.active { color: var(--accent); background: var(--panel-2); }
+
+/* Unread count on the Chats tab: a count pill over the icon. */
+.tab { position: relative; }
+.tab-badge {
+  position: absolute;
+  top: 0.15rem;
+  left: calc(50% + 0.45rem);
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: var(--type-caption);
+  font-weight: 700;
+  line-height: 1.15rem;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--panel);
+}
+.tab.active::after { background: var(--accent); }
+
+/* Sign-in brand panel: the one bold surface. Codru green with the grid and
+   rings redrawn as faint limestone contours. */
+.auth-brand {
+  color: var(--brand-ink);
+  background: linear-gradient(160deg, var(--brand-start) 0%, var(--brand-mid) 58%, var(--brand-end) 100%);
+}
+.auth-brand::before {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--brand-ink) 7%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--brand-ink) 7%, transparent) 1px, transparent 1px);
+}
+.auth-brand::after {
+  border-color: color-mix(in srgb, var(--brand-ink) 24%, transparent);
+  box-shadow:
+    0 0 0 40px color-mix(in srgb, var(--brand-ink) 5%, transparent),
+    0 0 0 88px color-mix(in srgb, var(--brand-ink) 3%, transparent);
+}
+.auth-mark { color: var(--brand-ink); }
+.auth-tagline {
+  color: var(--brand-ink);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.auth-coords,
+.auth-place { color: color-mix(in srgb, var(--brand-ink) 78%, transparent); }
+
+/* ---------------------------------------------------------------------------
+   Command bar
+   Signed in, the page is the map plus one bar: the Pinpoint mark, search,
+   locate, panels, layers and an avatar menu for account, theme and sign-out.
+   The header (brand and session pill) only shows on the sign-in screen.
+   --------------------------------------------------------------------------- */
+body:has(#app-panel:not(.hidden)) > header { display: none; }
+
+.search-mark {
+  flex: none;
+  width: 0.62rem;
+  height: 0.62rem;
+  margin-right: var(--space-1);
+  border: 0.2rem solid var(--accent);
+  border-radius: var(--radius-round);
+}
+.search-form { padding-left: var(--space-3); }
+
+.account-menu { position: relative; flex: none; }
+.account-menu > summary { list-style: none; cursor: pointer; }
+.account-menu > summary::-webkit-details-marker { display: none; }
+.account-button { padding: 0; }
+.account-button .avatar { width: 2.1rem; height: 2.1rem; font-size: var(--type-caption); }
+.account-menu[open] > .account-button { outline: 2px solid var(--accent); outline-offset: 2px; }
+.account-menu-panel {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 1300;
+  display: grid;
+  min-width: 14rem;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sheet);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.account-menu-who {
+  display: grid;
+  margin: var(--space-1) var(--space-2) var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border);
+  font-weight: 700;
+}
+.account-menu-panel .account-menu-item {
+  padding: var(--space-2) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-weight: 500;
+  text-align: left;
+}
+.account-menu-panel .account-menu-item:hover,
+.account-menu-panel .account-menu-item:focus-visible { background: var(--panel-2); }
+.account-menu-panel .account-menu-item.danger-text,
+.account-menu-panel #logout { color: var(--danger); }
+.account-menu-panel .account-menu-item.hidden { display: none; }
+/* Phones: the tab bar already opens every panel, so the panels button goes
+   and the remaining controls tighten to leave the search field room to read. */
+@media (max-width: 600px) {
+  .map-topbar { gap: var(--space-1); }
+  .map-topbar #drawer-toggle { display: none; }
+  .map-topbar .icon-btn { width: 40px; height: 40px; }
+  .account-button .avatar { width: 1.9rem; height: 1.9rem; }
+  .search-form .icon-btn { width: 44px; height: 44px; box-shadow: none; }
+}
+
+/* ---------------------------------------------------------------------------
+   Sharing with you
+   The people whose location you can see, on the map itself. A Sunflower ring
+   means updated in the last 15 minutes; Lichen means older. The one motion:
+   a single ring pulse when a friend's location changes.
+   --------------------------------------------------------------------------- */
+.live-strip {
+  position: absolute;
+  bottom: calc(6.4rem + var(--safe-bottom));
+  left: 0.75rem;
+  z-index: 850;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: calc(100% - 5.75rem);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow);
+}
+.live-strip-title {
+  margin: 0;
+  font-size: var(--type-caption);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.live-strip-list {
+  display: flex;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.live-strip-list::-webkit-scrollbar { display: none; }
+.live-strip .live-person {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1;
+}
+.live-strip .live-person:hover { background: var(--panel-2); }
+.live-person .avatar {
+  width: 2.1rem;
+  height: 2.1rem;
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--muted);
+}
+.live-person.is-live { color: var(--text); }
+.live-person.is-live .avatar { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--live); }
+.live-person.is-sos { color: var(--text); }
+.live-person.is-sos .avatar { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--danger); }
+.live-person.pulse .avatar { animation: live-pulse 1.4s ease-out 1; }
+@keyframes live-pulse {
+  0% { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--live), 0 0 0 4px color-mix(in srgb, var(--live) 55%, transparent); }
+  100% { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--live), 0 0 0 18px color-mix(in srgb, var(--live) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-person.pulse .avatar { animation: none; }
+}
+@media (min-width: 981px) {
+  .live-strip { bottom: 6.6rem; }
+  body:has(.drawer.open) .live-strip {
+    left: calc(380px + 0.75rem);
+    max-width: calc(100% - 380px - 5.75rem);
+  }
+}
+/* Phones: give way to the drawer, sheets and the measure tool. */
+@media (max-width: 980px) {
+  body:has(.drawer:is(.open, .closing)) .live-strip,
+  body:has(.side-panel .sheet:not(.hidden)) .live-strip,
+  body:has(#measure-hud:not(.hidden)) .live-strip { display: none; }
+}
+
+/* Account → Server */
+.server-error { margin: 0 0 var(--space-2); color: var(--danger); font-size: var(--type-label); }
+.server-recent li { justify-content: space-between; }
+/* Account → Services: what the app can reach right now. */
+.services-list li.service {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+}
+.service-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-top: var(--space-1);
+  border-radius: var(--radius-round);
+  background: var(--muted);
+}
+.service-ok .service-dot { background: var(--accent); }
+.service-down .service-dot { background: var(--danger); }
+.service-text { display: grid; gap: 0; min-width: 0; overflow-wrap: anywhere; }
+.search-results .search-source { font-size: var(--type-caption); }

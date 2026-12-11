@@ -1,0 +1,4 @@
+Version 3.1.1
+* Sign-in works again when an old session cookie is still in the browser.
+* A location fix that times out is retried once with a coarser fix, so Locate me still works.
+* The People tab counts friend requests waiting for your answer.

@@ -4145,7 +4145,7 @@ dependencies = [
  "anyhow",
  "argon2",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "crypto-common 0.1.7",
  "ed25519-dalek",

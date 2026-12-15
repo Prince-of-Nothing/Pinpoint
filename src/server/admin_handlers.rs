@@ -183,8 +183,7 @@ pub async fn update_user(
     }
     let is_active = body.get("is_active").and_then(Value::as_bool);
     let must_change = body.get("must_change_password").and_then(Value::as_bool);
-    // The values before the change are kept, so a change the database refuses can be undone.
-    let (before, after) = {
+    let changes = {
         let mut store = state
             .store
             .lock()
@@ -192,7 +191,9 @@ pub async fn update_user(
         let Some(user) = store.users.iter_mut().find(|u| u.id == id) else {
             return error_envelope("USER_NOT_FOUND", "User not found.");
         };
-        let before = (user.role.clone(), user.is_active, user.must_change_password);
+        let old_role = user.role.clone();
+        let old_active = user.is_active;
+        let old_must_change = user.must_change_password;
         if let Some(role) = role.as_ref() {
             user.role = role.clone();
         }
@@ -202,20 +203,34 @@ pub async fn update_user(
         if let Some(flag) = must_change {
             user.must_change_password = flag;
         }
-        let after = (user.role.clone(), user.is_active, user.must_change_password);
-        (before, after)
+        (
+            old_role != user.role,
+            old_role,
+            user.role.clone(),
+            old_active != user.is_active,
+            old_active,
+            user.is_active,
+            old_must_change != user.must_change_password,
+            user.must_change_password,
+        )
     };
-    if !state.persist().await {
-        restore_user(&state, id, &before);
-        return error_with_status(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "STORAGE_UNAVAILABLE",
-            "The change could not be saved. Try again.",
-        );
+    state.persist().await;
+    let (
+        role_changed,
+        old_role,
+        new_role,
+        active_changed,
+        old_active,
+        new_active,
+        must_change_changed,
+        new_must_change,
+    ) = changes;
+    if active_changed && !new_active {
+        // A disabled account must lose every live session, not just fail the
+        // next login.
+        state.delete_user_sessions(id).await;
     }
-    let (old_role, old_active, old_must_change) = before;
-    let (new_role, new_active, new_must_change) = after;
-    if old_role != new_role {
+    if role_changed {
         record_admin_action(
             &state,
             admin.user_id,
@@ -225,7 +240,7 @@ pub async fn update_user(
         )
         .await;
     }
-    if old_active != new_active {
+    if active_changed {
         record_admin_action(
             &state,
             admin.user_id,
@@ -235,7 +250,7 @@ pub async fn update_user(
         )
         .await;
     }
-    if old_must_change != new_must_change {
+    if must_change_changed {
         record_admin_action(
             &state,
             admin.user_id,
@@ -249,29 +264,7 @@ pub async fn update_user(
         )
         .await;
     }
-    if is_active == Some(false) && !state.delete_user_sessions(id).await {
-        // A disabled account must lose every live session, not just fail the next sign-in.
-        // Disabling again runs the sign-out again, so the admin can retry.
-        return error_with_status(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "SESSIONS_NOT_REVOKED",
-            "The account was disabled, but its sessions could not be signed out. Disable it again to retry.",
-        );
-    }
     (StatusCode::OK, Json(json!({"message": "User updated."}))).into_response()
-}
-
-/// Puts back the values an update changed, after the database refused to save them.
-fn restore_user(state: &AppState, id: i64, before: &(String, bool, bool)) {
-    let mut store = state
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(user) = store.users.iter_mut().find(|u| u.id == id) {
-        user.role = before.0.clone();
-        user.is_active = before.1;
-        user.must_change_password = before.2;
-    }
 }
 
 /// `POST /api/v1/admin/users/:id/password` - issue a temporary password.
@@ -405,69 +398,4 @@ pub async fn delete_user(
     )
     .await;
     (StatusCode::OK, Json(json!({"message": "User deleted."}))).into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::models::User;
-
-    fn person(id: i64, role: &str) -> User {
-        User {
-            id,
-            username: String::new(),
-            account_nonce: String::new(),
-            email: format!("admin-handler-{id}@example.com"),
-            full_name: format!("Admin handler {id}"),
-            role: role.to_string(),
-            is_active: true,
-            must_change_password: false,
-            password_hash: None,
-            totp_secret: None,
-            mfa_enabled: false,
-            mfa_last_step: 0,
-            failed_login_attempts: 0,
-            locked_until: None,
-            auth_method: "email".to_string(),
-            public_key: None,
-            recovery_code_hash: None,
-            identity_subject: None,
-            admin_reset_pending: false,
-        }
-    }
-
-    #[tokio::test]
-    async fn a_change_the_database_refuses_is_undone_and_reported() {
-        let state = AppState::new().with_refusing_database();
-        {
-            let mut store = state.store.lock().unwrap();
-            store.users = vec![person(1, "administrator"), person(2, "resident")];
-            store.next_user_id = 3;
-        }
-        let admin = CurrentUser {
-            user_id: 1,
-            session_id: String::new(),
-            csrf_token: String::new(),
-            mfa_pending: false,
-        };
-        let response = update_user(
-            State(state.clone()),
-            Some(Extension(admin)),
-            Path(2),
-            Json(json!({"role": "admin", "is_active": false})),
-        )
-        .await
-        .into_response();
-        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-        let store = state.store.lock().unwrap();
-        let user = store.users.iter().find(|u| u.id == 2).unwrap();
-        assert_eq!(
-            user.role, "resident",
-            "a role the database refused is not kept"
-        );
-        assert!(
-            user.is_active,
-            "a deactivation the database refused is not kept"
-        );
-    }
 }

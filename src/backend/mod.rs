@@ -26,7 +26,7 @@ pub mod rest;
 use crate::models::{
     AdminAuditEntry, CheckIn, DiagnosticReport, EmergencyAlert, FriendLocation, Friendship,
     LocationPoint, LocationShare, Message, MessageConversation, MessageThread, PlaceNote,
-    SessionInfo, User,
+    SessionInfo, SharedRoute, User,
 };
 use crate::osm::{MapCapabilities, Route, SearchPlace};
 use crate::security::message_crypto::{MessagePublicBundle, SealedMessage};
@@ -141,24 +141,6 @@ pub trait MfaBackend: BackendBounds {
     fn mfa_disable<'a>(&'a self, code: &'a str) -> BackendFuture<'a, ()>;
 }
 
-/// Changing the account's email. A six-digit code goes to the new address first, and the
-/// email changes only after the code is entered. The server answers the same way whether or
-/// not the address already has an account.
-pub trait EmailBackend: BackendBounds {
-    /// The change waiting for its code, if one is live.
-    fn email_change_status(&self) -> BackendFuture<'_, Option<crate::models::EmailChange>>;
-    /// Asks for a code. Needs the current password, and the authenticator code when MFA is on.
-    /// Returns how many seconds the code lasts.
-    fn request_email_change<'a>(
-        &'a self,
-        new_email: &'a str,
-        current_password: &'a str,
-        totp: Option<&'a str>,
-    ) -> BackendFuture<'a, i64>;
-    fn confirm_email_change<'a>(&'a self, code: &'a str) -> BackendFuture<'a, ()>;
-    fn cancel_email_change(&self) -> BackendFuture<'_, ()>;
-}
-
 /// End-to-end encrypted messages; the server only ever sees ciphertext.
 pub trait MessagingBackend: BackendBounds {
     fn publish_message_key<'a>(&'a self, bundle: &'a MessagePublicBundle) -> BackendFuture<'a, ()>;
@@ -217,6 +199,19 @@ pub trait LocationBackend: BackendBounds {
     ) -> BackendFuture<'a, ()>;
     fn delete_share<'a>(&'a self, share_id: i64) -> BackendFuture<'a, ()>;
     fn get_friend_locations<'a>(&'a self) -> BackendFuture<'a, Vec<FriendLocation>>;
+    /// Turn one friend's "also show my routes" switch on or off (exact shares only).
+    fn set_share_route<'a>(&'a self, share_id: i64, on: bool) -> BackendFuture<'a, ()>;
+    /// Start (or replace) the route shown to friends. Returns how many can see it.
+    fn set_shared_route<'a>(
+        &'a self,
+        destination_name: &'a str,
+        destination: (f64, f64),
+        path: &'a [(f64, f64)],
+        duration_s: i64,
+    ) -> BackendFuture<'a, usize>;
+    fn clear_shared_route<'a>(&'a self) -> BackendFuture<'a, ()>;
+    /// The caller's own shared route and the ones friends show them.
+    fn get_shared_routes<'a>(&'a self) -> BackendFuture<'a, Vec<SharedRoute>>;
     fn publish_location<'a>(
         &'a self,
         latitude: f64,
@@ -321,7 +316,6 @@ pub trait Backend:
     SessionBackend
     + DiagnosticsBackend
     + MfaBackend
-    + EmailBackend
     + MessagingBackend
     + FriendsBackend
     + LocationBackend
@@ -337,7 +331,6 @@ impl<T> Backend for T where
     T: SessionBackend
         + DiagnosticsBackend
         + MfaBackend
-        + EmailBackend
         + MessagingBackend
         + FriendsBackend
         + LocationBackend

@@ -5,7 +5,7 @@
 //! - `POST /api/v1/auth/login` → `{csrf_token, user}` + `HttpOnly` session cookie
 //! - `POST /api/v1/auth/register`, `/auth/logout`, `/auth/session`
 //! - `POST /api/v1/auth/password/change`, `/auth/password/force-change`
-//! - `POST|GET|DELETE /api/v1/auth/email/change` (request, pending code, cancel), `POST /auth/email/confirm`
+//! - `POST /api/v1/auth/email/change`, `/auth/email/confirm`
 //! - `GET /api/v1/auth/me`
 //! - `GET /api/v1/users/`, `GET /api/v1/users/{id}`, `PATCH /api/v1/users/{id}`, admin `POST /users/`
 //! - `POST /api/v1/friendships/`, `GET /api/v1/friendships/`, `POST /friendships/{id}/respond`
@@ -24,7 +24,6 @@ mod admin_handlers;
 mod auth_handlers;
 mod diagnostic_handlers;
 mod email_handlers;
-mod password_reset_handlers;
 mod events;
 mod guards;
 mod handlers;
@@ -32,10 +31,10 @@ mod locations_handlers;
 mod logs;
 mod mail;
 mod messages_handlers;
-mod metrics;
 pub mod migrations;
 mod oauth_handlers;
 mod offline_handlers;
+mod route_handlers;
 mod security_events;
 mod shutdown;
 mod state;
@@ -362,11 +361,8 @@ pub async fn security_headers(
     // one person's data to another. Tiles keep their public cache header, and
     // static assets keep their own.
     let path = req.uri().path();
-    let private = path.starts_with("/api/")
-        || matches!(
-            path,
-            "/map/search" | "/map/reverse" | "/map/route" | "/metrics"
-        );
+    let private =
+        path.starts_with("/api/") || matches!(path, "/map/search" | "/map/reverse" | "/map/route");
     let mut res = next.run(req).await;
     let headers = res.headers_mut();
     if private {
@@ -509,21 +505,11 @@ pub fn auth_router() -> Router<AppState> {
         .route("/api/v1/auth/mfa/disable", post(auth_handlers::mfa_disable))
         .route(
             "/api/v1/auth/email/change",
-            post(email_handlers::request_change)
-                .get(email_handlers::pending_change)
-                .delete(email_handlers::cancel_change),
+            post(email_handlers::request_change),
         )
         .route(
             "/api/v1/auth/email/confirm",
             post(email_handlers::confirm_change),
-        )
-        .route(
-            "/api/v1/auth/password/reset/request",
-            post(password_reset_handlers::request_reset),
-        )
-        .route(
-            "/api/v1/auth/password/reset/confirm",
-            post(password_reset_handlers::confirm_reset),
         )
 }
 
@@ -592,8 +578,6 @@ pub fn admin_router() -> Router<AppState> {
             patch(diagnostic_handlers::update_report),
         )
         .route("/api/v1/admin/audit", get(diagnostic_handlers::list_audit))
-        // Token-gated scrape endpoint (404 unless PINPOINT_METRICS_TOKEN is set).
-        .route("/metrics", get(metrics::metrics))
 }
 
 /// Diagnostics ingestion routes. The dedicated `pinpoint-diag` binary mounts
@@ -656,6 +640,11 @@ pub fn locations_router() -> Router<AppState> {
             "/api/v1/locations/friends",
             get(locations_handlers::list_friend_locations),
         )
+        .route(
+            "/api/v1/locations/route",
+            put(route_handlers::set_route).delete(route_handlers::clear_route),
+        )
+        .route("/api/v1/locations/routes", get(route_handlers::list_routes))
         .route(
             "/api/v1/locations/history",
             get(locations_handlers::list_history),

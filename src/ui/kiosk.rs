@@ -25,11 +25,12 @@ impl PinpointAppUI {
                     .strong(),
             );
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 theme::labelled_field(ui, "Share token or check-in code", |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.kiosk.token_input)
-                            .desired_width(280.0),
+                            .margin(crate::ui::theme::FIELD_MARGIN)
+                            .desired_width(280.0_f32.min(ui.available_width())),
                     )
                 });
                 if theme::primary_button(ui, "Resolve Token").clicked() {
@@ -121,6 +122,7 @@ impl PinpointAppUI {
                     theme::labelled_field(ui, "Check-in note (optional)", |ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.kiosk.note_input)
+                                .margin(crate::ui::theme::FIELD_MARGIN)
                                 .hint_text("e.g. Arrived at station")
                                 .char_limit(2000)
                                 .desired_width(320.0),

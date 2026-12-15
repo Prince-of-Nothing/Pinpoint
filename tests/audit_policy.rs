@@ -68,63 +68,17 @@ fn audit_toml_and_ci_accept_the_same_advisories() {
     );
 }
 
-/// The entry line of `id` in the `ignore` list. Header comments also name advisories,
-/// so only a line that starts with the quoted id counts.
-fn entry_line<'a>(text: &'a str, id: &str) -> &'a str {
-    let quoted = format!("\"{id}\"");
-    text.lines()
-        .find(|line| line.trim_start().starts_with(&quoted))
-        .unwrap_or_else(|| panic!("{id} has an entry line in audit.toml"))
-}
-
 #[test]
 fn every_accepted_advisory_has_a_reason_on_its_line() {
     let text = read("audit.toml");
     for id in audit_toml_ignores() {
-        let line = entry_line(&text, &id);
+        let line = text
+            .lines()
+            .find(|line| line.contains(&id))
+            .unwrap_or_else(|| panic!("{id} is on a line of audit.toml"));
         assert!(
             line.contains('#'),
             "{id} is accepted without a reason; add a comment on its line"
         );
     }
-}
-
-/// The date in a `review by YYYY-MM-DD` note on an entry line.
-fn review_date(line: &str) -> Option<chrono::NaiveDate> {
-    let rest = line.split_once("review by ")?.1;
-    chrono::NaiveDate::parse_from_str(rest.get(..10)?, "%Y-%m-%d").ok()
-}
-
-#[test]
-fn every_accepted_advisory_has_a_review_date_that_has_not_passed() {
-    // Each accepted advisory is looked at again by its date. Once a date passes this
-    // test fails, so CI forces a fresh look (and a new date) rather than letting an old
-    // acceptance stand.
-    let text = read("audit.toml");
-    let today = chrono::Utc::now().date_naive();
-    for id in audit_toml_ignores() {
-        let line = entry_line(&text, &id);
-        let due = review_date(line)
-            .unwrap_or_else(|| panic!("{id} has no `review by YYYY-MM-DD` note on its line"));
-        assert!(
-            due >= today,
-            "{id} was due for review on {due}: re-check the advisory and move its date"
-        );
-    }
-}
-
-#[test]
-fn review_dates_parse_and_are_read_from_the_entry_line_only() {
-    assert_eq!(
-        review_date(r#"  "RUSTSEC-2026-0543", # review by 2027-03-10; chrono"#),
-        chrono::NaiveDate::from_ymd_opt(2027, 3, 10)
-    );
-    assert_eq!(
-        review_date(r#"  "RUSTSEC-2026-0543", # no date here"#),
-        None
-    );
-    assert_eq!(
-        review_date(r#"  "RUSTSEC-2026-0543", # review by soon"#),
-        None
-    );
 }

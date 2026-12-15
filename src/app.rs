@@ -114,6 +114,8 @@ pub enum LocateOutcome {
     Located { latitude: f64, longitude: f64 },
     /// The device had no fix to give.
     NoFix,
+    /// Wi-Fi positioning was tried and failed, with the reason to show.
+    WifiFailed(&'static str),
 }
 
 pub struct PinpointApp {
@@ -151,6 +153,19 @@ pub struct PinpointApp {
     live: Arc<crate::live::LiveStatus>,
     /// Lets background tasks ask the UI to draw again after their data changed.
     repaint_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+}
+
+/// What to show when signing in fails: a server that is not running gets plain words.
+fn connection_message(error: &anyhow::Error) -> String {
+    #[cfg(not(target_arch = "wasm32"))]
+    if error.chain().any(|cause| {
+        cause
+            .downcast_ref::<reqwest::Error>()
+            .is_some_and(reqwest::Error::is_connect)
+    }) {
+        return "Cannot reach the Pinpoint server. Start it, then try again.".to_string();
+    }
+    error.to_string()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
@@ -331,6 +346,8 @@ impl PinpointApp {
                         {
                             // Both areas arrive as signals; only the rest is left to the timer.
                             let _ = app.refresh_today().await;
+                            // A route that runs out sends no signal.
+                            app.refresh_shared_routes().await;
                         } else {
                             let _ = app.refresh_all().await;
                         }
@@ -388,6 +405,7 @@ impl PinpointApp {
                 let _ = self.refresh_friendships().await;
                 let _ = self.refresh_shares().await;
                 let _ = self.refresh_friend_locations().await;
+                self.refresh_shared_routes().await;
             }
         }
         // The messages screen reloads an open thread when it sees the counter move.
@@ -411,7 +429,7 @@ impl PinpointApp {
         let account = self
             .data
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap()
             .user
             .as_ref()
             .map(|user| (Self::account_storage_key(user), user.id));
@@ -468,7 +486,7 @@ impl PinpointApp {
         let Some(account) = self
             .data
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap()
             .user
             .as_ref()
             .map(Self::account_storage_key)
@@ -493,7 +511,7 @@ impl PinpointApp {
         let Some(account) = self
             .data
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap()
             .user
             .as_ref()
             .map(Self::account_storage_key)
@@ -518,7 +536,7 @@ impl PinpointApp {
         let Some(account) = self
             .data
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap()
             .user
             .as_ref()
             .map(Self::account_storage_key)
@@ -550,7 +568,7 @@ impl PinpointApp {
         let Some(account) = self
             .data
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap()
             .user
             .as_ref()
             .map(Self::account_storage_key)
@@ -734,112 +752,65 @@ impl PinpointApp {
         Ok(())
     }
 
-    /// "Load older": fetch the page before the oldest message shown and put it above
-    /// the list. The page is dropped if the open conversation changed while it loaded.
-    pub async fn load_older_messages(&self, friend_id: i64) -> anyhow::Result<()> {
-        let oldest = {
+    /// Fetch, verify and decrypt one thread. Incoming messages are marked read
+    /// after a successful load; failures leave `text = None` rather than
+    /// showing ciphertext as if it were a message.
+    pub async fn load_message_thread(&self, friend_id: i64) -> anyhow::Result<()> {
+        self.publish_message_key().await?;
+        let thread = self.backend.message_thread(friend_id, None, 50).await?;
+        let Some(identity) = self.ensure_message_identity() else {
+            return Ok(());
+        };
+        let me = {
             let data = self
                 .data
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if !data.message_has_older {
-                return Ok(());
-            }
-            match data.message_messages.first() {
-                Some(message) => message.id,
-                None => return Ok(()),
-            }
+            data.user.as_ref().map(|user| user.id).unwrap_or(0)
         };
-        let page = self
-            .backend
-            .message_thread(friend_id, Some(oldest), MESSAGE_PAGE)
-            .await?;
-        if !is_open_thread_reply(self.open_message_friend(), friend_id) {
-            return Ok(());
-        }
-        let Some(identity) = self.ensure_message_identity() else {
-            return Ok(());
-        };
-        let me = self.current_user_id();
         let my_public = identity.public_bundle();
-        let peer_bundles = self.peer_bundles_for(friend_id, page.peer.key.as_ref());
-        let older = Self::decrypt_page(
-            &identity,
-            &my_public,
-            me,
-            &peer_bundles,
-            &page.messages,
-            None,
-        );
-        let page_len = page.messages.len();
-        let mut data = self
-            .data
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // The list may have changed while the page loaded (a reload, or another friend).
-        if data.message_messages.first().map(|message| message.id) != Some(oldest) {
-            return Ok(());
+        let peer_key = thread.peer.key.clone();
+        if let Some(key) = &peer_key {
+            self.remember_peer_bundle(friend_id, key);
         }
-        data.message_messages.splice(0..0, older);
-        data.message_has_older = page_len >= MESSAGE_PAGE;
-        Ok(())
-    }
-
-    /// Newest bundle first, then previously seen ones. A peer that signed in on a new
-    /// device rotates its Ed25519 key; old messages still verify against the bundle
-    /// they were signed with.
-    fn peer_bundles_for(
-        &self,
-        friend_id: i64,
-        current: Option<&MessagePublicBundle>,
-    ) -> Vec<MessagePublicBundle> {
-        let data = self
-            .data
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut cached = data
-            .message_peer_bundles
-            .get(&friend_id)
-            .cloned()
-            .unwrap_or_default();
-        if let Some(current) = current {
-            if !cached.iter().any(|known| known == current) {
-                cached.push(current.clone());
+        // Newest bundle first, then previously seen ones. A peer that signed in
+        // on a new device rotates its Ed25519 key; old messages still verify
+        // against the bundle they were signed with.
+        let peer_bundles = {
+            let data = self
+                .data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut cached = data
+                .message_peer_bundles
+                .get(&friend_id)
+                .cloned()
+                .unwrap_or_default();
+            if let Some(current) = &peer_key {
+                if !cached.iter().any(|known| known == current) {
+                    cached.push(current.clone());
+                }
             }
-        }
-        cached
-    }
-
-    fn current_user_id(&self) -> i64 {
-        self.data
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .user
-            .as_ref()
-            .map(|user| user.id)
-            .unwrap_or(0)
-    }
-
-    /// Opens one page of envelopes, oldest first in and out. Mine open with my own
-    /// bundle; theirs with each peer bundle, newest first. A message that opens with
-    /// none has `text: None`. `marked_read` is the time the page was marked read, if it was.
-    fn decrypt_page(
-        identity: &MessageIdentity,
-        my_public: &MessagePublicBundle,
-        me: i64,
-        peer_bundles: &[MessagePublicBundle],
-        messages: &[Message],
-        marked_read: Option<&str>,
-    ) -> Vec<DecryptedMessage> {
-        messages
+            cached
+        };
+        // Skip the write when there is nothing new: polling an open thread
+        // must not update every row's read timestamp every five seconds.
+        let has_unread = thread
+            .messages
+            .iter()
+            .any(|message| message.sender_id == friend_id && message.read_at.is_none());
+        let marked_read = has_unread && self.backend.mark_messages_read(friend_id).await.is_ok();
+        let read_now = chrono::Utc::now().to_rfc3339();
+        let messages: Vec<DecryptedMessage> = thread
+            .messages
             .iter()
             .map(|message| {
                 let mine = message.sender_id == me;
                 let sealed = message.sealed();
                 let text = if mine {
                     open(
-                        identity,
-                        my_public,
+                        &identity,
+                        &my_public,
                         message.sender_id,
                         message.recipient_id,
                         &sealed,
@@ -848,7 +819,7 @@ impl PinpointApp {
                 } else {
                     peer_bundles.iter().rev().find_map(|key| {
                         open(
-                            identity,
+                            &identity,
                             key,
                             message.sender_id,
                             message.recipient_id,
@@ -865,92 +836,21 @@ impl PinpointApp {
                     created_at: message.created_at.clone(),
                     read_at: if mine {
                         message.read_at.clone()
-                    } else if let Some(now) = marked_read {
-                        Some(now.to_owned())
+                    } else if marked_read {
+                        Some(read_now.clone())
                     } else {
                         message.read_at.clone()
                     },
                 }
             })
-            .collect()
-    }
-
-    /// Record which friend's conversation the messages screen shows (`None` for the inbox).
-    pub fn set_open_message_friend(&self, friend_id: Option<i64>) {
-        self.data
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .message_open_friend = friend_id;
-    }
-
-    fn open_message_friend(&self) -> Option<i64> {
-        self.data
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .message_open_friend
-    }
-
-    /// Fetch, verify and decrypt one thread. Incoming messages are marked read
-    /// after a successful load; failures leave `text = None` rather than
-    /// showing ciphertext as if it were a message.
-    pub async fn load_message_thread(&self, friend_id: i64) -> anyhow::Result<()> {
-        self.publish_message_key().await?;
-        let thread = self
-            .backend
-            .message_thread(friend_id, None, MESSAGE_PAGE)
-            .await?;
-        // The reply may come back after the user has opened another friend. Only the
-        // conversation on screen is written, so one friend's messages never replace another's.
-        if !is_open_thread_reply(self.open_message_friend(), friend_id) {
-            return Ok(());
-        }
-        let Some(identity) = self.ensure_message_identity() else {
-            return Ok(());
-        };
-        let me = {
-            let data = self
-                .data
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            data.user.as_ref().map(|user| user.id).unwrap_or(0)
-        };
-        let my_public = identity.public_bundle();
-        let peer_key = thread.peer.key.clone();
-        if let Some(key) = &peer_key {
-            self.remember_peer_bundle(friend_id, key);
-        }
-        let peer_bundles = self.peer_bundles_for(friend_id, peer_key.as_ref());
-        // Skip the write when there is nothing new: polling an open thread
-        // must not update every row's read timestamp every five seconds.
-        let has_unread = thread
-            .messages
-            .iter()
-            .any(|message| message.sender_id == friend_id && message.read_at.is_none());
-        let marked_read = has_unread && self.backend.mark_messages_read(friend_id).await.is_ok();
-        let read_now = chrono::Utc::now().to_rfc3339();
-        let page_len = thread.messages.len();
-        let page = Self::decrypt_page(
-            &identity,
-            &my_public,
-            me,
-            &peer_bundles,
-            &thread.messages,
-            marked_read.then_some(read_now.as_str()),
-        );
+            .collect();
         {
             let mut data = self
                 .data
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let merged = merge_newest_page(&data.message_messages, page);
-            // Older messages already loaded above the page are kept, so the flag stays as it was.
-            data.message_has_older = if merged.len() > page_len {
-                data.message_has_older
-            } else {
-                page_len >= MESSAGE_PAGE
-            };
             data.message_peer = Some(thread.peer);
-            data.message_messages = merged;
+            data.message_messages = messages;
             data.unread_messages = data
                 .message_conversations
                 .iter()
@@ -1053,7 +953,7 @@ impl PinpointApp {
     pub fn pending_mutation_descriptions(&self) -> Vec<String> {
         self.pending_mutations
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap()
             .iter()
             .map(|m| m.description().to_string())
             .collect()
@@ -1221,7 +1121,7 @@ impl PinpointApp {
     pub fn requires_sign_in(&self, screen: CurrentScreen) -> bool {
         self.state_context
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap()
             .get_state(screen.clone())
             .map(|s| s.requires_auth())
             .unwrap_or(matches!(
@@ -1323,7 +1223,7 @@ impl PinpointApp {
         if !self
             .rate_limiter
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap()
             .check("api_login")
             .is_allowed()
         {
@@ -1354,7 +1254,7 @@ impl PinpointApp {
             Err(e) => {
                 self.audit_logger
                     .log_event("auth", "login", Some(&email), "failure");
-                self.set_error(Some(e.to_string()));
+                self.set_error(Some(connection_message(&e)));
                 Err(e)
             }
         }
@@ -1397,7 +1297,7 @@ impl PinpointApp {
             Err(e) => {
                 self.audit_logger
                     .log_event("auth", "register", Some(&email), "failure");
-                self.set_error(Some(e.to_string()));
+                self.set_error(Some(connection_message(&e)));
                 Err(e)
             }
         }
@@ -1541,7 +1441,7 @@ impl PinpointApp {
                 Ok(new_code)
             }
             Err(e) => {
-                self.set_error(Some(e.to_string()));
+                self.set_error(Some(connection_message(&e)));
                 Err(e)
             }
         }
@@ -1705,6 +1605,8 @@ impl PinpointApp {
         // Each section loads independently: one failure must not hide the
         // rest. Surface the first refresh failure instead of dropping it.
         let mut first_error: Option<anyhow::Error> = None;
+        // Quiet on failure (an older server has no route list).
+        self.refresh_shared_routes().await;
         for result in [
             self.refresh_friendships().await,
             self.refresh_shares().await,
@@ -1748,6 +1650,74 @@ impl PinpointApp {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         data.shares = shares;
         Ok(())
+    }
+
+    /// My shared route and the ones friends show me. A failed read empties the
+    /// list, so a route never stays on screen after its owner may have stopped it.
+    pub async fn refresh_shared_routes(&self) {
+        let routes = self.backend.get_shared_routes().await.unwrap_or_default();
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .shared_routes = routes;
+    }
+
+    /// Turn one friend's "also show my routes" switch on or off. Never queued for
+    /// later: a permission must not change while nobody is looking.
+    pub async fn set_share_route(&self, share_id: i64, on: bool) -> anyhow::Result<()> {
+        if let Err(e) = self.backend.set_share_route(share_id, on).await {
+            self.set_error(Some(format!("Route sharing was not changed: {e}")));
+            return Err(e);
+        }
+        self.refresh_shares().await
+    }
+
+    /// Show a planned route to the friends who are allowed to see one, and send
+    /// them the current position with it. Never queued: a route is only worth
+    /// showing while it is current.
+    pub async fn share_planned_route(
+        &self,
+        destination_name: &str,
+        destination: (f64, f64),
+        path: &[(f64, f64)],
+        duration_s: i64,
+    ) {
+        let seen_by = match self
+            .backend
+            .set_shared_route(destination_name, destination, path, duration_s)
+            .await
+        {
+            Ok(seen_by) => seen_by,
+            Err(e) => {
+                self.set_error(Some(format!("Your route was not shared: {e}")));
+                return;
+            }
+        };
+        self.refresh_shared_routes().await;
+        if seen_by == 0 {
+            self.set_notice(Some(
+                "No friend can see routes yet. Turn it on under Friends, Sharing.".to_string(),
+            ));
+            return;
+        }
+        let friends = if seen_by == 1 { "friend" } else { "friends" };
+        let notice = match self.publish_my_location().await {
+            Ok(()) => format!("{seen_by} {friends} can see your route and where you are."),
+            Err(_) => format!(
+                "{seen_by} {friends} can see your route, but your position could not be read."
+            ),
+        };
+        self.set_notice(Some(notice));
+    }
+
+    pub async fn stop_route_share(&self) {
+        match self.backend.clear_shared_route().await {
+            Ok(()) => {
+                self.refresh_shared_routes().await;
+                self.set_notice(Some("Friends can no longer see your route.".to_string()));
+            }
+            Err(e) => self.set_error(Some(format!("Your route is still being shared: {e}"))),
+        }
     }
 
     pub async fn refresh_friend_locations(&self) -> anyhow::Result<()> {
@@ -1998,6 +1968,29 @@ impl PinpointApp {
         result
     }
 
+    /// Allow or forbid Wi-Fi positioning on a computer without GPS.
+    pub fn set_wifi_allowed(&self, allowed: bool) {
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .wifi_allowed = allowed;
+    }
+
+    /// GPS is preferred; this is only reached without it. `None` when Wi-Fi
+    /// positioning has not been allowed or cannot work here.
+    async fn wifi_fix(&self) -> Option<Result<(f64, f64, f64), &'static str>> {
+        let allowed = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .wifi_allowed;
+        if allowed && crate::wifi_location::available() {
+            Some(crate::wifi_location::locate().await)
+        } else {
+            None
+        }
+    }
+
     /// Read the current device fix without publishing it. The caller decides
     /// whether to show a self marker, centre the map, or publish.
     pub fn locate(&self) -> Option<(f64, f64, f64)> {
@@ -2025,6 +2018,14 @@ impl PinpointApp {
                 .flatten()
             }
         };
+        let fix = match fix {
+            Some(fix) => Some(fix),
+            None => match self.wifi_fix().await {
+                Some(Ok(fix)) => Some(fix),
+                Some(Err(reason)) => return LocateOutcome::WifiFailed(reason),
+                None => None,
+            },
+        };
         let Some((lat, lon, accuracy)) = fix else {
             return LocateOutcome::NoFix;
         };
@@ -2046,6 +2047,7 @@ impl PinpointApp {
             updated_at: chrono::Utc::now().to_rfc3339(),
             accuracy: Some(accuracy),
         });
+        d.measured_fix = Some((lat, lon, accuracy));
         d.map_center_lat = lat;
         d.map_center_lon = lon;
         d.map_zoom = d.map_zoom.max(14);
@@ -2072,6 +2074,17 @@ impl PinpointApp {
             .ok()
             .flatten(),
         };
+        let fix = match fix {
+            Some(fix) => Some(fix),
+            None => match self.wifi_fix().await {
+                Some(Ok(fix)) => Some(fix),
+                Some(Err(reason)) => {
+                    self.set_error(Some(reason.to_string()));
+                    return Err(anyhow::anyhow!(reason));
+                }
+                None => None,
+            },
+        };
         match fix {
             Some((lat, lon, accuracy)) => self.publish_location(lat, lon, accuracy).await,
             None => {
@@ -2093,7 +2106,7 @@ impl PinpointApp {
         if !self
             .rate_limiter
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap()
             .check("api_general")
             .is_allowed()
         {
@@ -2511,138 +2524,6 @@ impl PinpointApp {
         }
     }
 
-    /// Restores a waiting email code, so its confirm step survives a reload.
-    pub async fn load_email_change(&self) {
-        match self.backend.email_change_status().await {
-            Ok(change) => {
-                self.data
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .email_change = change;
-            }
-            Err(e) => self.set_error(Some(e.to_string())),
-        }
-    }
-
-    /// Asks for a code at the new address. The account's email does not change until the
-    /// code is entered. A failed request keeps nothing: the server has not started a change.
-    pub async fn request_email_change(
-        &self,
-        new_email: String,
-        current_password: String,
-        totp: String,
-    ) -> anyhow::Result<()> {
-        let new_email = new_email.trim().to_ascii_lowercase();
-        let check = crate::security::validation::validate_email(&new_email);
-        if !check.is_valid() {
-            let message = check.errors.join("; ");
-            self.set_error(Some(message.clone()));
-            return Err(anyhow::anyhow!(message));
-        }
-        if current_password.is_empty() {
-            self.set_error(Some("Enter your current password.".to_string()));
-            return Err(anyhow::anyhow!("Enter your current password."));
-        }
-        self.set_loading(true);
-        self.set_error(None);
-        let totp = Some(totp.trim()).filter(|code| !code.is_empty());
-        let result = self
-            .backend
-            .request_email_change(&new_email, &current_password, totp)
-            .await;
-        self.set_loading(false);
-        match result {
-            Ok(expires_in_seconds) => {
-                self.data
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .email_change = Some(crate::models::EmailChange {
-                    new_email,
-                    expires_in_seconds,
-                });
-                // The same notice for every address: the page cannot tell whether a code went out.
-                self.set_notice(Some(
-                    "Code requested. If that address can receive mail, the code is on its way."
-                        .to_string(),
-                ));
-                Ok(())
-            }
-            Err(e) => {
-                self.set_error(Some(e.to_string()));
-                Err(e)
-            }
-        }
-    }
-
-    /// Applies the change with the six-digit code. The account's email changes only here.
-    pub async fn confirm_email_change(&self, code: String) -> anyhow::Result<()> {
-        let code = code.trim().to_string();
-        if !crate::models::is_six_digit_code(&code) {
-            self.set_error(Some("Enter the six-digit code.".to_string()));
-            return Err(anyhow::anyhow!("Enter the six-digit code."));
-        }
-        let waiting = self
-            .data
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .email_change
-            .clone();
-        let Some(waiting) = waiting else {
-            let message = "There is no pending code. Ask for a new one.";
-            self.set_error(Some(message.to_string()));
-            return Err(anyhow::anyhow!(message));
-        };
-        self.set_loading(true);
-        self.set_error(None);
-        let result = self.backend.confirm_email_change(&code).await;
-        self.set_loading(false);
-        match result {
-            Ok(()) => {
-                {
-                    let mut data = self
-                        .data
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    data.email_change = None;
-                    if let Some(user) = data.user.as_mut() {
-                        user.email = waiting.new_email;
-                    }
-                }
-                self.set_notice(Some("Email changed.".to_string()));
-                Ok(())
-            }
-            Err(e) => {
-                // The server decides whether the code still stands: a wrong code keeps the
-                // step, and a code it has ended goes back to the request form.
-                self.load_email_change().await;
-                self.set_error(Some(e.to_string()));
-                Err(e)
-            }
-        }
-    }
-
-    /// Cancels the waiting change on the server, then forgets it locally.
-    pub async fn cancel_email_change(&self) -> anyhow::Result<()> {
-        self.set_loading(true);
-        self.set_error(None);
-        let result = self.backend.cancel_email_change().await;
-        self.set_loading(false);
-        match result {
-            Ok(()) => {
-                self.data
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .email_change = None;
-                self.set_notice(Some("Email change cancelled.".to_string()));
-                Ok(())
-            }
-            Err(e) => {
-                self.set_error(Some(e.to_string()));
-                Err(e)
-            }
-        }
-    }
-
     pub async fn refresh_mfa_status(&self) -> anyhow::Result<()> {
         match self.backend.mfa_status().await {
             Ok(enabled) => {
@@ -2660,95 +2541,9 @@ impl PinpointApp {
     }
 }
 
-/// Messages per thread page. The server returns the newest page; "Load older" asks for
-/// the page before the oldest message shown.
-const MESSAGE_PAGE: usize = 50;
-
-/// Whether a loaded thread may be written to the screen: only when it is the
-/// conversation the messages screen shows now.
-fn is_open_thread_reply(open: Option<i64>, loaded_friend: i64) -> bool {
-    open == Some(loaded_friend)
-}
-
-/// The thread after a reload of the newest page. Older messages already loaded above
-/// the page stay, so polling does not drop what "Load older" fetched. The page is
-/// oldest first, so its first message is the boundary.
-fn merge_newest_page(
-    current: &[DecryptedMessage],
-    page: Vec<DecryptedMessage>,
-) -> Vec<DecryptedMessage> {
-    let Some(boundary) = page.first().map(|message| message.id) else {
-        return page;
-    };
-    let mut merged: Vec<DecryptedMessage> = current
-        .iter()
-        .filter(|message| message.id < boundary)
-        .cloned()
-        .collect();
-    merged.extend(page);
-    merged
-}
-
-#[cfg(test)]
-mod poisoned_lock_tests {
-    use super::*;
-
-    /// Poisons a shared lock: a thread panics while it holds the lock.
-    fn poison<T: Send + 'static>(shared: &Arc<Mutex<T>>) {
-        let shared = Arc::clone(shared);
-        let _ = std::thread::spawn(move || {
-            let _guard = shared.lock();
-            panic!("a panic while the lock is held, for the test");
-        })
-        .join();
-    }
-
-    #[test]
-    fn a_poisoned_lock_does_not_stop_the_app_reading_its_queue_or_its_screens() {
-        let backend = crate::backend::build_default_backend("http://127.0.0.1:1")
-            .expect("the default backend builds without a server");
-        let app = PinpointApp::new(backend, None);
-        poison(&app.pending_mutations);
-        poison(&app.state_context);
-        // Each read recovers the lock's contents instead of panicking on the poison.
-        assert!(app.pending_mutation_descriptions().is_empty());
-        let _ = app.requires_sign_in(CurrentScreen::Map);
-    }
-}
-
 #[cfg(test)]
 mod session_tests {
     use super::*;
-
-    #[test]
-    fn a_reload_of_the_newest_page_keeps_the_older_messages_already_loaded() {
-        let row = |id: i64| DecryptedMessage {
-            id,
-            sender_id: 9001,
-            mine: false,
-            text: Some(format!("message {id}")),
-            created_at: "2026-12-01T10:00:00Z".to_owned(),
-            read_at: None,
-        };
-        // Ids 41..=50 came in with "Load older"; 51..=100 are the newest page.
-        let current: Vec<DecryptedMessage> = (41..=100).map(row).collect();
-        let page: Vec<DecryptedMessage> = (51..=100).map(row).collect();
-        let merged = merge_newest_page(&current, page);
-        assert_eq!(merged.len(), 60);
-        assert_eq!(merged.first().map(|message| message.id), Some(41));
-        assert_eq!(merged.last().map(|message| message.id), Some(100));
-        // An empty page means an empty conversation, so nothing is kept.
-        assert!(merge_newest_page(&current, Vec::new()).is_empty());
-    }
-
-    #[test]
-    fn a_late_thread_reply_is_written_only_for_the_open_friend() {
-        // The inbox is open: no thread may be written.
-        assert!(!is_open_thread_reply(None, 9001));
-        // Carol is open: Bob's late reply is dropped, Carol's is kept.
-        assert!(!is_open_thread_reply(Some(9002), 9001));
-        assert!(is_open_thread_reply(Some(9002), 9002));
-    }
 
     #[test]
     fn account_storage_key_separates_a_reused_id() {

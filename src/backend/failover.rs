@@ -10,8 +10,8 @@
 //!   let user = failover.login("alice@example.com", "password").await?;
 
 use crate::backend::{
-    AdminBackend, BackendFuture, DiagnosticsBackend, DynBackend, EmailBackend, FriendsBackend,
-    LocationBackend, MapBackend, MessagingBackend, MfaBackend, SessionBackend, UsersBackend,
+    AdminBackend, BackendFuture, DiagnosticsBackend, DynBackend, FriendsBackend, LocationBackend,
+    MapBackend, MessagingBackend, MfaBackend, SessionBackend, UsersBackend,
 };
 use crate::models::{
     AdminAuditEntry, CheckIn, DiagnosticReport, EmergencyAlert, FriendLocation, Friendship,
@@ -387,56 +387,6 @@ impl MfaBackend for FailoverBackend {
     }
 }
 
-impl EmailBackend for FailoverBackend {
-    fn email_change_status(&self) -> BackendFuture<'_, Option<crate::models::EmailChange>> {
-        Box::pin(async move {
-            self.try_all("email_change_status", |b| {
-                let b = b.clone();
-                async move { b.email_change_status().await }
-            })
-            .await
-        })
-    }
-
-    fn request_email_change<'a>(
-        &'a self,
-        new_email: &'a str,
-        current_password: &'a str,
-        totp: Option<&'a str>,
-    ) -> BackendFuture<'a, i64> {
-        Box::pin(async move {
-            self.try_all("request_email_change", |b| {
-                let b = b.clone();
-                async move {
-                    b.request_email_change(new_email, current_password, totp)
-                        .await
-                }
-            })
-            .await
-        })
-    }
-
-    fn confirm_email_change<'a>(&'a self, code: &'a str) -> BackendFuture<'a, ()> {
-        Box::pin(async move {
-            self.try_all("confirm_email_change", |b| {
-                let b = b.clone();
-                async move { b.confirm_email_change(code).await }
-            })
-            .await
-        })
-    }
-
-    fn cancel_email_change(&self) -> BackendFuture<'_, ()> {
-        Box::pin(async move {
-            self.try_all("cancel_email_change", |b| {
-                let b = b.clone();
-                async move { b.cancel_email_change().await }
-            })
-            .await
-        })
-    }
-}
-
 impl super::LiveBackend for FailoverBackend {
     fn open_event_stream<'a>(
         &'a self,
@@ -670,6 +620,55 @@ impl LocationBackend for FailoverBackend {
             self.try_all("get_friend_locations", |b| {
                 let b = b.clone();
                 async move { b.get_friend_locations().await }
+            })
+            .await
+        })
+    }
+
+    fn set_share_route<'a>(&'a self, share_id: i64, on: bool) -> BackendFuture<'a, ()> {
+        Box::pin(async move {
+            self.try_all("set_share_route", |b| {
+                let b = b.clone();
+                async move { b.set_share_route(share_id, on).await }
+            })
+            .await
+        })
+    }
+
+    fn set_shared_route<'a>(
+        &'a self,
+        destination_name: &'a str,
+        destination: (f64, f64),
+        path: &'a [(f64, f64)],
+        duration_s: i64,
+    ) -> BackendFuture<'a, usize> {
+        Box::pin(async move {
+            self.try_all("set_shared_route", |b| {
+                let b = b.clone();
+                async move {
+                    b.set_shared_route(destination_name, destination, path, duration_s)
+                        .await
+                }
+            })
+            .await
+        })
+    }
+
+    fn clear_shared_route<'a>(&'a self) -> BackendFuture<'a, ()> {
+        Box::pin(async move {
+            self.try_all("clear_shared_route", |b| {
+                let b = b.clone();
+                async move { b.clear_shared_route().await }
+            })
+            .await
+        })
+    }
+
+    fn get_shared_routes<'a>(&'a self) -> BackendFuture<'a, Vec<crate::models::SharedRoute>> {
+        Box::pin(async move {
+            self.try_all("get_shared_routes", |b| {
+                let b = b.clone();
+                async move { b.get_shared_routes().await }
             })
             .await
         })

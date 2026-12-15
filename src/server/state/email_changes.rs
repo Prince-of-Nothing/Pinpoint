@@ -85,41 +85,13 @@ impl AppState {
         }
     }
 
-    /// Removes the pending change once its address is in use.
+    /// Drops the pending change, after a success, a failure or an expiry.
     pub async fn sql_clear_email_change(&self, user_id: i64) {
         if let Some(pool) = &self.pg {
             if let Err(error) = sqlx::query("DELETE FROM pinpoint_email_changes WHERE user_id = $1")
                 .bind(user_id)
                 .execute(pool)
                 .await
-            {
-                tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
-            }
-        }
-    }
-
-    /// The change waiting for `user_id`, as stored. The handler decides whether its code is
-    /// still live.
-    pub async fn waiting_email_change(&self, user_id: i64) -> Option<PendingEmailChange> {
-        self.sql_pending_email_change(user_id).await
-    }
-
-    /// The account asked to cancel its waiting change. The row stays, so the wait before the
-    /// next code still counts from this request.
-    pub async fn cancel_email_change(&self, user_id: i64) {
-        self.sql_expire_email_change(user_id).await;
-    }
-
-    /// Ends the code waiting for `user_id` (expired, cancelled, failed or refused) but keeps
-    /// the row. Its `created_at` still runs the wait before the next code, so ending a code
-    /// early cannot be used to send codes faster.
-    pub async fn sql_expire_email_change(&self, user_id: i64) {
-        if let Some(pool) = &self.pg {
-            if let Err(error) =
-                sqlx::query("UPDATE pinpoint_email_changes SET expires_at = 0 WHERE user_id = $1")
-                    .bind(user_id)
-                    .execute(pool)
-                    .await
             {
                 tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
             }

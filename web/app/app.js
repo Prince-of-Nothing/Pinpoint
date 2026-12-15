@@ -8,10 +8,6 @@ import { initNavigation, formatDistance } from "./nav.js";
 import { lineLengthMeters } from "./measure.js";
 import { createAdminConsole } from "./admin.js";
 import { createRecoveryDialog } from "./recovery.js";
-import { createEmailChange } from "./email-change.js";
-import { deletionRefusal } from "./account-delete.js";
-import { offlineBannerState } from "./offline-banner.js";
-import { createPasswordReset } from "./password-reset.js";
 import { createSos } from "./sos.js";
 import {
   avatarHue,
@@ -57,8 +53,7 @@ const state = {
 let accountNameDirty = false;
 let accountUsernameDirty = false;
 // The address a code was sent to, while that code is waiting to be entered.
-const emailChange = createEmailChange({ api });
-const passwordReset = createPasswordReset({ api });
+let pendingEmailChange = null;
 let authBusy = false;
 let notePhotoData = null;
 let pendingNotePoint = null;
@@ -67,21 +62,7 @@ let messageIdentityAccount = null;
 let messagePeer = null;
 let messageSafety = null;
 let messageThread = [];
-// The newest thread request wins (see loadMessageThread). messageThreadReady is true
-// only while the open conversation has loaded with the friend's key, so the composer
-// cannot send before the peer is known.
-let threadLoadSeq = 0;
-let messageThreadReady = false;
-// Messages per page. The server returns the newest page, and "Load older" asks for
-// the page before the oldest one shown (before_id).
-const MESSAGE_PAGE = 50;
-let messageHasOlder = false;
-let messageOlderBusy = false;
-// Set when a chat is opened, so its first render starts at the newest message.
-let messageScrollToNewest = false;
-const THREAD_LOADING_TEXT = "Loading this conversation…";
-// Unsent text per friend (keys are strings). Kept while the page is open.
-const messageDrafts = new Map();
+let messageBusy = false;
 let messagePollBusy = false;
 
 const $ = (id) => document.getElementById(id);
@@ -157,10 +138,7 @@ async function api(path, { method = "GET", body } = {}) {
     // a wrong or already-used authenticator code and a missing second factor are
     // also 401s, but the session is fine and the form that sent them keeps its place.
     if (res.status === 401 && !SESSION_FREE_401_CODES.includes(err?.error?.code)) resetToLogin();
-    // The code travels with the error, so a caller can tell why a request failed.
-    const failure = new Error(msg);
-    failure.code = err?.error?.code;
-    throw failure;
+    throw new Error(msg);
   }
   if (res.status === 204) return null;
   return res.json().catch(() => null);
@@ -223,7 +201,6 @@ function resetToLogin() {
   setPeopleLabel(0);
   messagePeer = null;
   messageThread = [];
-  messageDrafts.clear();
   messageSafety = null;
   messageIdentity = null;
   messageIdentityAccount = null;
@@ -253,7 +230,6 @@ function resetToLogin() {
   $("login-totp").value = "";
   $("delete-confirm").value = "";
   $("delete-password").value = "";
-  emailChange.forget();
   renderAccount();
 }
 
@@ -278,7 +254,6 @@ async function enterApp() {
   }
   renderIdentity();
   updateAdminTab();
-  loadEmailChange();
   // Desktop keeps the section cards in a right column; mobile opens them on
   // demand over the map.
   if (window.matchMedia?.("(min-width: 981px)").matches) {
@@ -340,16 +315,8 @@ function renderAccount() {
   const anonymous = user?.auth_method === "anonymous";
   show($("password-form"), !anonymous);
   show($("password-anonymous-note"), anonymous);
-  const waiting = emailChange.pending;
-  show($("email-change-form"), !anonymous && !waiting);
-  show($("email-confirm-form"), !anonymous && !!waiting);
-  if (waiting) {
-    // Says only what the server does for every address: a code goes out if the
-    // address can take mail, and the page cannot tell whether one did.
-    $("email-confirm-note").textContent =
-      `If ${waiting.newEmail} can receive mail, a six-digit code is on its way to it. ` +
-      `It expires in ${Math.ceil(waiting.expiresInSeconds / 60)} minutes.`;
-  }
+  show($("email-change-form"), !anonymous && !pendingEmailChange);
+  show($("email-confirm-form"), !anonymous && !!pendingEmailChange);
   show($("email-totp-label"), !!user?.mfa_enabled);
   show($("mfa-section"), !anonymous);
   if (!anonymous) loadMfaStatus();
@@ -553,61 +520,44 @@ async function requestEmailChange() {
     setStatus("Enter your current password.", true);
     return;
   }
+  const body = { new_email: newEmail, current_password: password };
+  if (state.user.mfa_enabled) body.totp_code = totp;
   try {
-    await emailChange.request({
-      newEmail,
-      password,
-      totp: state.user.mfa_enabled ? totp : undefined,
-    });
+    await api("/api/v1/auth/email/change", { method: "POST", body });
+    pendingEmailChange = newEmail;
+    $("email-confirm-note").textContent = "We sent a six-digit code to the address you entered. It expires in 15 minutes.";
     $("email-password").value = "";
     $("email-totp").value = "";
     renderAccount();
-    setStatus("Code requested. Check the new inbox.");
+    setStatus("Code sent. Check the new inbox.");
   } catch (err) {
     setStatus(err.message, true);
   }
-}
-
-// Restores a waiting code after sign-in or a reload, so its confirm step is not lost.
-async function loadEmailChange() {
-  if (!state.user || state.user.auth_method === "anonymous") return;
-  try {
-    await emailChange.load();
-  } catch (err) {
-    setStatus(err.message, true);
-  }
-  renderAccount();
 }
 
 async function confirmEmailChange() {
-  if (!state.user || !emailChange.pending) return;
+  if (!state.user || !pendingEmailChange) return;
   const code = $("email-code").value.trim();
   if (!/^\d{6}$/.test(code)) {
     setStatus("Enter the six-digit code.", true);
     return;
   }
   try {
-    const updated = await emailChange.confirm(code);
+    const updated = await api("/api/v1/auth/email/confirm", { method: "POST", body: { code } });
     state.user = { ...state.user, ...updated };
+    pendingEmailChange = null;
     $("email-code").value = "";
     renderIdentity();
     setStatus("Email changed.");
   } catch (err) {
-    // A wrong code keeps the step and the typed code. An ended code returns to the request step.
-    renderAccount();
     setStatus(err.message, true);
   }
 }
 
-async function cancelEmailChange() {
-  try {
-    await emailChange.cancel();
-    $("email-code").value = "";
-    renderAccount();
-    setStatus("Email change cancelled.");
-  } catch (err) {
-    setStatus(err.message, true);
-  }
+function cancelEmailChange() {
+  pendingEmailChange = null;
+  $("email-code").value = "";
+  renderAccount();
 }
 
 async function changePassword() {
@@ -644,13 +594,8 @@ async function deleteAccount() {
   if (!state.user) return;
   const confirm = $("delete-confirm").value.trim();
   const password = $("delete-password").value;
-  const refusal = deletionRefusal({
-    confirm,
-    password,
-    anonymous: state.user.auth_method === "anonymous",
-  });
-  if (refusal) {
-    setStatus(refusal, true);
+  if (confirm !== "DELETE") {
+    setStatus("Type DELETE to confirm account deletion.", true);
     return;
   }
   if (!window.confirm("Delete your account permanently? This cannot be undone.")) return;
@@ -1435,76 +1380,68 @@ async function openMessageThread(friendId, name) {
   setDrawer(false);
   messagePeer = { user_id: friendId, full_name: name || "Chat", key: null };
   messageThread = [];
-  messageHasOlder = false;
-  messageScrollToNewest = true;
   messageSafety = null;
-  // Each friend keeps their own unsent text, which shows only in that friend's chat.
-  $("message-input").value = messageDrafts.get(String(friendId)) ?? "";
-  setThreadReady(false);
   $("message-peer").textContent = name || "Chat";
   renderMessageSafety();
   $("message-thread").textContent = "Loading…";
-  // Send is closed until the thread loads, and Enter does nothing on a closed button,
-  // so the status line says why.
-  $("message-status").textContent = THREAD_LOADING_TEXT;
+  $("message-status").textContent = "";
   show($("message-sheet"), true);
   // The sheet replaced the drawer on narrow screens; start in the composer.
   $("message-input")?.focus();
   await loadMessageThread(friendId);
 }
 
-/** Enables Send only while the open conversation has loaded with the friend's key. */
-function setThreadReady(ready) {
-  messageThreadReady = Boolean(ready);
-  const send = $("message-form")?.querySelector('button[type="submit"]');
-  if (send) send.disabled = !messageThreadReady;
-}
-
 async function loadMessageThread(friendId) {
-  // The newest request wins. A request made while another is in flight supersedes
-  // it rather than being skipped, and a reply that comes back after the sheet has
-  // moved to another friend is dropped, so one friend's messages never appear under
-  // another friend's name, and a send always goes to the friend shown.
-  const seq = ++threadLoadSeq;
-  const stillCurrent = () =>
-    seq === threadLoadSeq && Number(messagePeer?.user_id) === Number(friendId);
+  if (messageBusy) return;
+  messageBusy = true;
   try {
     const identity = await ensureMessageIdentity();
-    if (!stillCurrent()) return;
     if (!identity) {
       $("message-thread").textContent =
         "Encrypted messages are unavailable in this browser.";
       return;
     }
-    const thread = await api(`/api/v1/messages/${friendId}?limit=${MESSAGE_PAGE}`);
-    if (!stillCurrent()) return;
+    const thread = await api(`/api/v1/messages/${friendId}?limit=50`);
     messagePeer = thread.peer;
     const peerKey = thread.peer?.key || null;
     if (peerKey) savePeerBundle(friendId, peerKey);
+    const peerBundles = peerKey ? peerBundlesFor(friendId, peerKey) : [];
     const myBundle = publicBundle(identity);
-    const rows = await decryptThreadMessages(identity, thread.messages, peerKey, friendId);
-    if (!stillCurrent()) return;
-    // A reload of the newest page keeps the older messages already loaded above it.
-    // The page is oldest first, so its first row is the boundary.
-    const boundaryId = rows[0]?.id;
-    const kept = boundaryId == null ? [] : messageThread.filter((message) => message.id < boundaryId);
-    messageThread = [...kept, ...rows];
-    if (!kept.length) messageHasOlder = rows.length >= MESSAGE_PAGE;
+    const rows = [];
+    for (const message of thread.messages || []) {
+      const mine = message.sender_id === state.user.id;
+      let text = null;
+      if (mine) {
+        text = await open(
+          identity,
+          myBundle,
+          message.sender_id,
+          message.recipient_id,
+          message,
+          false,
+        );
+      } else {
+        for (const bundle of [...peerBundles].reverse()) {
+          text = await open(
+            identity,
+            bundle,
+            message.sender_id,
+            message.recipient_id,
+            message,
+            true,
+          );
+          if (text !== null) break;
+        }
+      }
+      rows.push({ ...message, mine, text });
+    }
+    messageThread = rows;
     $("message-peer").textContent = thread.peer?.full_name || "Chat";
-    const safety = peerKey
+    messageSafety = peerKey
       ? await safetyNumber(myBundle, state.user.id, peerKey, friendId)
       : null;
-    if (!stillCurrent()) return;
-    messageSafety = safety;
     renderMessageSafety();
     renderMessageThread();
-    setThreadReady(Boolean(peerKey));
-    // Replace only the loading line; a "Sent." line from a send must stay.
-    if ($("message-status").textContent === THREAD_LOADING_TEXT) {
-      $("message-status").textContent = peerKey
-        ? ""
-        : "This friend has not enabled encrypted messages yet.";
-    }
     // Only write read state when the friend's copy actually changed.
     const hasUnread = (thread.messages || []).some(
       (message) => message.sender_id === friendId && !message.read_at,
@@ -1517,101 +1454,18 @@ async function loadMessageThread(friendId) {
     }
     await refreshMessages();
   } catch (error) {
-    if (seq === threadLoadSeq) {
-      $("message-thread").textContent =
-        error?.message || "Could not load this conversation.";
-      if ($("message-status").textContent === THREAD_LOADING_TEXT) {
-        $("message-status").textContent = "This conversation has not loaded. Open it again to retry.";
-      }
-    }
-  }
-}
-
-/**
- * Decrypts one page of envelopes, oldest first in, oldest first out. Mine open with
- * my own bundle; theirs open with each bundle known for the friend, newest first. A
- * message that opens with none keeps `text: null` and shows as undecryptable.
- */
-async function decryptThreadMessages(identity, messages, peerKey, friendId) {
-  const peerBundles = peerKey ? peerBundlesFor(friendId, peerKey) : [];
-  const myBundle = publicBundle(identity);
-  const rows = [];
-  for (const message of messages || []) {
-    const mine = message.sender_id === state.user.id;
-    let text = null;
-    if (mine) {
-      text = await open(
-        identity,
-        myBundle,
-        message.sender_id,
-        message.recipient_id,
-        message,
-        false,
-      );
-    } else {
-      for (const bundle of [...peerBundles].reverse()) {
-        text = await open(
-          identity,
-          bundle,
-          message.sender_id,
-          message.recipient_id,
-          message,
-          true,
-        );
-        if (text !== null) break;
-      }
-    }
-    rows.push({ ...message, mine, text });
-  }
-  return rows;
-}
-
-/** "Load older": fetches the page before the oldest message shown and prepends it. */
-async function loadOlderMessages() {
-  const friendId = messagePeer?.user_id;
-  const oldestId = messageThread[0]?.id;
-  if (messageOlderBusy || !friendId || oldestId == null || !messageHasOlder) return;
-  messageOlderBusy = true;
-  try {
-    const identity = await ensureMessageIdentity();
-    if (!identity) return;
-    const page = await api(
-      `/api/v1/messages/${friendId}?limit=${MESSAGE_PAGE}&before_id=${oldestId}`,
-    );
-    // The sheet may have moved to another friend, or the list changed, while this loaded.
-    if (Number(messagePeer?.user_id) !== Number(friendId) || messageThread[0]?.id !== oldestId) {
-      return;
-    }
-    const older = await decryptThreadMessages(identity, page.messages, messagePeer.key, friendId);
-    messageThread = [...older, ...messageThread];
-    messageHasOlder = (page.messages || []).length >= MESSAGE_PAGE;
-    renderMessageThread({ keepPosition: true });
-  } catch (error) {
-    $("message-status").textContent = error?.message || "Could not load older messages.";
+    $("message-thread").textContent =
+      error?.message || "Could not load this conversation.";
   } finally {
-    messageOlderBusy = false;
+    messageBusy = false;
   }
 }
 
-function renderMessageThread({ keepPosition = false } = {}) {
+function renderMessageThread() {
   const container = $("message-thread");
-  // Distance from the end of the thread, so the reader's place survives a re-render.
-  const distanceFromBottom = container.scrollHeight - container.scrollTop;
-  const wasAtNewest = distanceFromBottom - container.clientHeight <= 24;
   container.innerHTML = "";
-  if (messageHasOlder) {
-    const older = document.createElement("button");
-    older.type = "button";
-    older.className = "secondary message-older";
-    older.textContent = "Load older messages";
-    older.addEventListener("click", loadOlderMessages);
-    container.appendChild(older);
-  }
   if (!messageThread.length) {
-    const empty = document.createElement("p");
-    empty.className = "muted";
-    empty.textContent = "No messages yet. Say hello.";
-    container.appendChild(empty);
+    container.innerHTML = '<p class="muted">No messages yet. Say hello.</p>';
     return;
   }
   for (const message of messageThread) {
@@ -1630,15 +1484,7 @@ function renderMessageThread({ keepPosition = false } = {}) {
     row.appendChild(bubble);
     container.appendChild(row);
   }
-  // A reader who was at the newest message stays there, and a chat that has just been
-  // opened starts there. Anyone who scrolled up keeps their place when the thread
-  // reloads, including after "Load older".
-  if (!keepPosition && (messageScrollToNewest || wasAtNewest)) {
-    container.scrollTop = container.scrollHeight;
-  } else {
-    container.scrollTop = container.scrollHeight - distanceFromBottom;
-  }
-  messageScrollToNewest = false;
+  container.scrollTop = container.scrollHeight;
 }
 
 async function sendMessage(event) {
@@ -1647,50 +1493,34 @@ async function sendMessage(event) {
   const input = $("message-input");
   const text = input.value.trim();
   if (!text) return;
-  if (!messageThreadReady) {
-    $("message-status").textContent = "This conversation has not loaded yet.";
-    return;
-  }
-  // The friend this message is for is fixed here. The sheet may move to another friend
-  // while the message is sealed and sent, and the message must still go to this one.
-  const peer = messagePeer;
   try {
     const identity = await ensureMessageIdentity();
     if (!identity) throw new Error("Encrypted messages are unavailable.");
-    if (!peer.key) {
+    if (!messagePeer.key) {
       throw new Error("This friend has not enabled encrypted messages yet.");
     }
-    const sealed = await seal(identity, peer.key, state.user.id, peer.user_id, text);
+    const sealed = await seal(
+      identity,
+      messagePeer.key,
+      state.user.id,
+      messagePeer.user_id,
+      text,
+    );
     if (!sealed) throw new Error("Message must be 1-2000 characters.");
     await api("/api/v1/messages", {
       method: "POST",
-      body: { recipient_id: peer.user_id, message: sealed },
+      body: { recipient_id: messagePeer.user_id, message: sealed },
     });
-    // Sent: this friend's unsent text is gone. The composer changes only if the
-    // sheet still shows this friend.
-    messageDrafts.delete(String(peer.user_id));
-    if (Number(messagePeer?.user_id) === Number(peer.user_id)) {
-      input.value = "";
-      $("message-status").textContent = "Sent.";
-      await loadMessageThread(peer.user_id);
-    }
+    input.value = "";
+    $("message-status").textContent = "Sent.";
+    await loadMessageThread(messagePeer.user_id);
   } catch (error) {
-    // The text is still this friend's unsent draft, so it stays put.
-    if (Number(messagePeer?.user_id) === Number(peer.user_id)) {
-      $("message-status").textContent = error?.message || "Could not send.";
-    }
+    $("message-status").textContent = error?.message || "Could not send.";
   }
 }
 
 $("message-close")?.addEventListener("click", () => show($("message-sheet"), false));
 $("message-form")?.addEventListener("submit", sendMessage);
-// Every keystroke is kept as that friend's draft, so leaving the chat loses nothing.
-$("message-input")?.addEventListener("input", (event) => {
-  if (!messagePeer) return;
-  const key = String(messagePeer.user_id);
-  if (event.target.value) messageDrafts.set(key, event.target.value);
-  else messageDrafts.delete(key);
-});
 $("message-verify")?.addEventListener("click", () => {
   if (!messagePeer || !messageSafety) return;
   saveVerifiedPeer(messagePeer.user_id, messageSafety);
@@ -2249,42 +2079,21 @@ async function registerOfflineWorker() {
 async function refreshOfflineBanner() {
   const banner = $("offline-map-banner");
   if (!banner) return;
-  // A failed listing keeps the download offered: it may still work, for example before
-  // the service worker is active.
-  let state = offlineBannerState([], { listFailed: true });
   try {
     const { listPacks } = await import("./offline.js");
-    state = offlineBannerState(await listPacks());
+    const packs = await listPacks();
+    const pack = packs.find((entry) => entry.id === "moldova") || packs[0];
+    banner.classList.toggle("hidden", Boolean(pack));
+    if (pack) {
+      $("offline-map-status").textContent = `${pack.name || pack.id} is installed`;
+      $("offline-map-download").hidden = true;
+    }
   } catch (error) {
+    // Keep the prompt visible: the download may still work even when listing
+    // fails (for example before the service worker is active).
     console.info("[pinpoint] offline pack list unavailable", error?.message || error);
   }
-  banner.classList.remove("hidden");
-  $("offline-map-status").textContent = state.status;
-  $("offline-map-download").hidden = !state.showDownload;
-  $("offline-map-remove").hidden = !state.showRemove;
   await updateMapEmptyState();
-}
-
-// Removes the installed Moldova pack from this device. The page reloads afterwards, so the
-// map and search stop using the removed files.
-async function removeOfflineMap() {
-  if (!window.confirm("Remove the offline Moldova map from this device? You can download it again later.")) {
-    return;
-  }
-  const button = $("offline-map-remove");
-  const status = $("offline-map-status");
-  button.disabled = true;
-  status.textContent = "Removing the Moldova map…";
-  try {
-    const { deletePack } = await import("./offline.js");
-    const removed = await deletePack("moldova");
-    if (!removed) throw new Error("the map could not be removed");
-    status.textContent = "Moldova map removed; reloading…";
-    location.reload();
-  } catch (error) {
-    status.textContent = `Could not remove the map: ${error?.message || error}`;
-    button.disabled = false;
-  }
 }
 
 async function downloadOfflineMap() {
@@ -2513,114 +2322,6 @@ $("recover-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   await recoverAccount($("recover-code").value.trim());
 });
-// Password reset by emailed code, from the sign-in screen. The steps and the requests live in
-// password-reset.js; this part only shows the right form.
-const SIGN_IN_FORMS = ["login-form", "register-form", "recover-form", "reset-request-form", "reset-confirm-form"];
-
-function showSignInForm(id) {
-  for (const form of SIGN_IN_FORMS) show($(form), form === id);
-}
-
-function showResetRequest() {
-  showSignInForm("reset-request-form");
-  $("reset-email").value = $("login-email").value.trim();
-  $("reset-email").focus();
-}
-
-function showResetConfirm(note) {
-  showSignInForm("reset-confirm-form");
-  $("reset-note").textContent = note;
-  $("reset-code").value = "";
-  $("reset-new-password").value = "";
-  $("reset-confirm-password").value = "";
-  $("reset-totp").value = "";
-  $("reset-code").focus();
-}
-
-function showSignIn() {
-  passwordReset.forget();
-  $("reset-new-password").value = "";
-  $("reset-confirm-password").value = "";
-  showSignInForm("login-form");
-}
-
-async function requestPasswordReset(event) {
-  event.preventDefault();
-  const email = $("reset-email").value.trim().toLowerCase();
-  if (!email) {
-    setStatus("Enter the email address on your account.", true);
-    return;
-  }
-  try {
-    await passwordReset.request(email);
-    showResetConfirm(
-      "If that address belongs to an account that can reset by email, a six-digit code is on its way to it. It expires in 15 minutes.",
-    );
-    setStatus("Check the inbox for the code.");
-  } catch (err) {
-    setStatus(err.message, true);
-  }
-}
-
-async function resendResetCode() {
-  const email = passwordReset.address;
-  if (!email) {
-    showResetRequest();
-    return;
-  }
-  try {
-    await passwordReset.request(email);
-    showResetConfirm(
-      "A new six-digit code is on its way, if that address can receive mail. It expires in 15 minutes.",
-    );
-    setStatus("Check the inbox for the new code.");
-  } catch (err) {
-    setStatus(err.message, true);
-  }
-}
-
-async function confirmPasswordReset(event) {
-  event.preventDefault();
-  const code = $("reset-code").value.trim();
-  const newPassword = $("reset-new-password").value;
-  const confirmPassword = $("reset-confirm-password").value;
-  const totp = $("reset-totp").value.trim();
-  if (!/^\d{6}$/.test(code)) {
-    setStatus("Enter the six-digit code.", true);
-    return;
-  }
-  if (passwordTooShort(newPassword)) {
-    setStatus("Password must be at least 8 characters.", true);
-    return;
-  }
-  if (newPassword !== confirmPassword) {
-    setStatus("New passwords do not match.", true);
-    return;
-  }
-  try {
-    const answer = await passwordReset.confirm({
-      code,
-      newPassword,
-      confirmPassword,
-      totp: totp || undefined,
-    });
-    showSignIn();
-    $("login-password").value = "";
-    setStatus(answer?.message || "Password changed. Sign in with the new password.");
-  } catch (err) {
-    // The code stays in its field, so a typo can be fixed. The new passwords are cleared.
-    $("reset-new-password").value = "";
-    $("reset-confirm-password").value = "";
-    setStatus(err.message, true);
-  }
-}
-
-$("reset-toggle")?.addEventListener("click", showResetRequest);
-$("reset-request-form").addEventListener("submit", requestPasswordReset);
-$("reset-confirm-form").addEventListener("submit", confirmPasswordReset);
-$("reset-cancel").addEventListener("click", showSignIn);
-$("reset-back").addEventListener("click", showSignIn);
-$("reset-resend").addEventListener("click", resendResetCode);
 recoveryDialog.bind();
 
 // Persistent SOS on the map. It opens the Emergency alert card in People and asks
@@ -2672,27 +2373,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-$("publish-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const lat = Number($("publish-lat").value);
-  const lon = Number($("publish-lon").value);
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-    setStatus("Enter a valid latitude and longitude.", true);
-    return;
-  }
-  await publish(lat, lon);
-});
-
 $("publish-gps")?.addEventListener("click", publishCurrentLocation);
-// "Enter coordinates instead": a real button (reachable inside the narrow
-// drawer's focus trap) that shows the latitude/longitude form.
-$("publish-manual-toggle")?.addEventListener("click", (event) => {
-  const open = event.currentTarget.getAttribute("aria-expanded") !== "true";
-  event.currentTarget.setAttribute("aria-expanded", String(open));
-  show($("publish-form"), open);
-  if (open) $("publish-lat")?.focus();
-});
-
 sosCard.bind();
 
 $("friend-form").addEventListener("submit", async (e) => {
@@ -3168,7 +2849,6 @@ $("crash-dismiss").addEventListener("click", () => {
 });
 
 $("offline-map-download")?.addEventListener("click", downloadOfflineMap);
-$("offline-map-remove")?.addEventListener("click", removeOfflineMap);
 $("empty-download")?.addEventListener("click", downloadOfflineMap);
 $("empty-online")?.addEventListener("click", () => {
   const toggle = $("online-map-toggle");

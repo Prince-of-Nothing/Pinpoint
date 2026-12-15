@@ -501,6 +501,7 @@ fn seed_a_full_account_and_its_friend(state: &pinpoint_desktop::server::AppState
             last_location_update_at: None,
             expires_at: None,
             label: None,
+            share_route: false,
         });
     }
     for user_id in [2, 3] {

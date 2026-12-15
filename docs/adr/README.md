@@ -57,7 +57,10 @@ Examples: backend framework, real-time transport (WebSockets vs. MQTT), authenti
 | 0029 | [Finish Moving Persistence Behind AppState Incrementally](./0029-incremental-persistence-after-app-state.md) | Proposed |
 | 0030 | [Live Updates Over Server-Sent Events](./0030-live-updates-over-server-sent-events.md) | Accepted |
 | 0031 | [Android Uses GameActivity So TalkBack Can Read the UI](./0031-android-gameactivity-for-talkback.md) | Proposed |
-| 0032 | [A Private Location Trail, Kept 7 Days and Owner-Only](./0032-private-location-trail.md) | Accepted (amends 0005 for the trail) |
+| 0032 | [Opt-in Wi-Fi Positioning on Desktops Without GPS](./0032-opt-in-wifi-positioning.md) | Accepted |
+| 0033 | [Showing a Planned Route to Chosen Friends](./0033-route-sharing-per-friend.md) | Accepted |
+| 0034 | [Save Check-ins and Emergency Alerts When They Are Made](./0034-incidents-saved-when-made.md) | Accepted |
+| 0035 | [A Free Band at the Screen Edge, Themes, Fonts and Text Size](./0035-appearance-edge-band-themes-fonts.md) | Accepted |
 
 See the table above; the current architecture summary is in
 [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md). Design and SDLC context is in the

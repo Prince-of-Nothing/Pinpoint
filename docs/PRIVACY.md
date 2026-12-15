@@ -11,6 +11,7 @@
 | **Current location publish**| Only to serve explicitly granted shares | Overwritten by next publish; deleted with the account |
 | **Private trail (owner-only)** | Your Today list and map line | 7 days retained, last 24 hours returned; deleted with the account |
 | Share permissions           | The consent records themselves        | Until revoked/expired      |
+| Shared route (opt-in per friend) | Lets chosen friends follow one trip | Until stopped, or two hours after the arrival time (24 hours at most); deleted with the account |
 | Friendship relations        | Precondition for any share            | Until removed              |
 | Emergency alert (SOS)       | Tells friends with an active share you need help; location and time, sent only when confirmed | Until resolved, or account deletion |
 | Check-ins                   | A place and time you record yourself; never in the background | Until deleted, or account deletion |
@@ -41,6 +42,24 @@
   short retention; it is pseudonymous, used only for abuse prevention, and never
   for location or profiling.
 
+## Desktop map images
+Signed in, the desktop map fetches map images for the area on screen from the Pinpoint server,
+and from the OpenStreetMap DE and FR servers if that fails. Signed out, it shows only cached
+images until you choose **Use online map**; the choice is remembered on the device.
+
+## Desktop Wi-Fi location
+A Linux computer without GPS can be located from the Wi-Fi routers around it. This is off until
+you press **Allow**, and you can turn it off again in Profile and settings.
+
+- **Sent to `beacondb.net`:** the hardware address and signal strength of nearby routers, with
+  `Pinpoint/<version>` as the User-Agent. Network names, account data and friend data are not
+  sent. The service sees the request's IP address, as with any HTTPS request.
+- **Left out:** hidden networks, names ending in `_nomap`, and made-up addresses such as phone
+  hotspots. With fewer than two routers left, nothing is sent.
+- **When:** only when you press Locate, share your location or fill a form with your position.
+  Never in the background.
+- **No IP-based fallback:** the request forbids it, and an answer that is a guess is refused.
+
 ## Optional online map layers
 The web map opens offline. Three layers are off by default and, while on, load
 map images straight from their provider (ADR-0021, ADR-0026):
@@ -66,6 +85,19 @@ fetches, and nothing else. 3D buildings use the vector tiles already loaded.
 - The manual **Help & diagnostics** form sends only the category and the message
   you type.
 - Reports are used for debugging and abuse handling, not analytics or profiling.
+
+## Showing a route to friends
+Planning a route shows it to nobody. A friend sees one only if both are true: you turned on
+**Also show them my routes** for that friend (off by default, exact shares only), and you pressed
+**Show this route** for that trip.
+
+- **They see:** the route line, the destination and its name, your expected arrival time and,
+  through your exact share, your last published position.
+- **Your position:** pressing **Show this route** publishes it once, which updates it for everyone
+  you share your location with, not only those who see the route.
+- **Ends:** when you press **Stop showing**, pause, stop or coarsen the share, end the friendship,
+  or two hours after the arrival time. Resuming a share does not turn route sharing back on.
+- The server can read a shared route, as it can read locations.
 
 ## The consent lifecycle
 1. **Grant** — sharer creates a permission naming one recipient, one precision level,

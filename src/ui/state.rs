@@ -121,7 +121,6 @@ pub(super) struct BookmarkState {
 /// State for the Sharing group. See `PinpointAppUI`.
 pub(super) struct SharingState {
     // Sharing screen
-    pub(super) direction: String,
     pub(super) precision: String,
     pub(super) duration: String,
     pub(super) selected_friendship: Option<i64>,
@@ -132,7 +131,6 @@ pub(super) struct SharingState {
 impl Default for SharingState {
     fn default() -> Self {
         Self {
-            direction: "to_friend".to_string(),
             precision: "exact".to_string(),
             duration: String::new(),
             selected_friendship: None,
@@ -157,18 +155,12 @@ pub(super) struct FriendsState {
 pub(super) struct MessagesState {
     // E2E messages
     pub(super) selected: Option<i64>,
-    /// The composer's text for the open chat.
     pub(super) draft: String,
-    /// Unsent text for each friend. A chat's draft never shows in another chat.
-    pub(super) drafts: std::collections::HashMap<i64, String>,
-    /// The account the drafts belong to. Drafts are dropped when another account
-    /// opens the messages screen.
-    pub(super) drafts_owner: Option<i64>,
     /// Ask the composer for focus once after a chat is opened and loaded.
     pub(super) focus_composer: bool,
-    /// Text of a failed send, with the friend it was sent to. It goes back to that
-    /// friend's chat, not to whichever chat is open now.
-    pub(super) draft_restore: Arc<Mutex<Option<(i64, String)>>>,
+    /// Text restored after a failed send; the newer draft wins if the user
+    /// typed something else in the meantime.
+    pub(super) draft_restore: Arc<Mutex<Option<String>>>,
     pub(super) loaded: bool,
     pub(super) poll_at: Option<std::time::Instant>,
     /// Message refreshes from live signals already seen by the messages screen (ADR 0030).
@@ -180,8 +172,6 @@ impl Default for MessagesState {
         Self {
             selected: None,
             draft: String::new(),
-            drafts: std::collections::HashMap::new(),
-            drafts_owner: None,
             focus_composer: false,
             draft_restore: Arc::new(Mutex::new(None)),
             loaded: false,
@@ -196,8 +186,6 @@ impl Default for MessagesState {
 pub(super) struct MapViewState {
     // Map screen: persistent publish inputs (a fresh String every frame
     // would swallow typing)
-    pub(super) publish_lat: String,
-    pub(super) publish_lon: String,
     // Search query input (results live in AppData)
     pub(super) search_query: String,
     /// First map view asked for location; a grant retries the fix once.
@@ -206,6 +194,14 @@ pub(super) struct MapViewState {
     /// Locate was pressed and stays on: fixes keep coming (see `ui/map.rs`).
     pub(super) follow_me: bool,
     pub(super) last_follow_fix: Option<std::time::Instant>,
+    /// The online map offer was put aside for this run.
+    pub(super) online_prompt_dismissed: bool,
+    /// Set while asking to use Wi-Fi, with what the person was trying to do.
+    pub(super) wifi_prompt: Option<super::spot_pick::Wanted>,
+    /// A form waiting for the position the device is looking up.
+    pub(super) awaiting_fix: Option<super::spot_pick::Form>,
+    /// Set while the next map click is the person's own spot (see `ui/spot_pick.rs`).
+    pub(super) pick: Option<super::spot_pick::SpotPick>,
     /// Last point reported by the Android MapLibre WebView bridge.
     pub(super) webview_click: Option<(f64, f64)>,
 }
@@ -244,12 +240,6 @@ pub(super) struct AccountState {
     pub(super) sessions_requested: bool,
     // MFA
     pub(super) mfa_code: String,
-    // Email change: the request form and the code step
-    pub(super) email_status_requested: bool,
-    pub(super) email_new: String,
-    pub(super) email_password: String,
-    pub(super) email_totp: String,
-    pub(super) email_code: String,
     // Password screen
     pub(super) password_current: String,
     pub(super) password_new: String,
@@ -267,11 +257,6 @@ impl Default for AccountState {
             diagnostic_message: String::new(),
             sessions_requested: false,
             mfa_code: String::new(),
-            email_status_requested: false,
-            email_new: String::new(),
-            email_password: String::new(),
-            email_totp: String::new(),
-            email_code: String::new(),
             password_current: String::new(),
             password_new: String::new(),
             password_confirm: String::new(),

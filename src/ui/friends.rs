@@ -2,9 +2,10 @@
 use super::theme;
 use super::{PendingAction, PinpointAppUI};
 use crate::app::CurrentScreen;
-use crate::models::{FriendLocation, Friendship};
+use crate::models::{AppData, FriendLocation, Friendship};
 use crate::ui::share_sheet::ShareSheet;
 use eframe::egui::{self};
+use std::collections::BTreeMap;
 
 impl PinpointAppUI {
     pub fn draw_friends_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -15,12 +16,12 @@ impl PinpointAppUI {
     }
 
     fn draw_friends_body(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.heading("Friends Management");
+        ui.heading("Friends");
         ui.add_space(4.0);
         theme::caption(ui, "Requests, accepted friends and sharing");
         ui.add_space(10.0);
 
-        let (my_id, friendships, shares, locations) = {
+        let (my_id, friendships, shares, locations, names, routes) = {
             let binding = self.app.data();
             let data = binding
                 .lock()
@@ -30,12 +31,14 @@ impl PinpointAppUI {
                 data.friendships.clone(),
                 data.shares.clone(),
                 data.locations.clone(),
+                known_names(&data),
+                data.shared_routes.clone(),
             )
         };
         let now = chrono::Utc::now().timestamp();
 
         // Incoming requests (I am the receiver) — the only ones I can answer.
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Received Requests");
             ui.add_space(4.0);
 
@@ -80,7 +83,7 @@ impl PinpointAppUI {
         ui.add_space(8.0);
 
         // Outgoing requests (I am the requester) — no actions available.
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Sent Requests");
             ui.add_space(4.0);
 
@@ -107,7 +110,7 @@ impl PinpointAppUI {
         ui.add_space(8.0);
 
         // Accepted friends, with per-friend sharing and removal.
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Friends");
             ui.add_space(4.0);
             let nicknames = self.nicknames_snapshot();
@@ -123,33 +126,24 @@ impl PinpointAppUI {
                 ui.label("No accepted friends yet.");
             } else {
                 for friend in &accepted {
-                    let name = if Some(friend.requester_id) == my_id {
-                        friend.receiver_name.clone()
-                    } else {
-                        friend.requester_name.clone()
-                    };
-                    let friend_id = if Some(friend.requester_id) == my_id {
-                        friend.receiver_id
-                    } else {
-                        friend.requester_id
-                    };
-                    let sharing = friend_sharing_line(
-                        locations.iter().find(|loc| loc.user_id == friend_id),
-                        now,
-                    );
+                    let (friend_id, handle) = friend_of(friend, my_id);
+                    let handle = handle.to_string();
+                    let shown = friend_label(friend, my_id, &nicknames, &names);
+                    let location = locations.iter().find(|loc| loc.user_id == friend_id);
+                    let mut sharing = friend_sharing_line(location, now);
+                    if location.is_some() {
+                        sharing = format!("Shares with you: {sharing}");
+                    }
+                    if let Some(route) = routes.iter().find(|route| route.user_id == friend_id) {
+                        sharing = format!("{sharing}\n{}", route.status_line());
+                    }
                     let nickname = nicknames.get(&friend_id).cloned();
                     ui.vertical(|ui| {
                         ui.horizontal_wrapped(|ui| {
-                            let shown = nickname.clone().unwrap_or_else(|| name.clone());
                             avatar(ui, &shown, friend_id);
-                            match &nickname {
-                                Some(nick) => {
-                                    ui.label(nick);
-                                    theme::caption(ui, format!("({name})"));
-                                }
-                                None => {
-                                    ui.label(&name);
-                                }
+                            ui.label(&shown);
+                            if shown != handle {
+                                theme::caption(ui, format!("({handle})"));
                             }
                             if ui.button("Nickname").clicked() {
                                 self.friends.nickname_target = Some(friend_id);
@@ -160,8 +154,9 @@ impl PinpointAppUI {
                                 self.app.set_screen(CurrentScreen::Messages);
                             }
                             if ui.button("Sharing").clicked() {
-                                self.sharing.sheet =
-                                    Some(ShareSheet::for_friendship(friend, my_id, &shares));
+                                let mut sheet = ShareSheet::for_friendship(friend, my_id, &shares);
+                                sheet.friend_name = shown.clone();
+                                self.sharing.sheet = Some(sheet);
                             }
                             if ui.button("Remove").clicked() {
                                 self.spawn_action(
@@ -179,17 +174,18 @@ impl PinpointAppUI {
         ui.add_space(8.0);
 
         // Add new friend
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Add Friend");
             ui.add_space(4.0);
             theme::labelled_field(ui, "Username", |ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.friends.handle)
+                        .margin(crate::ui::theme::FIELD_MARGIN)
                         .hint_text("calm-otter-42")
                         .desired_width(220.0),
                 )
             });
-            ui.label("Usernames are exact-match; badges shown here are handles.");
+            ui.label("Type their username exactly. They find it on their Profile screen.");
             ui.add_space(8.0);
             if theme::primary_button(ui, "Send Request").clicked()
                 && !self.friends.handle.trim().is_empty()
@@ -203,6 +199,47 @@ impl PinpointAppUI {
             }
         });
     }
+}
+
+/// The other person in a friendship: their id and their handle.
+pub(crate) fn friend_of(friendship: &Friendship, my_id: Option<i64>) -> (i64, &str) {
+    if Some(friendship.requester_id) == my_id {
+        (friendship.receiver_id, &friendship.receiver_name)
+    } else {
+        (friendship.requester_id, &friendship.requester_name)
+    }
+}
+
+/// What to call a friend: my nickname for them, else their name, else their
+/// handle. Friendships only carry handles, so names come from elsewhere.
+pub(crate) fn friend_label(
+    friendship: &Friendship,
+    my_id: Option<i64>,
+    nicknames: &BTreeMap<i64, String>,
+    names: &BTreeMap<i64, String>,
+) -> String {
+    let (id, handle) = friend_of(friendship, my_id);
+    nicknames
+        .get(&id)
+        .or_else(|| names.get(&id))
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty())
+        .unwrap_or(handle)
+        .to_string()
+}
+
+/// Real names the app already holds, by user id: from the message inbox and
+/// from the locations friends share.
+pub(crate) fn known_names(data: &AppData) -> BTreeMap<i64, String> {
+    data.message_conversations
+        .iter()
+        .map(|c| (c.user_id, c.full_name.clone()))
+        .chain(
+            data.locations
+                .iter()
+                .map(|l| (l.user_id, l.user_name.clone())),
+        )
+        .collect()
 }
 
 /// One line under a friend's name: what they share with you, and how old it
@@ -225,21 +262,32 @@ pub(crate) fn friend_sharing_line(share: Option<&FriendLocation>, now_unix: i64)
         Some(secs) => format!("{} d ago", secs / 86_400),
         None => "time unknown".to_string(),
     };
-    format!("{precision} · {age}")
+    // A rough fix (Wi-Fi, say) must not look like a precise one.
+    match share.accuracy {
+        Some(metres) if share.precision_level == "exact" && metres > 100.0 => {
+            format!("{precision} · {age} · within {metres:.0} m")
+        }
+        _ => format!("{precision} · {age}"),
+    }
 }
 
 /// A round avatar with the friend's initials. The colour comes from the friend's
 /// id, so it stays the same for that friend.
 fn avatar(ui: &mut egui::Ui, name: &str, friend_id: i64) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
+    avatar_sized(ui, name, friend_id, 28.0);
+}
+
+/// The same avatar at another size; the letters scale with the circle.
+pub(super) fn avatar_sized(ui: &mut egui::Ui, name: &str, friend_id: i64, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
     let hue = crate::nicknames::avatar_hue(friend_id) / 360.0;
     let fill = egui::Color32::from(egui::ecolor::Hsva::new(hue, 0.45, 0.55, 1.0));
-    ui.painter().circle_filled(rect.center(), 14.0, fill);
+    ui.painter().circle_filled(rect.center(), size / 2.0, fill);
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         crate::nicknames::initials(name),
-        egui::FontId::proportional(crate::ui::tokens::type_scale::CAPTION),
+        egui::FontId::proportional(crate::ui::tokens::type_scale::CAPTION * size / 28.0),
         egui::Color32::WHITE,
     );
 }
@@ -247,7 +295,7 @@ fn avatar(ui: &mut egui::Ui, name: &str, friend_id: i64) {
 impl PinpointAppUI {
     /// The nicknames on this device. The file is read once and kept until a
     /// nickname is saved.
-    fn nicknames_snapshot(&mut self) -> std::collections::BTreeMap<i64, String> {
+    pub(super) fn nicknames_snapshot(&mut self) -> std::collections::BTreeMap<i64, String> {
         if self.friends.nickname_cache.is_none() {
             self.friends.nickname_cache = Some(
                 crate::nicknames::NicknameStore::default_location()
@@ -273,6 +321,7 @@ impl PinpointAppUI {
                 theme::labelled_field(ui, "Nickname", |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.friends.nickname_draft)
+                            .margin(crate::ui::theme::FIELD_MARGIN)
                             .char_limit(crate::nicknames::MAX_NICKNAME_CHARS),
                     )
                 });
@@ -354,5 +403,51 @@ mod tests {
         let mut loc = share("exact", 0);
         loc.updated_at = "not a time".into();
         assert_eq!(friend_sharing_line(Some(&loc), NOW), "Exact · time unknown");
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+
+    #[test]
+    fn a_friend_is_named_by_nickname_then_name_then_handle() {
+        let friendship = Friendship {
+            id: 1,
+            requester_id: 7,
+            receiver_id: 8,
+            requester_name: "my-handle-1".into(),
+            receiver_name: "tender-ember-2".into(),
+            status: "accepted".into(),
+            created_at: None,
+            responded_at: None,
+        };
+        let mut nicknames = BTreeMap::new();
+        let mut names = BTreeMap::new();
+        let label = |nick: &_, name: &_| friend_label(&friendship, Some(7), nick, name);
+        assert_eq!(label(&nicknames, &names), "tender-ember-2");
+        names.insert(8, "Carol Demo".to_string());
+        assert_eq!(label(&nicknames, &names), "Carol Demo");
+        nicknames.insert(8, "Caz".to_string());
+        assert_eq!(label(&nicknames, &names), "Caz");
+    }
+
+    #[test]
+    fn a_rough_exact_fix_says_how_rough() {
+        let mut share = FriendLocation {
+            user_id: 1,
+            user_name: "Bob".into(),
+            latitude: 0.0,
+            longitude: 0.0,
+            precision_level: "exact".into(),
+            updated_at: "1970-01-01T00:00:00Z".into(),
+            accuracy: Some(30.0),
+        };
+        assert_eq!(friend_sharing_line(Some(&share), 10), "Exact · live now");
+        share.accuracy = Some(850.0);
+        assert_eq!(
+            friend_sharing_line(Some(&share), 10),
+            "Exact · live now · within 850 m"
+        );
     }
 }

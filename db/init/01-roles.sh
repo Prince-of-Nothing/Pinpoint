@@ -62,19 +62,6 @@ SELECT format('CREATE ROLE %I LOGIN', 'pinpoint_diag')
 SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L NOCREATEDB NOCREATEROLE NOSUPERUSER', 'pinpoint_diag', :'diag_pwd')
 \gexec
 
--- The admin role has no login and no password. Nothing logs in as it yet; M1 grants it
--- schema usage, so it must exist before the migration runs.
-SELECT format('CREATE ROLE %I NOLOGIN', 'pinpoint_admin')
- WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'pinpoint_admin')
-\gexec
-SELECT format('ALTER ROLE %I NOLOGIN NOCREATEDB NOCREATEROLE NOSUPERUSER', 'pinpoint_admin')
-\gexec
-
--- M1 creates the auth, app and ops schemas as the migrator, which needs CREATE on this
--- database. The database name comes from the connection, not from the script.
-SELECT format('GRANT CREATE ON DATABASE %I TO pinpoint_migrator', current_database())
-\gexec
-
 -- PG15+ removed CREATE from PUBLIC on the public schema. Only the migrator may
 -- create objects in it; the services get data rights and nothing else.
 GRANT CREATE ON SCHEMA public TO pinpoint_migrator;

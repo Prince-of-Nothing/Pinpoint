@@ -41,7 +41,7 @@ fn code_digest(user_id: i64, new_email: &str, code: &str) -> String {
 }
 
 /// Compares without an early exit, so timing does not show how much matched.
-pub(super) fn same_digest(a: &str, b: &str) -> bool {
+fn same_digest(a: &str, b: &str) -> bool {
     a.len() == b.len()
         && a.bytes()
             .zip(b.bytes())
@@ -192,7 +192,7 @@ pub async fn request_change(
             .await
         {
             tracing::warn!(user_id = cu.user_id, "email change code not sent: {error}");
-            state.sql_expire_email_change(cu.user_id).await;
+            state.sql_clear_email_change(cu.user_id).await;
             return error_with_status(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "MAIL_FAILED",
@@ -218,51 +218,6 @@ pub async fn request_change(
         .into_response()
 }
 
-/// The page's view of a waiting change: `Some` only while its code can still be confirmed.
-fn live_change_json(new_email: &str, attempts: i32, expires_at: i64, now: i64) -> Option<Value> {
-    (now < expires_at && attempts < MAX_WRONG_CODES).then(|| {
-        json!({
-            "pending": true,
-            "new_email": new_email,
-            "expires_in_seconds": expires_at - now,
-        })
-    })
-}
-
-/// `GET /auth/email/change`: the code still waiting for confirmation, so a reload can
-/// resume the step. `{ "pending": false }` when none is live.
-pub async fn pending_change(
-    State(state): State<AppState>,
-    cu: Option<Extension<CurrentUser>>,
-) -> axum::response::Response {
-    let Some(Extension(cu)) = cu else {
-        return unauthenticated();
-    };
-    let now = chrono::Utc::now().timestamp();
-    let live = state
-        .waiting_email_change(cu.user_id)
-        .await
-        .and_then(|p| live_change_json(&p.new_email, p.attempts, p.expires_at, now));
-    (
-        StatusCode::OK,
-        Json(live.unwrap_or_else(|| json!({ "pending": false }))),
-    )
-        .into_response()
-}
-
-/// `DELETE /auth/email/change`: cancels the code waiting for confirmation. It needs no
-/// password or code, and does nothing when no change is pending.
-pub async fn cancel_change(
-    State(state): State<AppState>,
-    cu: Option<Extension<CurrentUser>>,
-) -> axum::response::Response {
-    let Some(Extension(cu)) = cu else {
-        return unauthenticated();
-    };
-    state.cancel_email_change(cu.user_id).await;
-    (StatusCode::OK, Json(json!({ "status": "cancelled" }))).into_response()
-}
-
 /// `POST /auth/email/confirm` with `{ code }`. Applies the pending change.
 pub async fn confirm_change(
     State(state): State<AppState>,
@@ -280,13 +235,13 @@ pub async fn confirm_change(
         .to_string();
     let Some(pending) = state.sql_pending_email_change(cu.user_id).await else {
         return error_envelope(
-            "EMAIL_NO_PENDING",
+            "EMAIL_CODE_INVALID",
             "There is no pending code. Ask for a new one.",
         );
     };
     let now = chrono::Utc::now().timestamp();
     if now >= pending.expires_at || pending.attempts >= MAX_WRONG_CODES {
-        state.sql_expire_email_change(cu.user_id).await;
+        state.sql_clear_email_change(cu.user_id).await;
         return error_envelope(
             "EMAIL_CODE_EXPIRED",
             "That code has expired, or too many wrong codes were entered. Ask for a new one.",
@@ -313,7 +268,7 @@ pub async fn confirm_change(
     match state.sql_set_email(cu.user_id, &pending.new_email).await {
         Ok(()) => {}
         Err(SaveError::Taken) => {
-            state.sql_expire_email_change(cu.user_id).await;
+            state.sql_clear_email_change(cu.user_id).await;
             return error_with_status(
                 StatusCode::CONFLICT,
                 "EMAIL_TAKEN",
@@ -329,7 +284,7 @@ pub async fn confirm_change(
         }
     }
     state.sql_clear_email_change(cu.user_id).await;
-    let (old_email, updated) = {
+    let updated = {
         let mut store = state
             .store
             .lock()
@@ -337,8 +292,8 @@ pub async fn confirm_change(
         let Some(user) = store.users.iter_mut().find(|u| u.id == cu.user_id) else {
             return unauthenticated();
         };
-        let old_email = std::mem::replace(&mut user.email, pending.new_email.clone());
-        (old_email, user.clone())
+        user.email = pending.new_email.clone();
+        user.clone()
     };
     super::admin_handlers::record_admin_action(
         &state,
@@ -348,16 +303,6 @@ pub async fn confirm_change(
         None,
     )
     .await;
-    // The old address hears about the change, so a change its owner did not make is noticed.
-    // The change already stands, so a notice that cannot be sent is logged and does not undo it.
-    if let Some(mailer) = mailer() {
-        if let Err(error) = mailer.send_email_changed_notice(&old_email).await {
-            tracing::warn!(
-                user_id = cu.user_id,
-                "email change notice not sent: {error}"
-            );
-        }
-    }
     (StatusCode::OK, Json(user_json(&updated))).into_response()
 }
 
@@ -372,26 +317,6 @@ mod tests {
             assert_eq!(code.len(), 6);
             assert!(code.bytes().all(|b| b.is_ascii_digit()));
         }
-    }
-
-    #[test]
-    fn a_waiting_change_is_shown_only_while_its_code_works() {
-        let live = live_change_json("new@example.org", 0, 1_000, 400).expect("a live change");
-        assert_eq!(live["pending"], true);
-        assert_eq!(live["new_email"], "new@example.org");
-        assert_eq!(live["expires_in_seconds"], 600);
-        assert!(
-            live_change_json("new@example.org", 0, 1_000, 1_000).is_none(),
-            "a code is dead at its deadline"
-        );
-        assert!(
-            live_change_json("new@example.org", MAX_WRONG_CODES, 1_000, 400).is_none(),
-            "a locked code is not shown"
-        );
-        assert!(
-            live_change_json("new@example.org", 0, 0, 1).is_none(),
-            "a cancelled code is not shown"
-        );
     }
 
     #[test]

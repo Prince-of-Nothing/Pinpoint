@@ -62,15 +62,13 @@ but **not yet checked on a device or with a screen reader**.
 - Native: the remaining text fields have a visible name linked to the field: server
   address, bookmarks, Friends username and nickname, kiosk, places, today, tracks,
   trips, and the map publish fields.
-- Native: text that was 10 pt is 12 pt. The map label size is a user setting from 10 to 18 pt, 12 pt by default.
+- Native: text that was 10 pt is 12 pt.
 - Native: the "Send emergency alert" label is dark on the danger colour in the dark
   theme. The web "Delete my account" label is dark too.
 - Web: the travel-mode buttons announce their pressed state. The map menu uses plain
   buttons. The search box has a visible focus outline. Mobile tab labels are 14 px.
   Search icon buttons on phones are 44 px.
 - Android: the offline-map close button is announced as "Close map", its visible name.
-- Web: the route progress panel is a named region. The map keeps the region MapLibre gives
-  its own canvas, so it gets no second one with the same name. Tests check both.
 
 ## Known gaps
 
@@ -80,7 +78,7 @@ but **not yet checked on a device or with a screen reader**.
   committed (ADR-0031, proposed). It has not been built with the Android NDK or run on
   a device, so TalkBack is unverified. Until the device gate in ADR-0031 passes, the
   store listing must not claim accessibility.
-- **Text size follows the Android font-size setting through the zoom factor.** `src/ui/theme.rs` zooms the whole interface by the system text scale, capped at 1.5, so text and touch targets grow together. It has not been checked on a device at 100%, 150% or 200% system text size. The cap is below the 200% that WCAG 2.1 criterion 1.4.4 (Resize text) asks for, so the cap needs an owner decision.
+- **Text does not follow the Android font-size setting.** Not started.
 
 ### Native client
 

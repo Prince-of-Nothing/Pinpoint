@@ -346,20 +346,66 @@ pub const MIGRATIONS: &[(u32, &str, &[&str])] = &[
     ),
     (
         26,
-        "m1_schemas_and_roles",
+        "shared_routes",
         &[
-            // Pre-flight. Each role must exist: db/init/01-roles.sh creates them on a new volume.
-            r#"DO $$ DECLARE r text; BEGIN FOREACH r IN ARRAY ARRAY['pinpoint_migrator','pinpoint_auth','pinpoint_users','pinpoint_locations','pinpoint_messages','pinpoint_diag','pinpoint_admin'] LOOP IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN RAISE EXCEPTION 'M1 needs role % (create it in db/init/01-roles.sh)', r USING ERRCODE = 'P0001'; END IF; END LOOP; END $$"#,
-            // Pre-flight. The migrator needs CREATE on the database unless the three schemas already exist.
-            r#"DO $$ BEGIN IF NOT has_database_privilege(current_user, current_database(), 'CREATE') AND (SELECT count(*) FROM pg_namespace WHERE nspname IN ('auth','app','ops')) < 3 THEN RAISE EXCEPTION 'M1 needs CREATE on database % for %, or the auth, app and ops schemas created first', current_database(), current_user USING ERRCODE = 'P0001'; END IF; END $$"#,
-            "CREATE SCHEMA IF NOT EXISTS auth AUTHORIZATION pinpoint_migrator",
-            "CREATE SCHEMA IF NOT EXISTS app AUTHORIZATION pinpoint_migrator",
-            "CREATE SCHEMA IF NOT EXISTS ops AUTHORIZATION pinpoint_migrator",
-            "REVOKE ALL ON SCHEMA auth, app, ops FROM PUBLIC",
-            "GRANT USAGE ON SCHEMA auth TO pinpoint_auth, pinpoint_locations, pinpoint_messages, pinpoint_diag, pinpoint_admin",
-            "GRANT USAGE ON SCHEMA app TO pinpoint_auth, pinpoint_users, pinpoint_locations, pinpoint_messages, pinpoint_admin",
-            "GRANT USAGE ON SCHEMA ops TO pinpoint_diag, pinpoint_admin",
-            "GRANT ALL ON SCHEMA auth, app, ops TO pinpoint_migrator",
+            // A route someone is showing to friends (one per owner), and the per-friend
+            // switch that allows it. The switch is off for every existing share.
+            "CREATE TABLE IF NOT EXISTS pinpoint_routes (user_id BIGINT PRIMARY KEY, route TEXT NOT NULL, expires_at TEXT NOT NULL)",
+            "ALTER TABLE pinpoint_shares ADD COLUMN IF NOT EXISTS share_route BOOLEAN NOT NULL DEFAULT false",
+            r#"DO $$ BEGIN
+                   IF EXISTS (SELECT 1 FROM pg_class WHERE relname = 'pinpoint_routes' AND pg_get_userbyid(relowner) = current_user) THEN
+                       IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_locations') THEN
+                           EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_routes TO pinpoint_locations';
+                       END IF;
+                       IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_users') THEN
+                           EXECUTE 'GRANT SELECT, DELETE ON pinpoint_routes TO pinpoint_users';
+                       END IF;
+                   END IF;
+               END $$"#,
+        ],
+    ),
+    (
+        27,
+        "incident_id_sequences",
+        &[
+            // Ids for check-ins and emergency alerts come from the database, so two
+            // replicas cannot give out the same one.
+            "CREATE SEQUENCE IF NOT EXISTS pinpoint_checkin_id_seq",
+            "CREATE SEQUENCE IF NOT EXISTS pinpoint_emergency_id_seq",
+            // Start above the rows already there.
+            r#"DO $$ BEGIN
+                   IF EXISTS (SELECT 1 FROM pg_class WHERE relname = 'pinpoint_checkin_id_seq' AND pg_get_userbyid(relowner) = current_user) THEN
+                       PERFORM setval('pinpoint_checkin_id_seq', (SELECT COALESCE(MAX(id), 0) + 1 FROM pinpoint_checkins), false);
+                       IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_locations') THEN
+                           EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE pinpoint_checkin_id_seq TO pinpoint_locations';
+                       END IF;
+                   END IF;
+                   IF EXISTS (SELECT 1 FROM pg_class WHERE relname = 'pinpoint_emergency_id_seq' AND pg_get_userbyid(relowner) = current_user) THEN
+                       PERFORM setval('pinpoint_emergency_id_seq', (SELECT COALESCE(MAX(id), 0) + 1 FROM pinpoint_emergencies), false);
+                       IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_locations') THEN
+                           EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE pinpoint_emergency_id_seq TO pinpoint_locations';
+                       END IF;
+                   END IF;
+               END $$"#,
+        ],
+    ),
+    (
+        28,
+        "user_id_sequence_advance",
+        &[
+            // Saving the users keeps the id counter ahead of every saved id, which is a setval and
+            // needs UPDATE on the sequence. The service roles had USAGE only, so the sign-in
+            // service's save of its users (failed sign-in counts, MFA state) was refused whole.
+            r#"DO $$ BEGIN
+                   IF EXISTS (SELECT 1 FROM pg_class WHERE relname = 'pinpoint_user_id_seq' AND pg_get_userbyid(relowner) = current_user) THEN
+                       IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_auth') THEN
+                           EXECUTE 'GRANT UPDATE ON SEQUENCE pinpoint_user_id_seq TO pinpoint_auth';
+                       END IF;
+                       IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_users') THEN
+                           EXECUTE 'GRANT UPDATE ON SEQUENCE pinpoint_user_id_seq TO pinpoint_users';
+                       END IF;
+                   END IF;
+               END $$"#,
         ],
     ),
 ];
@@ -406,52 +452,6 @@ fn owned_object(statement: &str) -> Option<OwnedObject<'_>> {
         });
     }
     None
-}
-
-/// The schemas the migrator creates and owns in M1. Only the test guard uses it.
-#[cfg(test)]
-const MIGRATOR_SCHEMAS: [&str; 3] = ["auth", "app", "ops"];
-
-/// Test guard: statements that touch only the migrator's own schemas, which it may run.
-/// `public` is refused. The migrator does not own it, and Postgres ignores a GRANT or REVOKE
-/// on it without an error, so the change would silently not happen.
-#[cfg(test)]
-fn migrator_owned_schema(statement: &str) -> bool {
-    let s = statement.trim_start();
-    // Allowed: the schema is created with the migrator as owner, and nothing else is created.
-    if let Some(rest) = s.strip_prefix("CREATE SCHEMA IF NOT EXISTS ") {
-        let mut words = rest.split_whitespace();
-        return words
-            .next()
-            .is_some_and(|name| MIGRATOR_SCHEMAS.contains(&name))
-            && words.next() == Some("AUTHORIZATION")
-            && words.next() == Some("pinpoint_migrator")
-            && words.next().is_none();
-    }
-    // Allowed: a GRANT or REVOKE whose ON SCHEMA list names only the migrator's schemas.
-    // Granting to PUBLIC is refused. Revoking from PUBLIC is allowed, since that is the point.
-    if !(s.starts_with("GRANT ") || s.starts_with("REVOKE ")) {
-        return false;
-    }
-    if s.starts_with("GRANT ") && s.contains(" TO PUBLIC") {
-        return false;
-    }
-    let Some((_, after)) = s.split_once(" ON SCHEMA ") else {
-        return false;
-    };
-    let Some(end) = [" TO ", " FROM "]
-        .iter()
-        .filter_map(|marker| after.find(marker))
-        .min()
-    else {
-        return false;
-    };
-    let names = &after[..end];
-    !names.trim().is_empty()
-        && names
-            .split(',')
-            .map(str::trim)
-            .all(|name| MIGRATOR_SCHEMAS.contains(&name))
 }
 
 /// Whether the object is already in the catalog. The catalog is readable by
@@ -639,7 +639,7 @@ pub async fn pending_migrations(pool: &sqlx::PgPool) -> Vec<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{migrator_owned_schema, owned_object, OwnedObject, MIGRATIONS};
+    use super::{owned_object, OwnedObject, MIGRATIONS};
 
     #[test]
     fn observability_migration_is_ordered_and_complete() {
@@ -692,30 +692,6 @@ mod tests {
         assert_eq!(owned_object("ALTER TABLE t DROP COLUMN c"), None);
     }
 
-    /// M1 may touch only the migrator's own schemas. Public and grants to PUBLIC are refused.
-    #[test]
-    fn migrator_owned_schema_allows_only_its_own_schemas() {
-        for allowed in [
-            "CREATE SCHEMA IF NOT EXISTS auth AUTHORIZATION pinpoint_migrator",
-            "REVOKE ALL ON SCHEMA auth, app, ops FROM PUBLIC",
-            "GRANT USAGE ON SCHEMA app TO pinpoint_auth, pinpoint_users",
-            "GRANT ALL ON SCHEMA auth, app, ops TO pinpoint_migrator",
-        ] {
-            assert!(migrator_owned_schema(allowed), "{allowed}");
-        }
-        for refused in [
-            "REVOKE ALL ON SCHEMA public FROM PUBLIC",
-            "GRANT USAGE ON SCHEMA public TO pinpoint_auth",
-            "GRANT USAGE ON SCHEMA auth, public TO pinpoint_auth",
-            "GRANT USAGE ON SCHEMA auth TO PUBLIC",
-            "CREATE SCHEMA IF NOT EXISTS public AUTHORIZATION pinpoint_migrator",
-            "CREATE SCHEMA IF NOT EXISTS auth",
-            "GRANT SELECT ON pinpoint_users TO pinpoint_auth",
-        ] {
-            assert!(!migrator_owned_schema(refused), "{refused}");
-        }
-    }
-
     /// A migration statement a table-less role cannot run must be one the
     /// runner can skip when the object exists. A new bare `ALTER TABLE` or an
     /// index without `IF NOT EXISTS` would fail on every boot of every service
@@ -737,7 +713,7 @@ mod tests {
                     .iter()
                     .any(|prefix| statement.starts_with(prefix));
                 assert!(
-                    guarded || plain || migrator_owned_schema(statement),
+                    guarded || plain,
                     "migration {version} has a statement the runner cannot make ownership-safe: {statement}"
                 );
             }

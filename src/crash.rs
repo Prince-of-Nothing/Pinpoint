@@ -292,7 +292,7 @@ fn encode_component(text: &str) -> String {
 
 /// Human-readable build/device summary used in reports and the About card.
 pub fn device_summary() -> String {
-    let page = crate::platform::page_size()
+    let page = page_size()
         .map(|value| format!(", page size {value}"))
         .unwrap_or_default();
     format!(
@@ -347,6 +347,19 @@ pub fn install_panic_hook() {
 /// Persist a non-panic launch failure (for example `eframe::run_native`).
 pub fn capture_startup_error(error: &str) {
     let _ = write_report(CrashKind::Startup, error, "");
+}
+
+#[cfg(unix)]
+fn page_size() -> Option<usize> {
+    // SAFETY: `sysconf` reads a constant name and touches no caller memory. A failure
+    // returns -1, which the next line rejects.
+    let value = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    (value > 0).then_some(value as usize)
+}
+
+#[cfg(not(unix))]
+fn page_size() -> Option<usize> {
+    None
 }
 
 #[cfg(test)]

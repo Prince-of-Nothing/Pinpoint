@@ -1,8 +1,8 @@
 //! App chrome: the header bar, the compact status line, the main toolbar and the sign-in prompt.
 
 use super::{
-    egui, i18n, key, phone_tabs, theme, Align, Arc, CurrentScreen, Lang, PendingAction,
-    PinpointAppUI, RichText, Runtime,
+    egui, i18n, key, phone_tabs, theme, Align, CurrentScreen, Lang, PendingAction, PinpointAppUI,
+    RichText,
 };
 
 impl PinpointAppUI {
@@ -11,8 +11,6 @@ impl PinpointAppUI {
         let lang = self.lang;
 
         if Self::is_compact(ctx) {
-            // Android/iOS status bar sits over the window; leave a safe inset.
-            ui.add_space(28.0);
             if self.app.current_screen() == CurrentScreen::Map {
                 // The phone map puts account actions beside search, not in a
                 // separate header row. Keep offline/error/loading visible.
@@ -31,7 +29,7 @@ impl PinpointAppUI {
                 .app
                 .data()
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .unwrap()
                 .user
                 .as_ref()
                 .map(|user| user.full_name.clone());
@@ -41,7 +39,7 @@ impl PinpointAppUI {
                 // The two icon-only leads are named, so a screen reader says what
                 // they do rather than reading the arrow or the three bars.
                 let lead_clicked = if auth_screen {
-                    let back = ui.add(egui::Button::new("←").min_size(egui::vec2(44.0, 44.0)));
+                    let back = ui.add(egui::Button::new("⬅").min_size(egui::vec2(44.0, 44.0)));
                     back.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Back")
                     });
@@ -92,69 +90,22 @@ impl PinpointAppUI {
             return;
         }
 
-        ui.horizontal(|ui| {
-            theme::wordmark(ui);
-            if self.app.is_offline_mode() {
-                ui.label(
-                    RichText::new(i18n::t(lang, key::OFFLINE_MODE))
-                        .size(crate::ui::tokens::type_scale::CAPTION)
-                        .strong()
-                        .color(theme::accent_col()),
-                );
-            }
-            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                if self.app.is_loading() {
-                    ui.spinner();
-                }
-                // Language picker: only the languages with a translation.
-                egui::ComboBox::from_id_salt("lang")
-                    .selected_text(self.lang.native_name())
-                    .show_ui(ui, |ui| {
-                        for l in Lang::translated().iter() {
-                            if ui
-                                .selectable_label(self.lang == *l, l.native_name())
-                                .clicked()
-                            {
-                                self.lang = *l;
-                            }
-                        }
-                    });
-                if signed_in {
-                    if ui.button(i18n::t(lang, key::SIGN_OUT)).clicked() {
-                        self.spawn_action(PendingAction::Logout, ctx);
+        // Signed-in navigation lives in the side menu. The sign-in screens have no menu, so
+        // they keep the name, the language picker and a way back to the map.
+        if self.side_nav_hidden() {
+            ui.horizontal(|ui| {
+                theme::wordmark(ui);
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    if self.app.is_loading() {
+                        ui.spinner();
                     }
-                    if let Some(user) = &self
-                        .app
-                        .data()
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .user
-                    {
-                        egui::Frame::new()
-                            .fill(theme::panel2_col())
-                            .stroke(egui::Stroke::new(1.0_f32, theme::border_col()))
-                            .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
-                            .inner_margin(egui::Margin::symmetric(12, 6))
-                            .show(ui, |ui| {
-                                ui.label(
-                                    RichText::new(&user.email)
-                                        .size(crate::ui::tokens::type_scale::CAPTION)
-                                        .color(theme::muted_col()),
-                                );
-                            });
+                    self.draw_language_picker(ui);
+                    if ui.button(i18n::t(lang, key::GO_TO_MAP)).clicked() {
+                        self.app.set_screen(CurrentScreen::Map);
                     }
-                } else {
-                    if theme::primary_button(ui, i18n::t(lang, key::SIGN_IN)).clicked() {
-                        self.app.set_screen(CurrentScreen::Login);
-                    }
-                    ui.label(
-                        RichText::new("Private location sharing for trusted friends")
-                            .size(crate::ui::tokens::type_scale::CAPTION)
-                            .color(theme::muted_col()),
-                    );
-                }
+                });
             });
-        });
+        }
         if let Some(notice) = self.app.notice_message() {
             ui.colored_label(theme::success_col(), notice);
         }
@@ -196,96 +147,188 @@ impl PinpointAppUI {
         }
     }
 
-    pub(super) fn draw_main_toolbar(&mut self, ui: &mut egui::Ui) {
-        if Self::is_compact(ui.ctx()) {
+    /// True on the screens that stand alone: sign-in, registration and a forced password change.
+    pub(super) fn side_nav_hidden(&self) -> bool {
+        match self.app.current_screen() {
+            CurrentScreen::Login | CurrentScreen::Register => true,
+            CurrentScreen::ChangePassword => {
+                self.app
+                    .data()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .must_change_password
+            }
+            _ => false,
+        }
+    }
+
+    fn draw_language_picker(&mut self, ui: &mut egui::Ui) {
+        if let Some(chosen) = language_combo(ui, "lang", self.lang) {
+            self.lang = chosen;
+        }
+    }
+
+    /// The desktop side menu: every screen in one column, account actions at the foot.
+    pub(super) fn draw_side_nav(&mut self, ctx: &egui::Context) {
+        if Self::is_compact(ctx) || self.side_nav_hidden() {
             return;
         }
         let lang = self.lang;
-        let is_admin = {
+        let signed_in = self.app.is_signed_in();
+        let (email, is_admin) = {
             let data = self.app.data();
             let data = data
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            data.user
-                .as_ref()
-                .map(|u| {
+            let user = data.user.as_ref();
+            (
+                user.map(|u| u.email.clone()),
+                user.is_some_and(|u| {
                     (u.role.eq_ignore_ascii_case("admin")
                         || u.role.eq_ignore_ascii_case("administrator"))
                         && u.is_active
-                })
-                .unwrap_or(false)
+                }),
+            )
         };
-        let screens = [
-            (CurrentScreen::Map, key::MAP),
-            (CurrentScreen::Today, "Today"),
-            (CurrentScreen::Messages, "Messages"),
-            (CurrentScreen::Friends, key::FRIENDS),
-            (CurrentScreen::Sharing, key::SHARING),
+        // Five things people do every day, then Settings. Everything else sits under "More",
+        // which opens by itself when one of its screens is showing.
+        let main: [(&[CurrentScreen], CurrentScreen, &str); 5] = [
+            (&[CurrentScreen::Map], CurrentScreen::Map, key::MAP),
+            (&[CurrentScreen::Today], CurrentScreen::Today, "Today"),
+            (
+                &[CurrentScreen::Messages],
+                CurrentScreen::Messages,
+                "Messages",
+            ),
+            (
+                &[CurrentScreen::Friends, CurrentScreen::Sharing],
+                CurrentScreen::Friends,
+                "People",
+            ),
+            (
+                &[CurrentScreen::Emergency],
+                CurrentScreen::Emergency,
+                key::EMERGENCY,
+            ),
+        ];
+        let more: [(CurrentScreen, &str); 7] = [
             (CurrentScreen::Places, key::PLACES),
             (CurrentScreen::Bookmarks, key::SAVED),
             (CurrentScreen::Trips, key::TRIPS),
-            (CurrentScreen::Emergency, key::EMERGENCY),
-            (CurrentScreen::Profile, key::PROFILE),
-            (CurrentScreen::Admin, key::ADMIN),
-            (CurrentScreen::Kiosk, key::KIOSK),
             (CurrentScreen::ChangePassword, key::PASSWORD),
+            (CurrentScreen::Kiosk, key::KIOSK),
+            (CurrentScreen::About, "Updates"),
+            (CurrentScreen::Admin, key::ADMIN),
         ];
-        ui.horizontal(|ui| {
-            // Room for the "More" drawer button plus Refresh.
-            let trailing_width = 190.0;
-            let tabs_width = (ui.available_width() - trailing_width).max(240.0);
-            ui.allocate_ui_with_layout(
-                egui::vec2(tabs_width, 44.0),
-                egui::Layout::left_to_right(Align::Center),
-                |ui| {
-                    egui::ScrollArea::horizontal()
-                        .id_salt("screen_tabs")
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                for (screen, key_str) in screens {
-                                    if screen == CurrentScreen::Admin && !is_admin {
-                                        continue;
-                                    }
-                                    let selected = self.app.current_screen() == screen;
-                                    if ui
-                                        .add(egui::Button::selectable(
-                                            selected,
-                                            RichText::new(i18n::t(lang, key_str))
-                                                .size(crate::ui::tokens::type_scale::LABEL),
-                                        ))
-                                        .clicked()
-                                    {
-                                        self.app.set_screen(screen);
-                                    }
-                                }
-                            });
+        let frame = egui::Frame::new()
+            .fill(theme::panel_col())
+            .stroke(egui::Stroke::new(1.0_f32, theme::border_col()))
+            .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
+            .inner_margin(egui::Margin::same(12));
+        egui::SidePanel::left("side_nav")
+            .resizable(false)
+            .show_separator_line(false)
+            .exact_width(196.0)
+            .frame(frame)
+            .show(ctx, |ui| {
+                egui::TopBottomPanel::bottom("side_nav_account")
+                    .frame(egui::Frame::NONE)
+                    .show_inside(ui, |ui| {
+                        // The same short rows as the menu, to leave it more height.
+                        ui.spacing_mut().interact_size.y = 34.0;
+                        ui.spacing_mut().button_padding.y = 6.0;
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        ui.add_space(8.0);
+                        if let Some(email) = &email {
+                            theme::caption(ui, email.as_str());
+                        }
+                        ui.horizontal(|ui| {
+                            self.draw_language_picker(ui);
+                            if self.app.is_loading() {
+                                ui.spinner();
+                            }
                         });
-                },
-            );
-            if ui
-                .add(egui::Button::selectable(
-                    self.shell.nav_open,
-                    RichText::new("More ☰").size(crate::ui::tokens::type_scale::LABEL),
-                ))
-                .clicked()
-            {
-                self.shell.nav_open = !self.shell.nav_open;
-            }
-            if ui.button(i18n::t(lang, key::REFRESH)).clicked() {
-                let app = self.app.clone();
-                let rt = Arc::new(Runtime::new().expect("tokio"));
-                // Fire-and-forget refresh on a throwaway runtime thread.
-                std::thread::spawn(move || {
-                    rt.block_on(async move {
-                        let _ = app.refresh_all().await;
-                        let _ = app.refresh_my_location().await;
-                        let _ = app.refresh_check_ins().await;
-                        let _ = app.refresh_emergencies().await;
+                        ui.with_layout(egui::Layout::top_down_justified(Align::Min), |ui| {
+                            if ui.button(i18n::t(lang, key::REFRESH)).clicked() {
+                                self.spawn_action(PendingAction::RefreshAll, ctx);
+                            }
+                            if signed_in {
+                                if ui.button(i18n::t(lang, key::SIGN_OUT)).clicked() {
+                                    self.spawn_action(PendingAction::Logout, ctx);
+                                }
+                            } else if theme::primary_button(ui, i18n::t(lang, key::SIGN_IN))
+                                .clicked()
+                            {
+                                self.app.set_screen(CurrentScreen::Login);
+                            }
+                        });
                     });
-                });
-            }
-        });
-        ui.add_space(6.0);
+                theme::wordmark(ui);
+                if self.app.is_offline_mode() {
+                    theme::caption(ui, i18n::t(lang, key::OFFLINE_MODE));
+                }
+                ui.add_space(8.0);
+                // A solid bar, shown only when the menu overflows, says there is more below.
+                ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+                egui::ScrollArea::vertical()
+                    .id_salt("side_nav_screens")
+                    .show(ui, |ui| {
+                        // A pointer menu: shorter rows than the touch target, so it all fits.
+                        ui.spacing_mut().interact_size.y = 34.0;
+                        ui.spacing_mut().button_padding.y = 6.0;
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.with_layout(egui::Layout::top_down_justified(Align::Min), |ui| {
+                            let current = self.app.current_screen();
+                            let mut go = None;
+                            for (shown_on, target, label) in &main {
+                                let selected = shown_on.contains(&current);
+                                if ui
+                                    .add(egui::Button::selectable(selected, i18n::t(lang, label)))
+                                    .clicked()
+                                {
+                                    go = Some(target.clone());
+                                }
+                            }
+                            ui.add_space(12.0);
+                            let selected = current == CurrentScreen::Profile;
+                            if ui
+                                .add(egui::Button::selectable(
+                                    selected,
+                                    i18n::t(lang, key::PROFILE),
+                                ))
+                                .clicked()
+                            {
+                                go = Some(CurrentScreen::Profile);
+                            }
+                            let in_more = more.iter().any(|(screen, _)| {
+                                *screen == current && (is_admin || *screen != CurrentScreen::Admin)
+                            });
+                            egui::CollapsingHeader::new("More")
+                                .id_salt("side_nav_more")
+                                .open(if in_more { Some(true) } else { None })
+                                .show(ui, |ui| {
+                                    for (screen, label) in &more {
+                                        if *screen == CurrentScreen::Admin && !is_admin {
+                                            continue;
+                                        }
+                                        let selected = current == *screen;
+                                        if ui
+                                            .add(egui::Button::selectable(
+                                                selected,
+                                                i18n::t(lang, label),
+                                            ))
+                                            .clicked()
+                                        {
+                                            go = Some(screen.clone());
+                                        }
+                                    }
+                                });
+                            if let Some(screen) = go {
+                                self.app.set_screen(screen);
+                            }
+                        });
+                    });
+            });
     }
 
     pub(super) fn draw_sign_in_required(
@@ -306,13 +349,16 @@ impl PinpointAppUI {
                 ui.add_space(8.0);
                 theme::labelled_field(ui, "Email", |ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.auth.login_email).desired_width(250.0),
+                        egui::TextEdit::singleline(&mut self.auth.login_email)
+                            .margin(crate::ui::theme::FIELD_MARGIN)
+                            .desired_width(250.0),
                     )
                 });
                 ui.add_space(8.0);
                 theme::labelled_field(ui, "Password", |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.auth.login_password)
+                            .margin(crate::ui::theme::FIELD_MARGIN)
                             .password(true)
                             .desired_width(250.0),
                     )
@@ -320,7 +366,9 @@ impl PinpointAppUI {
                 ui.add_space(8.0);
                 theme::labelled_field(ui, "Authenticator code (if MFA is on)", |ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.auth.login_totp).desired_width(250.0),
+                        egui::TextEdit::singleline(&mut self.auth.login_totp)
+                            .margin(crate::ui::theme::FIELD_MARGIN)
+                            .desired_width(250.0),
                     )
                 });
                 ui.add_space(16.0);
@@ -357,5 +405,97 @@ impl PinpointAppUI {
             });
             ui.add_space(24.0);
         });
+    }
+}
+
+/// Whether a language answers a search: the text is part of its own name, its English name or
+/// its code, in any letter case. An empty search matches every language.
+pub(crate) fn language_matches(lang: Lang, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    query.is_empty()
+        || lang.native_name().to_lowercase().contains(&query)
+        || lang.english_name().to_lowercase().contains(&query)
+        || lang.code().to_lowercase().contains(&query)
+}
+
+/// A language drop-down with a search box at the top. Typing narrows the list, and Enter picks
+/// the first match. Returns the language chosen this frame, if any.
+pub(crate) fn language_combo(ui: &mut egui::Ui, id: &str, current: Lang) -> Option<Lang> {
+    let mut chosen = None;
+    let search_id = egui::Id::new((id, "search"));
+    let selected = format!("{} ({})", current.native_name(), current.english_name());
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(current.native_name())
+        .show_ui(ui, |ui| {
+            let mut query: String = ui.data_mut(|d| d.get_temp(search_id).unwrap_or_default());
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut query)
+                    .hint_text("Search languages")
+                    .desired_width(220.0),
+            );
+            // The box is ready for typing as soon as the list opens.
+            if !field.has_focus() && query.is_empty() {
+                field.request_focus();
+            }
+            ui.data_mut(|d| d.insert_temp(search_id, query.clone()));
+            let matches: Vec<Lang> = Lang::all()
+                .iter()
+                .copied()
+                .filter(|lang| language_matches(*lang, &query))
+                .collect();
+            if field.lost_focus()
+                && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                && !query.trim().is_empty()
+            {
+                chosen = matches.first().copied();
+            }
+            ui.separator();
+            egui::ScrollArea::vertical()
+                .max_height(280.0)
+                .show(ui, |ui| {
+                    if matches.is_empty() {
+                        ui.label("No language matches.");
+                    }
+                    for lang in &matches {
+                        let label = if lang.native_name() == lang.english_name() {
+                            lang.native_name().to_string()
+                        } else {
+                            format!("{}  ·  {}", lang.native_name(), lang.english_name())
+                        };
+                        if ui.selectable_label(current == *lang, label).clicked() {
+                            chosen = Some(*lang);
+                        }
+                    }
+                });
+        })
+        .response
+        .on_hover_text(selected);
+    if chosen.is_some() {
+        // The next time the list opens it starts from the full list.
+        ui.data_mut(|d| d.remove::<String>(search_id));
+    }
+    chosen
+}
+
+#[cfg(test)]
+mod language_search_tests {
+    use super::language_matches;
+    use crate::i18n::Lang;
+
+    #[test]
+    fn a_language_is_found_by_its_own_name_its_english_name_or_its_code() {
+        assert!(language_matches(Lang::De, "deutsch"));
+        assert!(language_matches(Lang::De, "GERM"));
+        assert!(language_matches(Lang::Ro, "ro"));
+        assert!(language_matches(Lang::Ru, "русс"));
+        assert!(!language_matches(Lang::Fr, "german"));
+    }
+
+    #[test]
+    fn an_empty_search_keeps_every_language_and_every_language_has_an_english_name() {
+        for lang in Lang::all() {
+            assert!(language_matches(*lang, "  "));
+            assert!(!lang.english_name().is_empty());
+        }
     }
 }

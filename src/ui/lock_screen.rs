@@ -73,6 +73,7 @@ impl PinpointAppUI {
                     let response = theme::labelled_field(ui, "PIN", |ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.pin.input)
+                                .margin(crate::ui::theme::FIELD_MARGIN)
                                 .password(true)
                                 .char_limit(12)
                                 .desired_width(160.0),

@@ -13,29 +13,31 @@ The per-item flagged list for this release is in
 ## [Unreleased]
 
 ### Added
-- [FEATURE] Operations: `GET /metrics` returns Prometheus counts for the service: accounts, active accounts, sessions, friendships, location shares, open diagnostic reports, admin audit events and the build version. It answers 404 unless `PINPOINT_METRICS_TOKEN` is set to a random string of at least 32 characters, and a scraper must send it as `Authorization: Bearer <token>`. The body carries no names, emails or locations.
-- [FEATURE] Messages: a conversation longer than one page (50 messages) has a "Load older messages" button above its first message, on the web and native clients, so the whole history can be read. Reloads keep the older messages already loaded.
-- [FEATURE] Account: a forgotten password can be reset on the sign-in page. A six-digit code goes to the account's email, and the new password is set once it is entered. With two-factor on, the authenticator code is needed too. A reset signs out every session and clears a sign-in lockout. It needs PostgreSQL and mail to be set up on the server; the code is kept as a keyed digest, and the address is never confirmed.
-- [FEATURE] Account: the web page restores a waiting email-change code after a reload, and Cancel ends it on the server. The wait before the next code still runs from the cancelled request.
-- [FEATURE] Account: when an email change is confirmed, the old address gets a short notice with no code and no link, so a change its owner did not make is noticed.
-- [FEATURE] Account, desktop and Android: the profile has an Email card. It asks for the new address, the current password and, with two-factor on, the authenticator code. A six-digit code goes to the new address, and the email changes only after it is entered. A waiting code survives a restart, and Cancel ends it on the server.
-
-### Fixed
-- [FIX] Offline map, web: an installed Moldova map can be removed from the settings banner, which says when the map is installed. Before, the app had no way to remove it. A failed listing of installed maps now keeps the download offered, as the banner was meant to.
-- [FIX] Account: deleting an email account without typing the password says "Enter your current password to delete your account." on the web, instead of the server's "Current password is incorrect."
-- [FIX] Account: an email change whose code expired or was locked out returns to the request step instead of leaving a stuck form, and the page no longer says a code was sent when the server may have sent none.
-- [FIX] Language: the language pickers offer only the 28 languages that have a translation (English and 27 others), instead of all 78 registered languages. Fifty of the 78 showed English under their own name. A system locale with no translation uses English.
-- [FIX] Admin: a role, active or must-change-password change that the database refuses is undone and reported, instead of showing as saved. Disabling an account whose sessions cannot be signed out now says so, and disabling it again retries the sign-out.
-- [FIX] Messages: unsent text stays with its friend. Text typed in one chat no longer shows in, or is sent to, another friend's chat, and it is still there when the chat is reopened. A failed send goes back to the chat it was sent to (native: it could land in the open chat and be sent to that friend), and a new message sends to the friend the sheet showed when it was sent (web).
-- [FIX] Messages, web: a chat stays where the reader scrolled to when it reloads, for example when a message arrives or the app comes back to the foreground. It jumps to the newest message only if the reader was already there or has just opened the chat.
-- [FIX] Map: the native map screen reads the shared state with the same poisoned-lock handling as the rest of the UI, so one panic on a background thread no longer stops the map from drawing on every frame.
-- [FIX] Messages: a late reply for one friend no longer replaces the conversation shown for another, so a message sent from the sheet always goes to the friend shown (web and native). A conversation opened while another is loading is no longer skipped, and Send waits until the friend's key has loaded.
-
-## [4.0.1] - 2026-12-09
-
-### Added
+- [FEATURE] Desktop: the side menu is shorter. It lists Map, Today, Messages, People (Friends and Sharing on one screen with a switch), Emergency and Profile; Places, Saved, Trips, Password, Kiosk, Updates and Admin sit under "More", which opens by itself when you are on one of them.
+- [FEATURE] Desktop and phone: the language list has a search box. Type part of a language's own name, its English name or its code; Enter picks the first match.
+- [FEATURE] Every app keeps a free band round the window, 2.5% by default, and you can choose None, 2.5%, 5% or 10% under Profile and settings. In the browser it is never less than the notch and rounded-corner space the device reports; the Android and iOS apps keep a fixed strip at the top for the status bar (ADR-0035).
+- [FEATURE] Six colour themes (Limestone, Forest night, Midnight, Sand, Ocean, High contrast), a font choice and four text sizes, on desktop and in the web client; the Android and iOS apps share the desktop code but were not built or run here. The desktop app carries its fonts (SIL Open Font License); the web client uses the fonts your device has.
+- [FEATURE] Desktop: text screens keep a readable column on wide windows, cards have more room inside, and Profile opens with your avatar, name and @handle.
+- [FIX] Desktop: the route panel was cut short after the edge band was added; phone forms (emergency and kiosk) no longer push their buttons off the screen.
+- [SECURITY] Server: with the separate sign-in service running as its own database role, saving its changes to accounts was refused, so failed sign-in counts and similar changes never reached the database. Migration 28 and `db/02-grants.sql` give the role the one missing permission (UPDATE on the user id counter); run the migrate step before starting the new services.
+- [SECURITY] Server: updated the email library to 0.11.26, which fixes four published advisories (SMTP command injection, path traversal in its file transport, a slow line-ending conversion and predictable MIME boundaries). A new test sends every private route a request with no session and expects it to be refused.
+- [DOCS] Linux and FreeBSD: the server, desktop app and migration tool compile for FreeBSD. OpenBSD and NetBSD were not checked.
+- [FIX] Server: check-ins and emergency alerts are saved the moment they are made, with ids from the database (migration 27, ADR-0034). Before, two replicas writing at once could overwrite each other's, a deleted check-in could come back, and an alert the database refused was still reported as sent.
+- [FIX] Desktop: the sign-in screen names the server it will use, and `scripts/start.sh` opens your saved server instead of starting a demo one.
+- [FEATURE] Desktop: you can show a planned route to chosen friends, who see the line, the destination and your arrival time on their map (ADR-0033). It is a switch for each friend under Sharing, off by default and only for exact shares, and it ends when you stop it or two hours after you were due. The web app does not show routes yet.
+- [FIX] Desktop: "Use my location" in the route planner no longer fills in a fixed city when the position is unknown; it says so.
+- [FEATURE] Desktop: the check-in and saved-place forms have "Use my pin" and "Pick on the map", and these and the emergency form have "Use my current position". Nothing is sent until you press the form's own button.
+- [FIX] The apps no longer offer typed or clicked positions for sharing your location: it comes from GPS, or Wi-Fi on a computer without it. The emergency form keeps its typed fields so an alert can still be sent when neither works.
+- [FEATURE] Linux desktop: without GPS, Pinpoint can find you from nearby Wi-Fi routers through beacondb.net. It is off until you press Allow, runs only when you ask where you are, and can be turned off in Profile and settings (ADR-0032). Friends see how rough an exact position is when it is off by more than 100 m.
+- [FIX] Desktop: accepted friends are shown by nickname or name instead of a pair of usernames. The unused "Direction" choice is gone from Sharing, and "Find nearby" searches around the middle of the map instead of one fixed city.
+- [FIX] Desktop: a computer that cannot find its position says so instead of offering to record a track. Option lists sit in rows, cards line up, and several screen titles and messages are in plainer words.
+- [FEATURE] Desktop map: zoom is smooth and follows the pointer (wheel, touchpad, pinch and double click), cached tiles fill in while new ones load, and the zoom and locate controls float on the map.
+- [FEATURE] Desktop: on a computer with no location source, the Locate button places your own pin by clicking the map. Nothing is sent.
+- [FEATURE] Desktop: signed out, the map offers to load online map images. Nothing extra is fetched until you choose it.
+- [FEATURE] Desktop: a side menu replaces the row of screen tabs, and the light theme is the default on native; dark stays available under Profile and settings. The map panel puts search first, then one button to share your location. Text fields are as tall as buttons, the sign-in and register forms are one centred column, and the map buttons wrap in a narrow window.
+- [FEATURE] Linux and macOS: `scripts/start.sh`, or the `Start Pinpoint.desktop` shortcut on Linux, builds, starts a local in-memory server with three demo accounts and opens the desktop app.
 - [FEATURE] Maps: a running offline download can be cancelled from the Maps panel. Files already installed are kept, and the file in progress is discarded.
-- [FEATURE] UI: a light (limestone) theme on native, chosen under Profile and settings. Dark stays the default. Every screen reads its colours through the active palette, so the choice applies everywhere.
+- [FEATURE] UI: a light (limestone) theme on native, chosen under Profile and settings. Every screen reads its colours through the active palette, so the choice applies everywhere.
 - [FEATURE] UI: the route and share sheets and the nav drawer share one frame (radius-lg, the surface, space-4 padding, a title row with a close control), and the web sheet and drawer share one base. The close control is now a round icon button, and Stop sharing and Sign out are danger buttons.
 - [FEATURE] UI: one button system with five variants (primary, secondary, danger, ghost, icon), on the web and natively. Legacy web button classes share the variant styles, the focus ring is a 2 px accent ring, and the danger actions (emergency alert, delete account) use the danger fill.
 - [FEATURE] Desktop: `pinpoint-desktop --version` (or `-V`) prints the version and exits; `--help` lists it.
@@ -70,6 +72,8 @@ The per-item flagged list for this release is in
 - [SECURITY] Auth: guesses at the current password in the password change and the email change share one limit per account: ten per 15 minutes, counted before any guess is checked. A refused request learns nothing about the password it sent. Audit M4.
 
 ### Fixed
+- [FIX] Desktop: the map no longer jumps several zoom levels per wheel notch or turns into empty boxes while zooming, and a tile that cannot be fetched is not retried on every frame.
+- [FIX] Desktop: signing in with no server running says that the server cannot be reached, not the raw request error.
 - [FIX] Android: the map overlay shows your own dot as soon as it opens when location permission is already granted. Before, the dot appeared only after a tap on Locate, so a granted permission looked like a broken one. A fix that arrives before the map style finishes loading is now drawn when it does. The dot leaves the camera where it is. Not yet run on a device. (BUG-80)
 - [FIX] Web: the map's basemap follows dark mode once the friend pins load. Before, the friend pins could leave a light basemap in dark mode until the theme was switched again.
 - [FIX] Web: stopping a share from its row can be undone for five seconds. The undo starts the share again with the same friend, direction, precision, label and pause state. A share that had already run out is not offered an undo. The service worker cache moves to v17. Accessibility review I-2.

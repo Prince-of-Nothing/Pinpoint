@@ -1,6 +1,9 @@
 //! Map screen
+use super::friends::{friend_label, known_names};
 use super::live_strip;
 use super::route::RoutePoint;
+use super::sharing::precision_words;
+use super::spot_pick::{no_location_source, SpotPick, Wanted};
 use super::theme;
 use super::{PendingAction, PinpointAppUI};
 use crate::app::CurrentScreen;
@@ -41,11 +44,14 @@ pub(crate) fn follow_due(last: Option<std::time::Instant>, now: std::time::Insta
     last.is_none_or(|at| now.saturating_duration_since(at) >= FOLLOW_EVERY)
 }
 
+/// Friends only ever get a position the device measured.
+const NO_GPS_SHARE: &str = "This computer cannot find its position, so it cannot share it. \
+                            Share from Pinpoint on a phone, which has GPS.";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PublishSheetAction {
     None,
     Close,
-    Publish,
     Gps,
     #[cfg(target_os = "android")]
     Settings,
@@ -55,7 +61,6 @@ pub(crate) enum PublishSheetAction {
 pub(crate) struct PublishSheetOutcome {
     pub action: PublishSheetAction,
     pub close_id: Option<egui::Id>,
-    pub publish_id: Option<egui::Id>,
     pub gps_id: Option<egui::Id>,
 }
 impl PinpointAppUI {
@@ -122,8 +127,74 @@ impl PinpointAppUI {
         self.draw_route_sheet(ui, ctx, false, ctx.screen_rect().top() + 64.0);
     }
 
+    /// Map images are fetched when signed in, or when the person asked for the online map.
+    fn tiles_online(&self) -> bool {
+        !self.app.is_offline_mode() || self.prefs.online_map
+    }
+
+    /// Signed out, the desktop map only shows what is cached. Offer the online map once.
+    pub(super) fn draw_online_map_prompt(&mut self, ctx: &egui::Context) {
+        let covered = self.shell.publish_open
+            || self.shell.nav_open
+            || self.shell.selected_place.is_some()
+            || self.route_planner.plan.open
+            || self.map_view.pick.is_some()
+            || self.map_view.wifi_prompt.is_some()
+            || self.map_view.online_prompt_dismissed;
+        if covered || self.tiles_online() || self.app.current_screen() != CurrentScreen::Map {
+            return;
+        }
+        let lift = if Self::is_compact(ctx) { -96.0 } else { -24.0 };
+        egui::Area::new(egui::Id::new("online_map_prompt"))
+            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, lift))
+            .show(ctx, |ui| {
+                ui.set_max_width((ctx.screen_rect().width() - 32.0).min(380.0));
+                theme::card(ui, |ui| {
+                    theme::card_title(ui, "Show the online map?");
+                    theme::caption(
+                        ui,
+                        "Loads pictures of the area you view from your server or OpenStreetMap.",
+                    );
+                    ui.horizontal(|ui| {
+                        if theme::primary_button(ui, "Use online map").clicked() {
+                            self.prefs.online_map = true;
+                            self.save_prefs();
+                        }
+                        if ui.button("Not now").clicked() {
+                            self.map_view.online_prompt_dismissed = true;
+                        }
+                    });
+                });
+            });
+    }
+
     /// Locate, or stop following when it is already on.
     pub(crate) fn request_locate(&mut self, ctx: &egui::Context) {
+        // Nothing to follow without a position source: go to the pin, or ask for one.
+        if no_location_source() {
+            // Wi-Fi is asked once per press, so there is nothing to follow.
+            if self.can_locate() {
+                self.spawn_action(PendingAction::Locate, ctx);
+                return;
+            }
+            if self.could_allow_wifi() {
+                self.map_view.wifi_prompt = Some(Wanted::Locate);
+                return;
+            }
+            let pin = self
+                .app
+                .data()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .my_location
+                .as_ref()
+                .map(|loc| (loc.latitude, loc.longitude));
+            match pin {
+                Some((lat, lon)) => self.center_map_at(lat, lon),
+                None => self.begin_spot_pick(SpotPick::Show),
+            }
+            return;
+        }
         if self.map_view.follow_me {
             self.map_view.follow_me = false;
             self.app
@@ -149,16 +220,15 @@ impl PinpointAppUI {
     }
 
     fn draw_map_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let lang = self.lang;
         let backend_url = self.app.backend_url();
-        let online = !self.app.is_offline_mode();
-        let (zoom, has_pins) = {
-            let binding = self.app.data();
-            let data = binding
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            (data.map_zoom, !data.locations.is_empty())
-        };
+        let online = self.tiles_online();
+        let has_pins = !self
+            .app
+            .data()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .locations
+            .is_empty();
         let mut zoom_delta = 0i8;
         let mut fit_pins = false;
         let mut reset = false;
@@ -201,56 +271,11 @@ impl PinpointAppUI {
 
         theme::full_card(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(i18n::t(lang, key::MAP))
-                        .size(crate::ui::tokens::type_scale::BODY_LG)
-                        .strong(),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if crate::platform::map_webview_supported() {
-                        let visible = crate::platform::map_webview_visible();
-                        let label = if visible {
-                            "Close offline map"
-                        } else {
-                            "Offline map"
-                        };
-                        if ui.button(label).clicked() {
-                            self.toggle_webview_map();
-                        }
-                    }
-                    if ui.button("Locate").on_hover_text("Locate me (L)").clicked() {
-                        locate = true;
-                    }
-                    if ui
-                        .add_enabled(has_pins, egui::Button::new("Fit pins"))
-                        .on_hover_text("Fit pins (F)")
-                        .clicked()
-                    {
-                        fit_pins = true;
-                    }
-                    if ui
-                        .button("Reset view")
-                        .on_hover_text("Reset view (0)")
-                        .clicked()
-                    {
-                        reset = true;
-                    }
-                    if ui.button("+").on_hover_text("Zoom in (+)").clicked() {
-                        zoom_delta = 1;
-                    }
-                    ui.label(
-                        RichText::new(format!("z{zoom}"))
-                            .size(crate::ui::tokens::type_scale::CAPTION)
-                            .color(theme::muted_col()),
-                    );
-                    if ui.button("−").on_hover_text("Zoom out (-)").clicked() {
-                        zoom_delta = -1;
-                    }
-                });
-            });
-            ui.add_space(6.0);
             let map_height = (ui.available_height() - 34.0).max(170.0);
+            let canvas = egui::Rect::from_min_size(
+                ui.cursor().min,
+                egui::vec2(ui.available_width(), map_height),
+            );
             let binding = self.app.data();
             let mut data = binding
                 .lock()
@@ -281,6 +306,71 @@ impl PinpointAppUI {
                     }
                 });
             }
+            drop(data);
+
+            // Controls float on the map, as in other map apps.
+            let inner = canvas.shrink(10.0);
+            // A column one button wide, so its frame does not stretch over the map.
+            let column = egui::Rect::from_min_size(
+                egui::pos2(inner.max.x - 46.0, inner.min.y),
+                egui::vec2(46.0, 134.0),
+            );
+            let mut right = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(column)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            egui::Frame::new()
+                .fill(theme::float_fill())
+                .stroke(egui::Stroke::new(1.0_f32, theme::control_border_col()))
+                .shadow(theme::float_shadow())
+                .corner_radius(egui::CornerRadius::same(crate::ui::tokens::radius::LG))
+                .show(&mut right, |ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        if map_icon_button(ui, MapIcon::ZoomIn, "Zoom in (+)").clicked() {
+                            zoom_delta = 1;
+                        }
+                        if map_icon_button(ui, MapIcon::ZoomOut, "Zoom out (-)").clicked() {
+                            zoom_delta = -1;
+                        }
+                        if map_icon_cell(ui, MapIcon::Locate, "Locate me (L)", false).clicked() {
+                            locate = true;
+                        }
+                    });
+                });
+            let mut left = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(inner.with_max_x(inner.max.x - 56.0))
+                    .layout(egui::Layout::left_to_right(egui::Align::Min)),
+            );
+            left.horizontal_wrapped(|ui| {
+                let chip = |text: &str| egui::Button::new(text).fill(theme::float_fill());
+                if ui
+                    .add(chip("Reset view"))
+                    .on_hover_text("Reset view (0)")
+                    .clicked()
+                {
+                    reset = true;
+                }
+                if ui
+                    .add_enabled(has_pins, chip("Fit pins"))
+                    .on_hover_text("Fit pins (F)")
+                    .clicked()
+                {
+                    fit_pins = true;
+                }
+                if crate::platform::map_webview_supported() {
+                    let label = if crate::platform::map_webview_visible() {
+                        "Close offline map"
+                    } else {
+                        "Offline map"
+                    };
+                    if ui.add(chip(label)).clicked() {
+                        self.toggle_webview_map();
+                    }
+                }
+            });
         });
 
         let binding = self.app.data();
@@ -294,6 +384,7 @@ impl PinpointAppUI {
             data.map_center_lat = map::DEFAULT_CENTER_LAT;
             data.map_center_lon = map::DEFAULT_CENTER_LON;
             data.map_zoom = map::DEFAULT_ZOOM;
+            data.map_zoom_frac = 0.0;
         }
         if fit_pins && !data.locations.is_empty() {
             let n = data.locations.len() as f64;
@@ -385,168 +476,8 @@ impl PinpointAppUI {
     fn draw_map_details(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let lang = self.lang;
 
-        // Quick location publish (persistent inputs so typing survives frames).
-        theme::full_card(ui, |ui| {
-            theme::card_title(ui, i18n::t(lang, key::PUBLISH_MY_LOCATION));
-            theme::caption(ui, "Manual coordinates or a fresh GPS fix.");
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                theme::labelled_field(ui, &i18n::t(lang, key::LATITUDE), |ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.map_view.publish_lat)
-                            .desired_width(110.0),
-                    )
-                });
-                theme::labelled_field(ui, &i18n::t(lang, key::LONGITUDE), |ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.map_view.publish_lon)
-                            .desired_width(110.0),
-                    )
-                });
-            });
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                if theme::primary_button(ui, i18n::t(lang, key::PUBLISH)).clicked() {
-                    match (
-                        self.map_view.publish_lat.trim().parse::<f64>(),
-                        self.map_view.publish_lon.trim().parse::<f64>(),
-                    ) {
-                        (Ok(lat), Ok(lon))
-                            if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon) =>
-                        {
-                            self.spawn_action(
-                                PendingAction::PublishLocation {
-                                    lat,
-                                    lon,
-                                    accuracy: 10.0,
-                                },
-                                ctx,
-                            );
-                        }
-                        _ => {
-                            self.app.set_error(Some(
-                                "Enter a valid latitude (-90..90) and longitude (-180..180)"
-                                    .to_string(),
-                            ));
-                        }
-                    }
-                }
-                if ui.button("Use GPS").clicked() {
-                    self.request_gps_publish(ctx);
-                }
-            });
-        });
-
-        ui.add_space(10.0);
-
-        // Friendships with inline accept/reject for incoming requests.
-        theme::full_card(ui, |ui| {
-            theme::card_title(ui, i18n::t(lang, key::FRIENDS));
-            ui.add_space(2.0);
-            let binding = self.app.data();
-            let data = binding
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if data.friendships.is_empty() {
-                theme::caption(ui, i18n::t(lang, key::NO_FRIENDS));
-            } else {
-                for friendship in &data.friendships {
-                    let color = match friendship.status.as_str() {
-                        "pending" => theme::accent_col(),
-                        "accepted" => theme::success_col(),
-                        _ => theme::muted_col(),
-                    };
-                    let label = format!(
-                        "{} ↔ {}",
-                        friendship.requester_name, friendship.receiver_name
-                    );
-                    let id = friendship.id;
-                    let is_incoming = data
-                        .user
-                        .as_ref()
-                        .map(|u| u.id == friendship.receiver_id)
-                        .unwrap_or(false);
-                    ui.horizontal(|ui| {
-                        ui.colored_label(color, &label);
-                        if friendship.status == "pending" && is_incoming {
-                            if ui.button(i18n::t(lang, key::ACCEPT)).clicked() {
-                                self.spawn_action(
-                                    PendingAction::RespondFriendship {
-                                        id,
-                                        action: "accept".to_string(),
-                                    },
-                                    ctx,
-                                );
-                            }
-                            if ui.button(i18n::t(lang, key::REJECT)).clicked() {
-                                self.spawn_action(
-                                    PendingAction::RespondFriendship {
-                                        id,
-                                        action: "reject".to_string(),
-                                    },
-                                    ctx,
-                                );
-                            }
-                        } else if friendship.status == "pending" {
-                            theme::caption(ui, i18n::t(lang, key::AWAITING_RESPONSE));
-                        }
-                    });
-                }
-            }
-        });
-
-        ui.add_space(10.0);
-
-        // Location shares.
-        theme::full_card(ui, |ui| {
-            theme::card_title(ui, i18n::t(lang, key::LOCATION_SHARING));
-            ui.add_space(2.0);
-            let binding = self.app.data();
-            let data = binding
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if data.shares.is_empty() {
-                theme::caption(ui, i18n::t(lang, key::NO_SHARING));
-            } else {
-                for share in &data.shares {
-                    let precision_color = match share.precision_level.as_str() {
-                        "exact" => theme::success_col(),
-                        "approximate" => theme::accent_col(),
-                        "city_only" => theme::danger_col(),
-                        _ => theme::muted_col(),
-                    };
-                    let is_active = share.is_active;
-                    let share_id = share.id;
-                    ui.horizontal(|ui| {
-                        ui.colored_label(
-                            precision_color,
-                            format!("{} - {}", share.direction, share.precision_level),
-                        );
-                        let label = if is_active {
-                            i18n::t(lang, key::PAUSE)
-                        } else {
-                            i18n::t(lang, key::RESUME)
-                        };
-                        if ui.button(label).clicked() {
-                            self.spawn_action(
-                                PendingAction::ToggleShare {
-                                    share_id,
-                                    is_active: !is_active,
-                                },
-                                ctx,
-                            );
-                        }
-                    });
-                }
-            }
-        });
-
-        ui.add_space(10.0);
-
         // Search for places (Nominatim).
         theme::full_card(ui, |ui| {
-            theme::card_title(ui, i18n::t(lang, key::SEARCH_PLACES));
-            ui.add_space(2.0);
             let (results, error) = {
                 let binding = self.app.data();
                 let data = binding
@@ -556,6 +487,7 @@ impl PinpointAppUI {
             };
             let search = ui.add(
                 egui::TextEdit::singleline(&mut self.map_view.search_query)
+                    .margin(crate::ui::theme::FIELD_MARGIN)
                     .id(egui::Id::new(SEARCH_INPUT_ID))
                     .hint_text(i18n::t(lang, key::SEARCH_PLACES))
                     .char_limit(120)
@@ -637,6 +569,168 @@ impl PinpointAppUI {
                 ui.colored_label(theme::danger_col(), err);
             }
         });
+
+        ui.add_space(10.0);
+
+        // A route being shown stays in sight here, with the way to stop it.
+        let own_route = {
+            let binding = self.app.data();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let me = data.user.as_ref().map(|user| user.id);
+            data.shared_routes
+                .iter()
+                .find(|route| Some(route.user_id) == me)
+                .map(crate::models::SharedRoute::status_line)
+        };
+        if let Some(status) = own_route {
+            theme::full_card(ui, |ui| {
+                theme::card_title(ui, "Friends can see your route");
+                theme::caption(ui, status);
+                ui.add_space(6.0);
+                if ui.button("Stop showing").clicked() {
+                    self.spawn_action(PendingAction::StopRouteShare, ctx);
+                }
+            });
+            ui.add_space(10.0);
+        }
+
+        // Quick location publish (persistent inputs so typing survives frames).
+        theme::full_card(ui, |ui| {
+            theme::card_title(ui, i18n::t(lang, key::PUBLISH_MY_LOCATION));
+            theme::caption(ui, "Sends where you are to the friends you share with.");
+            ui.add_space(6.0);
+            if no_location_source() && !crate::wifi_location::available() {
+                ui.label(NO_GPS_SHARE);
+            } else if theme::primary_button(ui, "Share my current location").clicked() {
+                self.request_gps_publish(ctx);
+            }
+        });
+
+        ui.add_space(10.0);
+
+        // Friendships with inline accept/reject for incoming requests.
+        theme::full_card(ui, |ui| {
+            theme::card_title(ui, i18n::t(lang, key::FRIENDS));
+            ui.add_space(2.0);
+            let nicknames = self.nicknames_snapshot();
+            let binding = self.app.data();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let names = known_names(&data);
+            if data.friendships.is_empty() {
+                theme::caption(ui, i18n::t(lang, key::NO_FRIENDS));
+            } else {
+                for friendship in &data.friendships {
+                    let color = match friendship.status.as_str() {
+                        "pending" => theme::accent_col(),
+                        "accepted" => theme::success_col(),
+                        _ => theme::muted_col(),
+                    };
+                    let my_id = data.user.as_ref().map(|u| u.id);
+                    let name = friend_label(friendship, my_id, &nicknames, &names);
+                    let id = friendship.id;
+                    let is_incoming = data
+                        .user
+                        .as_ref()
+                        .map(|u| u.id == friendship.receiver_id)
+                        .unwrap_or(false);
+                    let label = match friendship.status.as_str() {
+                        "pending" if is_incoming => format!("{name} wants to be friends"),
+                        "pending" => format!("{name} (request sent)"),
+                        _ => name,
+                    };
+                    ui.horizontal(|ui| {
+                        ui.colored_label(color, &label);
+                        if friendship.status == "pending" && is_incoming {
+                            if ui.button(i18n::t(lang, key::ACCEPT)).clicked() {
+                                self.spawn_action(
+                                    PendingAction::RespondFriendship {
+                                        id,
+                                        action: "accept".to_string(),
+                                    },
+                                    ctx,
+                                );
+                            }
+                            if ui.button(i18n::t(lang, key::REJECT)).clicked() {
+                                self.spawn_action(
+                                    PendingAction::RespondFriendship {
+                                        id,
+                                        action: "reject".to_string(),
+                                    },
+                                    ctx,
+                                );
+                            }
+                        } else if friendship.status == "pending" {
+                            theme::caption(ui, i18n::t(lang, key::AWAITING_RESPONSE));
+                        }
+                    });
+                }
+            }
+        });
+
+        ui.add_space(10.0);
+
+        // Location shares.
+        theme::full_card(ui, |ui| {
+            theme::card_title(ui, i18n::t(lang, key::LOCATION_SHARING));
+            ui.add_space(2.0);
+            let nicknames = self.nicknames_snapshot();
+            let binding = self.app.data();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let names = known_names(&data);
+            let my_id = data.user.as_ref().map(|u| u.id);
+            if data.shares.is_empty() {
+                theme::caption(ui, i18n::t(lang, key::NO_SHARING));
+            } else {
+                for share in &data.shares {
+                    let precision_color = match share.precision_level.as_str() {
+                        "exact" => theme::success_col(),
+                        "approximate" => theme::accent_col(),
+                        "city_only" => theme::danger_col(),
+                        _ => theme::muted_col(),
+                    };
+                    let is_active = share.is_active;
+                    let share_id = share.id;
+                    ui.horizontal(|ui| {
+                        ui.colored_label(
+                            precision_color,
+                            format!(
+                                "{} · {}",
+                                data.friendships
+                                    .iter()
+                                    .find(|f| f.id == share.friendship_id)
+                                    .map_or_else(
+                                        || "A friend".to_string(),
+                                        |f| friend_label(f, my_id, &nicknames, &names),
+                                    ),
+                                precision_words(&share.precision_level)
+                            ),
+                        );
+                        let label = if is_active {
+                            i18n::t(lang, key::PAUSE)
+                        } else {
+                            i18n::t(lang, key::RESUME)
+                        };
+                        if ui.button(label).clicked() {
+                            self.spawn_action(
+                                PendingAction::ToggleShare {
+                                    share_id,
+                                    is_active: !is_active,
+                                },
+                                ctx,
+                            );
+                        }
+                    });
+                }
+            }
+        });
+
+        ui.add_space(10.0);
 
         ui.add_space(10.0);
 
@@ -925,7 +1019,7 @@ impl PinpointAppUI {
         let width = ctx.screen_rect().width();
         let height = (ui.available_height() - 26.0).max(320.0);
         let backend_url = self.app.backend_url();
-        let online = !self.app.is_offline_mode();
+        let online = self.tiles_online();
         let lang = self.lang;
 
         let blocked = self.crash.dialog.is_some()
@@ -986,7 +1080,7 @@ impl PinpointAppUI {
             .app
             .data()
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap()
             .user
             .as_ref()
             .map(|user| user.full_name.clone());
@@ -1062,7 +1156,7 @@ impl PinpointAppUI {
             let mut chip_query: Option<&'static str> = None;
             egui::Area::new(egui::Id::new("mobile_map_chips"))
                 .order(egui::Order::Foreground)
-                .fixed_pos(egui::pos2(12.0, chips_top))
+                .fixed_pos(egui::pos2(ctx.screen_rect().left() + 12.0, chips_top))
                 .show(ctx, |ui| {
                     // All nine chips show, wrapping onto more rows as needed.
                     ui.set_width(width - 24.0);
@@ -1098,7 +1192,7 @@ impl PinpointAppUI {
             let mut chosen = None;
             egui::Area::new(egui::Id::new("mobile_search_results"))
                 .order(egui::Order::Foreground)
-                .fixed_pos(egui::pos2(12.0, chips_top))
+                .fixed_pos(egui::pos2(ctx.screen_rect().left() + 12.0, chips_top))
                 .show(ctx, |ui| {
                     ui.set_width(width - 24.0);
                     egui::Frame::new()
@@ -1290,20 +1384,14 @@ impl PinpointAppUI {
         // Bottom sheet: publish form or selected place.
         if self.shell.publish_open {
             let focus_close = std::mem::take(&mut self.shell.publish_focus);
-            let outcome = draw_publish_sheet_view(
-                ctx,
-                self.lang,
-                &mut self.map_view.publish_lat,
-                &mut self.map_view.publish_lon,
-                width,
-                focus_close,
-            );
-            let dispatch = publish_sheet_dispatch(
-                outcome.action,
-                &self.map_view.publish_lat,
-                &self.map_view.publish_lon,
-                crate::platform::ensure_location_permission,
-            );
+            let outcome = draw_publish_sheet_view(ctx, self.lang, width, focus_close);
+            if outcome.action == PublishSheetAction::Gps && no_location_source() {
+                self.shell.publish_open = false;
+                self.request_gps_publish(ctx);
+                return;
+            }
+            let dispatch =
+                publish_sheet_dispatch(outcome.action, crate::platform::ensure_location_permission);
             if let Some(pending) = dispatch.pending {
                 self.spawn_action(pending, ctx);
             }
@@ -1401,7 +1489,7 @@ pub(crate) fn draw_mobile_map_search(
     let mut outcome = MobileMapSearchOutcome::default();
     let search = egui::Area::new(egui::Id::new("mobile_map_search"))
         .order(egui::Order::Foreground)
-        .fixed_pos(egui::pos2(12.0, top + 10.0))
+        .fixed_pos(egui::pos2(ctx.screen_rect().left() + 12.0, top + 10.0))
         .show(ctx, |ui| {
             ui.set_width(search_width);
             egui::Frame::new()
@@ -1447,7 +1535,7 @@ pub(crate) fn draw_mobile_map_search(
     egui::Area::new(egui::Id::new("mobile_map_account"))
         .order(egui::Order::Foreground)
         .fixed_pos(egui::pos2(
-            width - account_width - 12.0,
+            ctx.screen_rect().left() + width - account_width - 12.0,
             search_rect.center().y - 22.0,
         ))
         .show(ctx, |ui| {
@@ -1474,14 +1562,11 @@ pub(crate) fn draw_mobile_map_search(
 pub(crate) fn draw_publish_sheet_view(
     ctx: &egui::Context,
     lang: crate::i18n::Lang,
-    lat: &mut String,
-    lon: &mut String,
     width: f32,
     focus_close: bool,
 ) -> PublishSheetOutcome {
     let mut action: Option<PublishSheetAction> = None;
     let mut close_id = None;
-    let mut publish_id = None;
     let mut gps_id = None;
     egui::Area::new(egui::Id::new("mobile_publish_sheet"))
         .order(egui::Order::Foreground)
@@ -1521,28 +1606,7 @@ pub(crate) fn draw_publish_sheet_view(
                             }
                         });
                     });
-                    ui.horizontal(|ui| {
-                        theme::labelled_field(ui, &i18n::t(lang, key::LATITUDE), |ui| {
-                            ui.add(
-                                egui::TextEdit::singleline(lat)
-                                    .id(egui::Id::new("publish_lat"))
-                                    .desired_width(120.0),
-                            )
-                        });
-                        theme::labelled_field(ui, &i18n::t(lang, key::LONGITUDE), |ui| {
-                            ui.add(
-                                egui::TextEdit::singleline(lon)
-                                    .id(egui::Id::new("publish_lon"))
-                                    .desired_width(120.0),
-                            )
-                        });
-                    });
                     ui.horizontal_wrapped(|ui| {
-                        let publish_button = ui.button(i18n::t(lang, key::PUBLISH));
-                        if publish_button.clicked() {
-                            action = Some(PublishSheetAction::Publish);
-                        }
-                        publish_id = Some(publish_button.id);
                         let gps_button = ui.button("◎ Use GPS");
                         if gps_button.clicked() {
                             action = Some(PublishSheetAction::Gps);
@@ -1558,7 +1622,6 @@ pub(crate) fn draw_publish_sheet_view(
     PublishSheetOutcome {
         action: action.unwrap_or(PublishSheetAction::None),
         close_id,
-        publish_id,
         gps_id,
     }
 }
@@ -1694,11 +1757,17 @@ impl PinpointAppUI {
         }
     }
 
-    fn request_gps_publish(&mut self, ctx: &egui::Context) {
+    pub(super) fn request_gps_publish(&mut self, ctx: &egui::Context) {
+        if !self.can_locate() {
+            if self.could_allow_wifi() {
+                self.map_view.wifi_prompt = Some(Wanted::Share);
+            } else {
+                self.app.set_error(Some(NO_GPS_SHARE.to_string()));
+            }
+            return;
+        }
         let dispatch = publish_sheet_dispatch(
             PublishSheetAction::Gps,
-            "",
-            "",
             crate::platform::ensure_location_permission,
         );
         if let Some(pending) = dispatch.pending {
@@ -1900,28 +1969,6 @@ pub(crate) fn save_place_bookmark(
     store.add(&place.short_name, place.latitude, place.longitude)
 }
 
-/// Manual publish coordinates with the accuracy the app sends.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct PublishFix {
-    pub lat: f64,
-    pub lon: f64,
-    pub accuracy: f64,
-}
-
-/// Validate the publish sheet's manual coordinates.
-pub(crate) fn parse_publish_fix(lat: &str, lon: &str) -> Option<PublishFix> {
-    match (lat.trim().parse::<f64>(), lon.trim().parse::<f64>()) {
-        (Ok(lat), Ok(lon)) if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon) => {
-            Some(PublishFix {
-                lat,
-                lon,
-                accuracy: 10.0,
-            })
-        }
-        _ => None,
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GpsPublishStep {
     Request,
@@ -1986,28 +2033,12 @@ pub(crate) struct PublishDispatch {
 /// Map a publish-sheet action to the pending request and notices the app shows.
 pub(crate) fn publish_sheet_dispatch(
     action: PublishSheetAction,
-    lat: &str,
-    lon: &str,
     permission: impl FnOnce() -> crate::platform::LocationPermission,
 ) -> PublishDispatch {
     let mut dispatch = PublishDispatch::default();
     match action {
         PublishSheetAction::None => {}
         PublishSheetAction::Close => dispatch.close = true,
-        PublishSheetAction::Publish => match parse_publish_fix(lat, lon) {
-            Some(fix) => {
-                dispatch.pending = Some(super::PendingAction::PublishLocation {
-                    lat: fix.lat,
-                    lon: fix.lon,
-                    accuracy: fix.accuracy,
-                });
-                dispatch.close = true;
-            }
-            None => {
-                dispatch.error =
-                    Some("Enter a valid latitude (-90..90) and longitude (-180..180)".to_string())
-            }
-        },
         PublishSheetAction::Gps => match gps_publish_step(permission()) {
             GpsPublishStep::Request => {
                 dispatch.pending = Some(super::PendingAction::PublishGpsLocation)

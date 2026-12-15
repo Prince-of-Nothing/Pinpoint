@@ -19,6 +19,8 @@ pub struct ShareSheet {
     pub label: String,
     /// `None` means "keep the existing expiry"; `Some(0)` means no expiry.
     pub duration_hours: Option<i64>,
+    /// This friend also sees routes the owner shares. Off unless turned on.
+    pub share_route: bool,
     /// True when an existing share has a future expiry, so the sheet can
     /// offer "Keep current" instead of silently resetting the clock.
     pub keep_current: bool,
@@ -82,6 +84,7 @@ impl ShareSheet {
                 .and_then(|share| share.label.clone())
                 .unwrap_or_default(),
             duration_hours,
+            share_route: outgoing.is_some_and(|share| share.share_route),
             keep_current,
             incoming: incoming_text,
             open: true,
@@ -115,6 +118,7 @@ pub(crate) struct ShareSaveRequest {
     pub precision: String,
     pub duration_hours: Option<i64>,
     pub label: String,
+    pub share_route: bool,
 }
 
 /// Build the save request for the sheet; Save passes `sheet.enabled` and Stop
@@ -127,6 +131,9 @@ pub(crate) fn share_save_request(sheet: &ShareSheet, enabled: bool) -> ShareSave
         precision: sheet.precision.clone(),
         duration_hours: sheet.duration_hours,
         label: sheet.label.clone(),
+        // Routes go with an exact, running share only, so pausing or coarsening
+        // turns the switch off instead of leaving it armed for later.
+        share_route: enabled && sheet.precision == "exact" && sheet.share_route,
     }
 }
 
@@ -138,6 +145,7 @@ fn save_share_action(request: ShareSaveRequest) -> super::PendingAction {
         precision: request.precision,
         duration_hours: request.duration_hours,
         label: request.label,
+        share_route: request.share_route,
     }
 }
 
@@ -245,9 +253,32 @@ impl super::PinpointAppUI {
                             }
                         });
                         ui.add_space(4.0);
+                        let exact = sheet.precision == "exact";
+                        let mut route = exact && sheet.share_route;
+                        if ui
+                            .add_enabled(
+                                sheet.enabled && exact,
+                                egui::Checkbox::new(&mut route, "Also show them my routes"),
+                            )
+                            .changed()
+                        {
+                            sheet.share_route = route;
+                        }
+                        ui.label(
+                            RichText::new(if exact {
+                                "Only a route you choose to show: the line, where it ends and \
+                                 when you expect to arrive."
+                            } else {
+                                "Routes need Exact precision."
+                            })
+                            .size(crate::ui::tokens::type_scale::CAPTION)
+                            .color(muted),
+                        );
+                        ui.add_space(4.0);
                         theme::labelled_field(ui, "Label (optional)", |ui| {
                             ui.add(
                                 egui::TextEdit::singleline(&mut sheet.label)
+                                    .margin(crate::ui::theme::FIELD_MARGIN)
                                     .id(egui::Id::new("share_label"))
                                     .hint_text("e.g. Work trip")
                                     .char_limit(120)
@@ -382,6 +413,7 @@ mod tests {
             last_location_update_at: None,
             expires_at: Some("2099-01-01T00:00:00Z".into()),
             label: None,
+            share_route: false,
         }
     }
 
@@ -394,6 +426,7 @@ mod tests {
             precision: "approximate".into(),
             label: label.into(),
             duration_hours: Some(24),
+            share_route: false,
             keep_current: false,
             incoming: String::new(),
             open: true,
@@ -413,6 +446,7 @@ mod tests {
                 precision: "approximate".into(),
                 duration_hours: Some(24),
                 label: "Home".into(),
+                share_route: false,
             }
         );
     }
@@ -498,6 +532,21 @@ mod tests {
         let shares = vec![share(10, 7, "from_friend", true)];
         let sheet = ShareSheet::for_friendship(&friendship(7), Some(1), &shares);
         assert!(sheet.incoming.contains("approximate"));
+    }
+
+    #[test]
+    fn the_route_switch_is_off_until_turned_on_and_needs_an_exact_running_share() {
+        let mut sheet = ShareSheet::for_friendship(&friendship(7), Some(1), &[]);
+        assert!(!sheet.share_route, "off by default");
+        sheet.enabled = true;
+        sheet.share_route = true;
+        assert!(share_save_request(&sheet, true).share_route);
+        assert!(
+            !share_save_request(&sheet, false).share_route,
+            "stopping turns it off"
+        );
+        sheet.precision = "approximate".to_string();
+        assert!(!share_save_request(&sheet, true).share_route);
     }
 
     #[test]

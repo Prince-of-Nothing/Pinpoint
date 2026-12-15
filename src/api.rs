@@ -12,9 +12,9 @@
 //!   else must be HTTPS (fail closed â€” see ADR-0006).
 
 use crate::models::{
-    AdminAuditEntry, CheckIn, DiagnosticReport, EmailChange, EmergencyAlert, FriendLocation,
-    Friendship, LocationPoint, LocationShare, LoginResponse, Message, MessageConversation,
-    MessageThread, PlaceNote, SessionInfo, User,
+    AdminAuditEntry, CheckIn, DiagnosticReport, EmergencyAlert, FriendLocation, Friendship,
+    LocationPoint, LocationShare, LoginResponse, Message, MessageConversation, MessageThread,
+    PlaceNote, SessionInfo, User,
 };
 use crate::osm::{MapCapabilities, Route, SearchPlace};
 use crate::security::message_crypto::{MessagePublicBundle, SealedMessage};
@@ -543,61 +543,6 @@ impl ApiClient {
         Ok(())
     }
 
-    /// The email change waiting for its code, restored after a reload.
-    /// `GET /api/v1/auth/email/change`.
-    pub async fn email_change_status(&self) -> anyhow::Result<Option<EmailChange>> {
-        let response = self
-            .request(reqwest::Method::GET, "/api/v1/auth/email/change", None)
-            .await?;
-        let response = Self::check(response, "Email change status failed").await?;
-        let body: serde_json::Value = response.json().await?;
-        Ok(parse_email_change_status(&body))
-    }
-
-    /// Asks for a code at the new address. The server answers the same way for every address,
-    /// so the caller cannot tell from the reply whether a code went out. Returns how many
-    /// seconds the code lasts. `POST /api/v1/auth/email/change`.
-    pub async fn request_email_change(
-        &self,
-        new_email: &str,
-        current_password: &str,
-        totp: Option<&str>,
-    ) -> anyhow::Result<i64> {
-        let response = self
-            .request(
-                reqwest::Method::POST,
-                "/api/v1/auth/email/change",
-                Some(email_change_body(new_email, current_password, totp)),
-            )
-            .await?;
-        let response = Self::check(response, "Email change could not be requested").await?;
-        let body: serde_json::Value = response.json().await?;
-        Ok(body["expires_in_seconds"].as_i64().unwrap_or(15 * 60))
-    }
-
-    /// Applies the change with the code. The email changes only here.
-    /// `POST /api/v1/auth/email/confirm`.
-    pub async fn confirm_email_change(&self, code: &str) -> anyhow::Result<()> {
-        let response = self
-            .request(
-                reqwest::Method::POST,
-                "/api/v1/auth/email/confirm",
-                Some(serde_json::json!({ "code": code })),
-            )
-            .await?;
-        Self::check(response, "Email change could not be confirmed").await?;
-        Ok(())
-    }
-
-    /// Cancels the waiting change. `DELETE /api/v1/auth/email/change`.
-    pub async fn cancel_email_change(&self) -> anyhow::Result<()> {
-        let response = self
-            .request(reqwest::Method::DELETE, "/api/v1/auth/email/change", None)
-            .await?;
-        Self::check(response, "Email change could not be cancelled").await?;
-        Ok(())
-    }
-
     /// Publish or rotate this device's public X25519/Ed25519 bundle.
     pub async fn publish_message_key(&self, bundle: &MessagePublicBundle) -> anyhow::Result<()> {
         let response = self
@@ -961,6 +906,59 @@ impl ApiClient {
             .await?;
         Self::check(response, "Failed to create location share").await?;
         Ok(())
+    }
+
+    pub async fn set_share_route(&self, share_id: i64, on: bool) -> anyhow::Result<()> {
+        let response = self
+            .request(
+                reqwest::Method::PATCH,
+                &format!("/api/v1/locations/shares/{share_id}"),
+                Some(serde_json::json!({ "share_route": on })),
+            )
+            .await?;
+        Self::check(response, "Failed to change route sharing").await?;
+        Ok(())
+    }
+
+    pub async fn set_shared_route(
+        &self,
+        destination_name: &str,
+        destination: (f64, f64),
+        path: &[(f64, f64)],
+        duration_s: i64,
+    ) -> anyhow::Result<usize> {
+        let response = self
+            .request(
+                reqwest::Method::PUT,
+                "/api/v1/locations/route",
+                Some(serde_json::json!({
+                    "destination_name": destination_name,
+                    "destination_lat": destination.0,
+                    "destination_lon": destination.1,
+                    "path": path,
+                    "duration_s": duration_s,
+                })),
+            )
+            .await?;
+        let response = Self::check(response, "Failed to share the route").await?;
+        let receipt: serde_json::Value = response.json().await?;
+        Ok(receipt["seen_by"].as_u64().unwrap_or(0) as usize)
+    }
+
+    pub async fn clear_shared_route(&self) -> anyhow::Result<()> {
+        let response = self
+            .request(reqwest::Method::DELETE, "/api/v1/locations/route", None)
+            .await?;
+        Self::check(response, "Failed to stop sharing the route").await?;
+        Ok(())
+    }
+
+    pub async fn get_shared_routes(&self) -> anyhow::Result<Vec<crate::models::SharedRoute>> {
+        let response = self
+            .request(reqwest::Method::GET, "/api/v1/locations/routes", None)
+            .await?;
+        let response = Self::check(response, "Failed to fetch shared routes").await?;
+        Ok(response.json().await?)
     }
 
     pub async fn delete_friendship(&self, id: i64) -> anyhow::Result<()> {
@@ -1354,32 +1352,6 @@ fn login_body(email: &str, password: &str, totp: Option<&str>) -> serde_json::Va
     }
 }
 
-/// The body of `POST /api/v1/auth/email/change`. The code goes in only when one was typed,
-/// because the server reads it only for an account with MFA.
-fn email_change_body(
-    new_email: &str,
-    current_password: &str,
-    totp: Option<&str>,
-) -> serde_json::Value {
-    let mut body =
-        serde_json::json!({ "new_email": new_email, "current_password": current_password });
-    if let Some(code) = totp.map(str::trim).filter(|code| !code.is_empty()) {
-        body["totp_code"] = serde_json::Value::String(code.to_string());
-    }
-    body
-}
-
-/// The waiting change from `GET /api/v1/auth/email/change`. `None` when no code is live.
-fn parse_email_change_status(body: &serde_json::Value) -> Option<EmailChange> {
-    if !body["pending"].as_bool().unwrap_or(false) {
-        return None;
-    }
-    Some(EmailChange {
-        new_email: body["new_email"].as_str()?.to_string(),
-        expires_in_seconds: body["expires_in_seconds"].as_i64().unwrap_or(0),
-    })
-}
-
 /// Build the `/map/route` query string. Kept pure so the encoding is
 /// testable without a network call; commas/semicolons are legal in a query.
 fn map_route_path(
@@ -1615,30 +1587,6 @@ impl crate::backend::MfaBackend for ApiClient {
     }
 }
 
-impl crate::backend::EmailBackend for ApiClient {
-    fn email_change_status(
-        &self,
-    ) -> crate::backend::BackendFuture<'_, Option<crate::models::EmailChange>> {
-        Box::pin(async move { ApiClient::email_change_status(self).await })
-    }
-    fn request_email_change<'a>(
-        &'a self,
-        new_email: &'a str,
-        current_password: &'a str,
-        totp: Option<&'a str>,
-    ) -> crate::backend::BackendFuture<'a, i64> {
-        Box::pin(async move {
-            ApiClient::request_email_change(self, new_email, current_password, totp).await
-        })
-    }
-    fn confirm_email_change<'a>(&'a self, code: &'a str) -> crate::backend::BackendFuture<'a, ()> {
-        Box::pin(async move { ApiClient::confirm_email_change(self, code).await })
-    }
-    fn cancel_email_change(&self) -> crate::backend::BackendFuture<'_, ()> {
-        Box::pin(async move { ApiClient::cancel_email_change(self).await })
-    }
-}
-
 impl crate::backend::MessagingBackend for ApiClient {
     fn publish_message_key<'a>(
         &'a self,
@@ -1764,6 +1712,32 @@ impl crate::backend::LocationBackend for ApiClient {
         &'a self,
     ) -> crate::backend::BackendFuture<'a, Vec<crate::models::FriendLocation>> {
         Box::pin(async move { ApiClient::get_friend_locations(self).await })
+    }
+    fn set_share_route<'a>(
+        &'a self,
+        share_id: i64,
+        on: bool,
+    ) -> crate::backend::BackendFuture<'a, ()> {
+        Box::pin(async move { ApiClient::set_share_route(self, share_id, on).await })
+    }
+    fn set_shared_route<'a>(
+        &'a self,
+        destination_name: &'a str,
+        destination: (f64, f64),
+        path: &'a [(f64, f64)],
+        duration_s: i64,
+    ) -> crate::backend::BackendFuture<'a, usize> {
+        Box::pin(async move {
+            ApiClient::set_shared_route(self, destination_name, destination, path, duration_s).await
+        })
+    }
+    fn clear_shared_route<'a>(&'a self) -> crate::backend::BackendFuture<'a, ()> {
+        Box::pin(async move { ApiClient::clear_shared_route(self).await })
+    }
+    fn get_shared_routes<'a>(
+        &'a self,
+    ) -> crate::backend::BackendFuture<'a, Vec<crate::models::SharedRoute>> {
+        Box::pin(async move { ApiClient::get_shared_routes(self).await })
     }
     fn publish_location<'a>(
         &'a self,
@@ -1949,52 +1923,9 @@ impl crate::backend::AdminBackend for ApiClient {
 #[cfg(test)]
 mod tests {
     use super::{
-        email_change_body, login_body, map_route_path, parse_email_change_status,
-        update_share_body, validate_backend_url_with_allowlist, SessionSnapshot,
+        login_body, map_route_path, update_share_body, validate_backend_url_with_allowlist,
+        SessionSnapshot,
     };
-    use crate::models::EmailChange;
-
-    #[test]
-    fn the_email_request_sends_the_code_only_when_one_was_typed() {
-        assert_eq!(
-            email_change_body("new@example.org", "pw", None),
-            serde_json::json!({ "new_email": "new@example.org", "current_password": "pw" })
-        );
-        assert_eq!(
-            email_change_body("new@example.org", "pw", Some(" 123456 "))["totp_code"],
-            "123456"
-        );
-        assert!(
-            email_change_body("new@example.org", "pw", Some("  "))
-                .get("totp_code")
-                .is_none(),
-            "a blank code is not sent"
-        );
-    }
-
-    #[test]
-    fn a_waiting_email_change_is_read_only_when_it_has_an_address() {
-        assert_eq!(
-            parse_email_change_status(&serde_json::json!({ "pending": false })),
-            None
-        );
-        assert_eq!(
-            parse_email_change_status(&serde_json::json!({
-                "pending": true,
-                "new_email": "new@example.org",
-                "expires_in_seconds": 600,
-            })),
-            Some(EmailChange {
-                new_email: "new@example.org".to_string(),
-                expires_in_seconds: 600,
-            })
-        );
-        assert_eq!(
-            parse_email_change_status(&serde_json::json!({ "pending": true })),
-            None,
-            "a change with no address is not shown"
-        );
-    }
 
     #[test]
     fn accepts_loopback_http_development_urls() {

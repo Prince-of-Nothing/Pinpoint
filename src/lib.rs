@@ -10,9 +10,6 @@
 //! so client apps (desktop/mobile/webk/weba) can adapt to changed backend
 //! architectures by swapping adapters, not app logic.
 
-// Unsafe code is allowed only in `platform`, which holds the operating-system calls.
-#![deny(unsafe_code)]
-
 // Native client + server modules. The wasm web stubs only need the portable
 // core (`backend` trait, `webapp`, `models`, `osm`, `security`) so they do not
 // pull axum/sqlx/tokio/mio into the wasm build.
@@ -53,7 +50,6 @@ pub mod osm;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod patterns;
 pub mod place_alerts;
-#[allow(unsafe_code)]
 pub mod platform;
 pub mod prefs;
 #[cfg(not(target_arch = "wasm32"))]
@@ -64,6 +60,8 @@ pub mod server;
 pub mod tracks;
 pub mod update;
 pub mod webapp;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod wifi_location;
 // The GUI modules depend on native-only crates (tokio runtime, `which`),
 // so they are compiled out of the WebAssembly target.
 #[cfg(not(target_arch = "wasm32"))]

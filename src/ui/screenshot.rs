@@ -8,9 +8,17 @@ impl PinpointAppUI {
     pub(super) fn seed_screenshot_state(&mut self) {
         // A screenshot artifact should show real tiles when the local backend
         // is reachable; `main` still sets offline mode for normal launches.
-        // PINPOINT_SCREENSHOT_THEME=light captures the light palette for the evidence set.
-        self.prefs.light_theme =
-            std::env::var("PINPOINT_SCREENSHOT_THEME").as_deref() == Ok("light");
+        // PINPOINT_SCREENSHOT_THEME names the theme to capture; light by default.
+        self.prefs.theme =
+            std::env::var("PINPOINT_SCREENSHOT_THEME").unwrap_or_else(|_| "light".into());
+        // Evidence hook: show what a new user sees, signed out (optionally on the sign-in screen).
+        if let Ok(screen) = std::env::var("PINPOINT_SCREENSHOT_SIGNED_OUT") {
+            if screen == "login" {
+                self.app.set_screen(CurrentScreen::Login);
+            }
+            self.set_offline_mode(true);
+            return;
+        }
         self.set_offline_mode(false);
         let now = chrono::Utc::now().to_rfc3339();
         let data = self.app.data();

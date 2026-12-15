@@ -5,6 +5,8 @@
 //! storage, permissions) belongs behind `cfg(target_os)` and thin wrappers so
 //! backend architecture changes never require mobile-only rewrites.
 
+#[cfg(target_os = "android")]
+pub mod android;
 #[cfg(target_os = "ios")]
 pub mod ios;
 /// Loopback host for the shared MapLibre WebView page (Android and local

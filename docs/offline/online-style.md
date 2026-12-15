@@ -62,8 +62,8 @@ and emits a MapLibre `error` event — the module routes every `error` to
 `fail()`, so glyph/sprite 404s must be filtered or the page flips to "error".
 
 Map labels stay Noto Sans: the map is cartography, the chrome keeps its serif
-title and UI sans. Liberty prefers `name_en`, then `name`; the translated UI
-languages do not localise map labels. Do not override `text-field`/`text-font` (layout
+title and UI sans. Liberty prefers `name_en`, then `name`; the 79-language UI
+does not localise map labels. Do not override `text-field`/`text-font` (layout
 changes relayout the map and couple us to upstream naming); only `text-color`
 and `text-halo-color`. Keep the halo at 1 px, text ≥ 11 px, and in dark swap the
 halo to `#11161d` or every label gets a white box.

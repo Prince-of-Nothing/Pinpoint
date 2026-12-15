@@ -82,3 +82,26 @@ pub(super) async fn save_share(
             .await;
     }
 }
+
+/// Bring one friend's route switch to what the sheet asked for, once the share
+/// itself is saved. A share that could not be saved keeps its old switch.
+pub(super) async fn apply_share_route(app: &PinpointApp, friendship_id: i64, wanted: bool) {
+    let share = app
+        .data()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .shares
+        .iter()
+        .find(|share| {
+            share.friendship_id == friendship_id
+                && matches!(share.direction.as_str(), "to_friend" | "mutual")
+        })
+        .map(|share| (share.id, share.share_route, share.precision_level.clone()));
+    let Some((share_id, current, precision)) = share else {
+        return;
+    };
+    if current == wanted || (wanted && precision != "exact") {
+        return;
+    }
+    let _ = app.set_share_route(share_id, wanted).await;
+}

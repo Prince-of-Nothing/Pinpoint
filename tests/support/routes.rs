@@ -100,7 +100,6 @@ fn documented(path: &str) -> bool {
     let map_api = path.starts_with("/map/") && !path.starts_with("/map/fixtures");
     path.starts_with("/api/v1/")
         || path == "/health"
-        || path == "/metrics"
         || map_api
         || path.starts_with("/offline/packs/")
 }

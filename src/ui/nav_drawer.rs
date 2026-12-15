@@ -239,18 +239,11 @@ impl PinpointAppUI {
                                 RichText::new("Language")
                                     .size(crate::ui::tokens::type_scale::CAPTION),
                             );
-                            egui::ComboBox::from_id_salt("mobile_lang")
-                                .selected_text(lang.native_name())
-                                .show_ui(ui, |ui| {
-                                    for l in Lang::translated().iter() {
-                                        if ui
-                                            .selectable_label(lang == *l, l.native_name())
-                                            .clicked()
-                                        {
-                                            chosen_lang = Some(*l);
-                                        }
-                                    }
-                                });
+                            if let Some(picked) =
+                                crate::ui::chrome::language_combo(ui, "mobile_lang", lang)
+                            {
+                                chosen_lang = Some(picked);
+                            }
                         });
                     });
                 },
@@ -268,7 +261,10 @@ impl PinpointAppUI {
         } else if drawer_overlays_map(screen_width) {
             egui::Area::new(egui::Id::new("desktop_nav_overlay"))
                 .order(egui::Order::Foreground)
-                .fixed_pos(egui::pos2(screen_width - 380.0, 0.0))
+                .fixed_pos(egui::pos2(
+                    ctx.screen_rect().right() - 380.0,
+                    ctx.screen_rect().top(),
+                ))
                 .show(ctx, |ui| {
                     ui.set_width(380.0);
                     ui.set_min_height(ctx.screen_rect().height());

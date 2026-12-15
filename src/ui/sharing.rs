@@ -1,4 +1,5 @@
 //! Sharing screen
+use super::friends::{friend_label, known_names};
 use super::theme;
 use super::{PendingAction, PinpointAppUI};
 use crate::models::LocationShare;
@@ -75,61 +76,44 @@ impl PinpointAppUI {
         }
         ui.add_space(10.0);
 
+        let nicknames = self.nicknames_snapshot();
+        // Friendship id to the friend's name.
+        let accepted: Vec<(i64, String)> = {
+            let binding = self.app.data();
+            let data = binding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let my_id = data.user.as_ref().map(|u| u.id);
+            let names = known_names(&data);
+            data.friendships
+                .iter()
+                .filter(|f| f.status == "accepted")
+                .map(|f| (f.id, friend_label(f, my_id, &nicknames, &names)))
+                .collect()
+        };
+
         // Create new share targeting a selected accepted friendship.
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Share Location");
             ui.add_space(4.0);
-
-            let accepted: Vec<(i64, String)> = {
-                let binding = self.app.data();
-                let data = binding
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                data.friendships
-                    .iter()
-                    .filter(|f| f.status == "accepted")
-                    .map(|f| (f.id, format!("{} ↔ {}", f.requester_name, f.receiver_name)))
-                    .collect()
-            };
 
             if accepted.is_empty() {
                 ui.label("Add an accepted friend first.");
             } else {
                 ui.label("Share with:");
-                for (id, label) in &accepted {
-                    let selected = self.sharing.selected_friendship == Some(*id);
-                    if ui.selectable_label(selected, label).clicked() {
-                        self.sharing.selected_friendship = Some(*id);
+                ui.horizontal_wrapped(|ui| {
+                    for (id, label) in &accepted {
+                        let selected = self.sharing.selected_friendship == Some(*id);
+                        if ui.selectable_label(selected, label).clicked() {
+                            self.sharing.selected_friendship = Some(*id);
+                        }
                     }
-                }
+                });
             }
 
             ui.add_space(4.0);
 
             let compact = Self::is_compact(ui.ctx());
-            if compact {
-                ui.label("Direction:");
-            }
-            ui.horizontal_wrapped(|ui| {
-                if !compact {
-                    ui.label("Direction:");
-                }
-                ui.selectable_value(
-                    &mut self.sharing.direction,
-                    "to_friend".to_string(),
-                    "To friend",
-                );
-                ui.add_space(4.0);
-                ui.selectable_value(
-                    &mut self.sharing.direction,
-                    "from_friend".to_string(),
-                    "From friend",
-                );
-                ui.add_space(4.0);
-                ui.selectable_value(&mut self.sharing.direction, "mutual".to_string(), "Mutual");
-            });
-
-            ui.add_space(4.0);
             if compact {
                 ui.label("Precision:");
             }
@@ -162,6 +146,7 @@ impl PinpointAppUI {
                 theme::labelled_field(ui, "Expires in (hours, blank = never)", |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.sharing.duration)
+                            .margin(crate::ui::theme::FIELD_MARGIN)
                             .hint_text("e.g. 24")
                             .desired_width(70.0),
                     )
@@ -175,7 +160,7 @@ impl PinpointAppUI {
                     self.spawn_action(
                         PendingAction::CreateShareEx {
                             friendship_id,
-                            direction: self.sharing.direction.clone(),
+                            direction: "to_friend".to_string(),
                             precision: self.sharing.precision.clone(),
                             duration_hours: dur,
                         },
@@ -191,8 +176,8 @@ impl PinpointAppUI {
         ui.add_space(8.0);
 
         // Active shares
-        theme::card(ui, |ui| {
-            theme::card_title(ui, "Active Shares");
+        theme::full_card(ui, |ui| {
+            theme::card_title(ui, "People you share with");
             ui.add_space(4.0);
 
             let binding = self.app.data();
@@ -200,7 +185,7 @@ impl PinpointAppUI {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if data.shares.is_empty() {
-                ui.label("No active location sharing permissions");
+                ui.label("You are not sharing your location with anyone yet.");
             } else {
                 for share in &data.shares {
                     let precision_color = match share.precision_level.as_str() {
@@ -211,6 +196,10 @@ impl PinpointAppUI {
                     };
                     let is_active = share.is_active;
                     let share_id = share.id;
+                    let friend = accepted
+                        .iter()
+                        .find(|(id, _)| *id == share.friendship_id)
+                        .map_or("A friend", |(_, name)| name.as_str());
                     ui.horizontal_wrapped(|ui| {
                         let label_text = share
                             .label
@@ -222,15 +211,14 @@ impl PinpointAppUI {
                         ui.colored_label(
                             precision_color,
                             format!(
-                                "{label_text}{} sharing, {} · {}",
-                                share.direction,
+                                "{label_text}{friend} · {} · {}",
                                 precision_words(&share.precision_level),
                                 expiry_words(share.expires_at.as_deref())
                             ),
                         );
                         // Each row's buttons name the share they act on, so a
                         // screen reader does not hear "Pause" three times over.
-                        let who = share_name(share.label.as_deref(), &share.direction);
+                        let who = share_name(share.label.as_deref(), friend);
                         let toggle = if is_active { "Pause" } else { "Resume" };
                         let toggled = ui.button(toggle);
                         toggled.widget_info(|| {
@@ -286,12 +274,12 @@ impl PinpointAppUI {
 }
 
 /// The name a screen reader gives a share's buttons: the share's own label
-/// when it has one, otherwise its direction.
-pub(crate) fn share_name(label: Option<&str>, direction: &str) -> String {
+/// when it has one, otherwise the friend's name.
+pub(crate) fn share_name(label: Option<&str>, friend: &str) -> String {
     label
         .map(str::trim)
         .filter(|label| !label.is_empty())
-        .unwrap_or(direction)
+        .unwrap_or(friend)
         .to_string()
 }
 
@@ -360,6 +348,7 @@ mod tests {
             last_location_update_at: None,
             expires_at: expires_at.map(str::to_string),
             label: None,
+            share_route: false,
         }
     }
 

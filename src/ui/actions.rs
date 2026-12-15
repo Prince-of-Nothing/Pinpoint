@@ -26,7 +26,7 @@ use std::sync::Mutex;
 pub(super) async fn run(
     app: &PinpointApp,
     note_saved: &Mutex<Option<(String, String)>>,
-    restore_draft: &Mutex<Option<(i64, String)>>,
+    restore_draft: &Mutex<Option<String>>,
     action: PendingAction,
 ) {
     match action {
@@ -64,9 +64,6 @@ pub(super) async fn run(
             new_password,
             confirm,
         } => account::change_password(app, current, new_password, confirm).await,
-        PendingAction::PublishLocation { lat, lon, accuracy } => {
-            today::publish_location(app, lat, lon, accuracy).await
-        }
         PendingAction::CreateNote {
             latitude,
             longitude,
@@ -93,6 +90,7 @@ pub(super) async fn run(
             precision,
             duration_hours,
             label,
+            share_route,
         } => {
             social::save_share(
                 app,
@@ -103,8 +101,19 @@ pub(super) async fn run(
                 duration_hours,
                 label,
             )
-            .await
+            .await;
+            social::apply_share_route(app, friendship_id, share_route).await
         }
+        PendingAction::ShareRoute {
+            destination_name,
+            destination,
+            path,
+            duration_s,
+        } => {
+            app.share_planned_route(&destination_name, destination, &path, duration_s)
+                .await
+        }
+        PendingAction::StopRouteShare => app.stop_route_share().await,
         PendingAction::CreateCheckIn {
             lat,
             lon,
@@ -130,9 +139,6 @@ pub(super) async fn run(
         PendingAction::RefreshMessages => messages::refresh_messages(app).await,
         PendingAction::LoadMessageThread { friend_id } => {
             messages::load_message_thread(app, friend_id).await
-        }
-        PendingAction::LoadOlderMessages { friend_id } => {
-            messages::load_older_messages(app, friend_id).await
         }
         PendingAction::SendMessage { friend_id, text } => {
             messages::send_message(app, restore_draft, friend_id, text).await

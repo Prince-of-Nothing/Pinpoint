@@ -401,6 +401,8 @@ fn next_navigation_distance(route: &Route, step: usize, lat: f64, lon: f64) -> O
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RouteSheetOutcome {
+    pub show_friends: bool,
+    pub stop_showing: bool,
     pub close: bool,
     pub clear: bool,
     pub plan: bool,
@@ -420,8 +422,59 @@ pub(crate) struct RouteSheetOutcome {
     pub clear_id: Option<egui::Id>,
 }
 
+/// What the sheet says about showing routes to friends.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct RouteSharingView<'a> {
+    /// Names of the friends whose route switch is on.
+    pub viewers: &'a [String],
+    /// The route being shown right now, if any.
+    pub status: Option<&'a str>,
+}
+
+/// The server takes at most this many points.
+const SHOWN_PATH_POINTS: usize = 500;
+/// The longest a route can be shown.
+const SHOWN_MAX_SECONDS: i64 = 24 * 3600;
+/// A route ending further than this from B was planned for somewhere else.
+const SAME_PLACE_METRES: f64 = 2_000.0;
+
+/// Fewer points along the same line, keeping both ends.
+fn thin_path(points: &[(f64, f64)], most: usize) -> Vec<(f64, f64)> {
+    if points.len() <= most || most < 2 {
+        return points.to_vec();
+    }
+    (0..most)
+        .map(|i| points[i * (points.len() - 1) / (most - 1)])
+        .collect()
+}
+
+/// The action that shows the selected route to friends, or why it can't.
+fn route_to_show(plan: &RoutePlan) -> Result<super::PendingAction, &'static str> {
+    let (Some(route), Some(destination)) = (plan.selected_route(), &plan.destination) else {
+        return Err("Plan a route first.");
+    };
+    let Some(&(end_lat, end_lon)) = route.points.last().filter(|_| route.points.len() > 1) else {
+        return Err("Plan a route first.");
+    };
+    if haversine_m(end_lat, end_lon, destination.lat, destination.lon) > SAME_PLACE_METRES {
+        return Err("B has changed. Press Route again before showing it.");
+    }
+    // The place's name alone; the coordinates only when it has none.
+    let name = match destination.name.trim() {
+        "" => destination.label(),
+        name => name.to_string(),
+    };
+    Ok(super::PendingAction::ShareRoute {
+        destination_name: name.chars().filter(|c| !c.is_control()).take(200).collect(),
+        destination: (destination.lat, destination.lon),
+        path: thin_path(&route.points, SHOWN_PATH_POINTS),
+        duration_s: (route.duration_s.ceil() as i64).clamp(1, SHOWN_MAX_SECONDS),
+    })
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct RouteSheetData<'a> {
+    pub sharing: RouteSharingView<'a>,
     pub map_center: (f64, f64),
     pub my_location: Option<(f64, f64)>,
     pub selected_place: Option<&'a SearchPlace>,
@@ -510,6 +563,9 @@ impl super::PinpointAppUI {
     /// Consume one map tap: set B when the route sheet is open, otherwise
     /// reverse-geocode it into the place sheet.
     pub(crate) fn handle_map_click(&mut self, ctx: &egui::Context) {
+        if self.finish_spot_pick() {
+            return;
+        }
         let bookmark = {
             self.app
                 .data()
@@ -595,6 +651,42 @@ impl super::PinpointAppUI {
 
     /// Draw the route planner as a floating sheet. `top` is the map's top
     /// edge; desktop uses a left panel, compact uses a bottom sheet.
+    /// Who may see my routes, and the one being shown now.
+    fn route_sharing_view(&mut self) -> (Vec<String>, Option<String>) {
+        let nicknames = self.nicknames_snapshot();
+        let data = self.app.data();
+        let data = data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let me = data.user.as_ref().map(|user| user.id);
+        let names = super::friends::known_names(&data);
+        let now = chrono::Utc::now();
+        let viewers = data
+            .shares
+            .iter()
+            .filter(|share| {
+                share.share_route
+                    && share.is_active
+                    && share.precision_level == "exact"
+                    && share.expires_at.as_deref().is_none_or(|raw| {
+                        chrono::DateTime::parse_from_rfc3339(raw).is_ok_and(|end| end > now)
+                    })
+            })
+            .filter_map(|share| {
+                data.friendships
+                    .iter()
+                    .find(|f| f.id == share.friendship_id && f.status == "accepted")
+            })
+            .map(|f| super::friends::friend_label(f, me, &nicknames, &names))
+            .collect();
+        let status = data
+            .shared_routes
+            .iter()
+            .find(|route| Some(route.user_id) == me)
+            .map(crate::models::SharedRoute::status_line);
+        (viewers, status)
+    }
+
     pub(crate) fn draw_route_sheet(
         &mut self,
         _ui: &mut egui::Ui,
@@ -629,6 +721,7 @@ impl super::PinpointAppUI {
             )
         };
         let selected_place = self.selected_place();
+        let (viewers, own_route) = self.route_sharing_view();
         let navigation_status = self.route_planner.plan.navigation_status();
         let mut plan = self.route_planner.plan.clone();
         let outcome = Self::draw_route_sheet_view(
@@ -641,8 +734,24 @@ impl super::PinpointAppUI {
                 my_location,
                 selected_place: selected_place.as_ref(),
                 navigation_status: navigation_status.as_deref(),
+                sharing: RouteSharingView {
+                    viewers: &viewers,
+                    status: own_route.as_deref(),
+                },
             },
         );
+        if outcome.stop_showing {
+            self.spawn_action(super::PendingAction::StopRouteShare, ctx);
+        }
+        if outcome.show_friends {
+            match route_to_show(&plan) {
+                Ok(action) => {
+                    plan.error = None;
+                    self.spawn_action(action, ctx);
+                }
+                Err(reason) => plan.error = Some(reason.to_string()),
+            }
+        }
         if outcome.close {
             plan.open = false;
             plan.focus = false;
@@ -729,7 +838,10 @@ impl super::PinpointAppUI {
             my_location,
             selected_place,
             navigation_status,
+            sharing,
         } = data;
+        let mut show_friends = false;
+        let mut stop_showing = false;
         let mut close_id = None;
         let width = ctx.screen_rect().width();
         let panel = theme::panel_col().gamma_multiply(0.98);
@@ -764,7 +876,7 @@ impl super::PinpointAppUI {
         } else {
             egui::Area::new(egui::Id::new("route_sheet"))
                 .order(egui::Order::Foreground)
-                .fixed_pos(egui::pos2(12.0, top + 12.0))
+                .fixed_pos(egui::pos2(ctx.screen_rect().left() + 12.0, top + 12.0))
         };
         area.show(ctx, |ui| {
             ui.set_width(if compact { width - 24.0 } else { 360.0 });
@@ -795,11 +907,7 @@ impl super::PinpointAppUI {
                     };
                     egui::ScrollArea::vertical()
                         .vertical_scroll_offset(screenshot_scroll)
-                        .max_height(if compact {
-                            (ctx.screen_rect().height() - top - 130.0).max(240.0)
-                        } else {
-                            (ctx.screen_rect().height() - top - 40.0).max(240.0)
-                        })
+                        .max_height((ctx.screen_rect().bottom() - top - 90.0).max(240.0))
                         .show(ui, |ui| {
                             ui.add_space(4.0);
                             let origin_label = plan
@@ -821,8 +929,20 @@ impl super::PinpointAppUI {
                                     ));
                                 }
                                 if ui.button("Use my location").clicked() {
-                                    let (lat, lon) = my_location.unwrap_or((47.0105, 28.8638));
-                                    plan.origin = Some(RoutePoint::new(lat, lon, "My location"));
+                                    match my_location {
+                                        Some((lat, lon)) => {
+                                            plan.origin =
+                                                Some(RoutePoint::new(lat, lon, "My location"));
+                                            plan.error = None;
+                                        }
+                                        None => {
+                                            plan.error = Some(
+                                                "Your location isn't known yet. Press the \
+                                                 locate button on the map first."
+                                                    .into(),
+                                            );
+                                        }
+                                    }
                                 }
                                 if ui.button("Swap").clicked() {
                                     plan.swap();
@@ -918,6 +1038,19 @@ impl super::PinpointAppUI {
                             if let Some(error) = &plan.error {
                                 ui.colored_label(theme::danger_col(), error);
                             }
+                            // Shown with or without a planned route, so it can
+                            // always be stopped.
+                            if let Some(status) = sharing.status {
+                                ui.separator();
+                                ui.colored_label(accent, "Friends can see your route");
+                                ui.label(
+                                    RichText::new(status)
+                                        .size(crate::ui::tokens::type_scale::CAPTION),
+                                );
+                                if ui.button("Stop showing").clicked() {
+                                    stop_showing = true;
+                                }
+                            }
                             if !plan.routes.is_empty() {
                                 ui.separator();
                                 ui.horizontal_wrapped(|ui| {
@@ -1011,6 +1144,37 @@ impl super::PinpointAppUI {
                                     }
                                     clear_id = Some(clear_button.id);
                                 });
+                                ui.separator();
+                                ui.label(RichText::new("Show friends this route").strong());
+                                if sharing.viewers.is_empty() {
+                                    ui.label(
+                                        RichText::new(
+                                            "No friend can see routes yet. Turn it on for \
+                                             someone under Friends, Sharing.",
+                                        )
+                                        .size(crate::ui::tokens::type_scale::CAPTION)
+                                        .color(muted),
+                                    );
+                                } else {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Will see it: {}. This also updates your position \
+                                             for everyone you share it with. The arrival time \
+                                             assumes you leave now.",
+                                            sharing.viewers.join(", ")
+                                        ))
+                                        .size(crate::ui::tokens::type_scale::CAPTION)
+                                        .color(muted),
+                                    );
+                                    let label = if sharing.status.is_some() {
+                                        "Show this route instead"
+                                    } else {
+                                        "Show this route"
+                                    };
+                                    if ui.button(label).clicked() {
+                                        show_friends = true;
+                                    }
+                                }
                                 ui.horizontal_wrapped(|ui| {
                                     if ui.button("Google Maps").clicked() {
                                         external = google_route_url(plan);
@@ -1045,6 +1209,8 @@ impl super::PinpointAppUI {
         });
 
         RouteSheetOutcome {
+            show_friends,
+            stop_showing,
             close,
             clear,
             plan: plan_requested,
@@ -1320,6 +1486,53 @@ mod tests {
             plan.navigation_status().as_deref(),
             Some("Next: Turn right (destination)")
         );
+    }
+
+    fn plan_to(end: (f64, f64), destination: (f64, f64)) -> RoutePlan {
+        let mut plan = RoutePlan {
+            destination: Some(RoutePoint::new(destination.0, destination.1, "Station")),
+            ..RoutePlan::default()
+        };
+        let mut planned = route(1200.0);
+        planned.points = vec![(47.0, 28.8), end];
+        planned.duration_s = 600.4;
+        plan.routes = vec![planned];
+        plan
+    }
+
+    #[test]
+    fn showing_friends_a_route_sends_the_selected_line_and_its_travel_time() {
+        let plan = plan_to((47.02, 28.85), (47.02, 28.85));
+        let Ok(super::super::PendingAction::ShareRoute {
+            destination_name,
+            destination,
+            path,
+            duration_s,
+        }) = route_to_show(&plan)
+        else {
+            panic!("expected a route to show");
+        };
+        assert_eq!(destination_name, "Station");
+        assert_eq!(destination, (47.02, 28.85));
+        assert_eq!(path, vec![(47.0, 28.8), (47.02, 28.85)]);
+        assert_eq!(duration_s, 601);
+    }
+
+    #[test]
+    fn a_route_planned_for_another_destination_is_not_shown() {
+        let plan = plan_to((47.02, 28.85), (47.5, 29.5));
+        assert!(route_to_show(&plan).is_err());
+        assert!(route_to_show(&RoutePlan::default()).is_err());
+    }
+
+    #[test]
+    fn a_long_route_is_thinned_but_keeps_both_ends() {
+        let points: Vec<(f64, f64)> = (0..4000).map(|i| (f64::from(i), 0.0)).collect();
+        let thin = thin_path(&points, 500);
+        assert_eq!(thin.len(), 500);
+        assert_eq!(thin.first(), points.first());
+        assert_eq!(thin.last(), points.last());
+        assert_eq!(thin_path(&points[..3], 500), points[..3].to_vec());
     }
 
     #[test]

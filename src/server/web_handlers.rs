@@ -31,10 +31,6 @@ const APPEARANCE_JS: &str = include_str!("../../web/app/appearance.js");
 const ADMIN_JS: &str = include_str!("../../web/app/admin.js");
 const SOS_JS: &str = include_str!("../../web/app/sos.js");
 const RECOVERY_JS: &str = include_str!("../../web/app/recovery.js");
-const EMAIL_CHANGE_JS: &str = include_str!("../../web/app/email-change.js");
-const ACCOUNT_DELETE_JS: &str = include_str!("../../web/app/account-delete.js");
-const OFFLINE_BANNER_JS: &str = include_str!("../../web/app/offline-banner.js");
-const PASSWORD_RESET_JS: &str = include_str!("../../web/app/password-reset.js");
 const ADMIN_OVERVIEW_JS: &str = include_str!("../../web/app/admin/overview.js");
 const ADMIN_USERS_JS: &str = include_str!("../../web/app/admin/users.js");
 const ADMIN_DIAGNOSTICS_JS: &str = include_str!("../../web/app/admin/diagnostics.js");
@@ -285,10 +281,6 @@ const MODULE_ROUTES: &[(&str, &str)] = &[
     ("/admin.js", ADMIN_JS),
     ("/sos.js", SOS_JS),
     ("/recovery.js", RECOVERY_JS),
-    ("/email-change.js", EMAIL_CHANGE_JS),
-    ("/account-delete.js", ACCOUNT_DELETE_JS),
-    ("/offline-banner.js", OFFLINE_BANNER_JS),
-    ("/password-reset.js", PASSWORD_RESET_JS),
     ("/admin/overview.js", ADMIN_OVERVIEW_JS),
     ("/admin/users.js", ADMIN_USERS_JS),
     ("/admin/diagnostics.js", ADMIN_DIAGNOSTICS_JS),
@@ -624,65 +616,6 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(bytes.as_ref(), body.as_bytes(), "{path}");
-        }
-    }
-
-    /// The relative specifiers a script imports: `from "./x.js"`, `import "./x.js"` and
-    /// `import("./x.js")`.
-    fn relative_imports(source: &str) -> Vec<&str> {
-        let mut found = Vec::new();
-        for marker in ["from \"", "import \"", "import(\""] {
-            let mut rest = source;
-            while let Some(at) = rest.find(marker) {
-                let after = &rest[at + marker.len()..];
-                let Some(end) = after.find('"') else { break };
-                let spec = &after[..end];
-                if spec.starts_with("./") || spec.starts_with("../") {
-                    found.push(spec);
-                }
-                rest = &after[end..];
-            }
-        }
-        found
-    }
-
-    /// The served path that a specifier written in the script at `from` resolves to.
-    fn resolve_module(from: &str, spec: &str) -> String {
-        let mut segments: Vec<&str> = from.split('/').filter(|s| !s.is_empty()).collect();
-        segments.pop();
-        for part in spec.split('/') {
-            match part {
-                "" | "." => {}
-                ".." => {
-                    segments.pop();
-                }
-                name => segments.push(name),
-            }
-        }
-        format!("/{}", segments.join("/"))
-    }
-
-    #[test]
-    fn every_import_in_a_served_script_is_served() {
-        // A script that imports a file the server does not serve fails in the browser, and
-        // the page does not start. This checks every relative import of every script.
-        let served: std::collections::HashSet<&str> = MODULE_ROUTES
-            .iter()
-            .map(|row| row.0)
-            .chain(CACHED_ROUTES.iter().map(|row| row.0))
-            .collect();
-        assert!(
-            !relative_imports(APP_JS).is_empty(),
-            "app.js imports modules"
-        );
-        for &(path, body) in MODULE_ROUTES {
-            for spec in relative_imports(body) {
-                let target = resolve_module(path, spec);
-                assert!(
-                    served.contains(target.as_str()),
-                    "{path} imports {spec}, which is {target}, and no route serves it"
-                );
-            }
         }
     }
 

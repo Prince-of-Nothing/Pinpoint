@@ -61,30 +61,9 @@
             <button type="button" id="recover-cancel" class="secondary">Cancel</button>
           </div>
         </form>
-        <form id="reset-request-form" class="hidden">
-          <label>Email <input id="reset-email" type="email" autocomplete="username" maxlength="254" required /></label>
-          <p class="muted">We send a six-digit code to this address if it belongs to an account that can reset by email.</p>
-          <div class="row">
-            <button type="submit">Send code</button>
-            <button type="button" id="reset-cancel" class="secondary">Cancel</button>
-          </div>
-        </form>
-        <form id="reset-confirm-form" class="hidden">
-          <p class="muted" id="reset-note"></p>
-          <label>Six-digit code <input id="reset-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" /></label>
-          <label>New password <input id="reset-new-password" type="password" autocomplete="new-password" maxlength="128" required /></label>
-          <label>Confirm new password <input id="reset-confirm-password" type="password" autocomplete="new-password" maxlength="128" required /></label>
-          <label>Authenticator code (only if two-factor is on) <input id="reset-totp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" /></label>
-          <div class="row">
-            <button type="submit">Set new password</button>
-            <button type="button" id="reset-resend" class="secondary">Send a new code</button>
-            <button type="button" id="reset-back" class="secondary">Back to sign in</button>
-          </div>
-        </form>
         <div class="row auth-alt">
           <button type="button" id="anonymous" class="secondary">Continue anonymously</button>
           <button type="button" id="recover-toggle" class="secondary">Recover with code</button>
-          <button type="button" id="reset-toggle" class="secondary">Forgot password?</button>
         </div>
         <div id="oauth-buttons" class="oauth-buttons hidden" aria-label="Sign in with a provider"></div>
         <p class="muted">
@@ -178,7 +157,6 @@
               </p>
               <button id="account-open" type="button" class="account-menu-item">Account and privacy</button>
               <button id="admin-tab" type="button" class="account-menu-item hidden">Admin console</button>
-              <button id="theme-toggle" type="button" class="account-menu-item" aria-label="Switch to dark theme">Dark theme</button>
               <button id="logout" type="button" class="account-menu-item danger-text">Sign out</button>
             </div>
           </details>
@@ -410,7 +388,7 @@
               </div>
             </div>
             <div id="route-summary" class="route-summary muted"></div>
-            <div id="route-progress" class="route-progress hidden" role="region" aria-label="Route progress"></div>
+            <div id="route-progress" class="route-progress hidden" aria-label="Route progress"></div>
             <div id="route-next" class="route-next muted"></div>
             <div id="route-alternatives" class="route-alternatives"></div>
             <ol id="route-steps" class="route-steps"></ol>
@@ -486,12 +464,6 @@
             </p>
             <button type="button" id="publish-gps" class="publish-gps">Share my current location</button>
             <p id="publish-status" class="muted small" role="status" aria-live="polite"></p>
-            <button type="button" id="publish-manual-toggle" class="publish-manual-toggle" aria-expanded="false" aria-controls="publish-form">Enter coordinates instead</button>
-            <form id="publish-form" class="publish-manual hidden">
-              <label>Latitude <input id="publish-lat" type="number" step="any" min="-90" max="90" required /></label>
-              <label>Longitude <input id="publish-lon" type="number" step="any" min="-180" max="180" required /></label>
-              <button type="submit" class="secondary">Publish these coordinates</button>
-            </form>
           </div>
 
           <div class="card" id="friends-card" data-sections="friends">
@@ -763,6 +735,20 @@
           </div>
 
           <div class="card" data-sections="account">
+            <h2>Appearance</h2>
+            <label>Theme
+              <select id="theme-select"></select>
+            </label>
+            <label>Font
+              <select id="font-select"></select>
+            </label>
+            <label>Text size
+              <select id="textsize-select"></select>
+            </label>
+            <p class="muted">Saved on this device only.</p>
+          </div>
+
+          <div class="card" data-sections="account">
             <h2>Map appearance</h2>
             <label>Label size <span id="map-label-value" class="muted"></span>
               <input id="map-label-size" type="range" min="10" max="18" step="1" value="12" />
@@ -779,9 +765,6 @@
             </div>
             <button id="offline-map-download" type="button" class="secondary">
               Download map (220 MB)
-            </button>
-            <button id="offline-map-remove" type="button" class="secondary" hidden>
-              Remove offline map
             </button>
           </div>
         </aside>

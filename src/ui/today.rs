@@ -33,9 +33,11 @@ impl PinpointAppUI {
 
         let (history, notes, center_lat, center_lon) = {
             let binding = self.app.data();
-            let data = binding
+            let mut data = binding
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // A note is saved at the map centre, so there must be one.
+            crate::map::ensure_viewport(&mut data);
             (
                 data.history.clone(),
                 data.notes.clone(),
@@ -104,6 +106,7 @@ impl PinpointAppUI {
                     theme::labelled_field(ui, "Label (optional)", |ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.today.label)
+                                .margin(crate::ui::theme::FIELD_MARGIN)
                                 .hint_text("Cafe, viewpoint, parking...")
                                 .char_limit(120)
                                 .desired_width(f32::INFINITY),
@@ -113,6 +116,7 @@ impl PinpointAppUI {
                     theme::labelled_field(ui, "Message", |ui| {
                         ui.add(
                             egui::TextEdit::multiline(&mut self.today.message)
+                                .margin(crate::ui::theme::FIELD_MARGIN)
                                 .hint_text("What happened here?")
                                 .desired_rows(3)
                                 .desired_width(f32::INFINITY)

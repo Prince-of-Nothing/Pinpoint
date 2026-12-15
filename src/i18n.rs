@@ -108,21 +108,6 @@ impl Lang {
         ]
     }
 
-    /// Whether this language has its own translation block. The others show English.
-    pub fn has_translation(self) -> bool {
-        table().contains_key(&self)
-    }
-
-    /// The languages the pickers offer: those with a translation block. Picking a
-    /// language without one would only change its name, so it is not offered.
-    pub fn translated() -> Vec<Lang> {
-        Lang::all()
-            .iter()
-            .copied()
-            .filter(|l| l.has_translation())
-            .collect()
-    }
-
     /// BCP-47-ish code for Nominatim `accept-language` / locale files.
     pub fn code(self) -> &'static str {
         use Lang::*;
@@ -293,25 +278,104 @@ impl Lang {
         }
     }
 
+    /// The language's name in English, so it can be found by searching for it.
+    pub fn english_name(self) -> &'static str {
+        use Lang::*;
+        match self {
+            En => "English",
+            Ro => "Romanian",
+            Ru => "Russian",
+            Fr => "French",
+            De => "German",
+            Es => "Spanish",
+            Pt => "Portuguese",
+            It => "Italian",
+            Nl => "Dutch",
+            Pl => "Polish",
+            Uk => "Ukrainian",
+            Be => "Belarusian",
+            Tr => "Turkish",
+            Ar => "Arabic",
+            He => "Hebrew",
+            Fa => "Persian",
+            Hi => "Hindi",
+            Bn => "Bengali",
+            Zh => "Chinese",
+            Ja => "Japanese",
+            Ko => "Korean",
+            Vi => "Vietnamese",
+            Th => "Thai",
+            Id => "Indonesian",
+            El => "Greek",
+            Cs => "Czech",
+            Sk => "Slovak",
+            Hu => "Hungarian",
+            Bg => "Bulgarian",
+            Hr => "Croatian",
+            Sr => "Serbian",
+            Lt => "Lithuanian",
+            Lv => "Latvian",
+            Et => "Estonian",
+            Fi => "Finnish",
+            Sv => "Swedish",
+            No => "Norwegian",
+            Da => "Danish",
+            Is => "Icelandic",
+            Ca => "Catalan",
+            Eu => "Basque",
+            Gl => "Galician",
+            Af => "Afrikaans",
+            Sw => "Swahili",
+            Am => "Amharic",
+            Yo => "Yoruba",
+            Ig => "Igbo",
+            Zu => "Zulu",
+            Sq => "Albanian",
+            Mk => "Macedonian",
+            Bs => "Bosnian",
+            Ka => "Georgian",
+            Hy => "Armenian",
+            Az => "Azerbaijani",
+            Kk => "Kazakh",
+            Uz => "Uzbek",
+            Mn => "Mongolian",
+            Ne => "Nepali",
+            Si => "Sinhala",
+            Ta => "Tamil",
+            Te => "Telugu",
+            Ml => "Malayalam",
+            Kn => "Kannada",
+            Gu => "Gujarati",
+            Mr => "Marathi",
+            Pa => "Punjabi",
+            Ur => "Urdu",
+            Ps => "Pashto",
+            So => "Somali",
+            Ha => "Hausa",
+            Rw => "Kinyarwanda",
+            Ny => "Chichewa",
+            Mg => "Malagasy",
+            St => "Sesotho",
+            Tn => "Setswana",
+            Xh => "Xhosa",
+            Sn => "Shona",
+            Nn => "Dutch (Netherlands)",
+        }
+    }
+
     /// Parse a locale string (`ro-MD`, `ro_MD`, `ro`, `ru-RU`) into a Lang.
     pub fn from_locale(locale: &str) -> Option<Self> {
         let base = locale.split(['-', '_']).next().unwrap_or("").to_lowercase();
         Lang::all().iter().copied().find(|l| l.code() == base)
     }
 
-    /// Detect the UI language from the OS locale (env vars), fallback English. A locale
-    /// with no translation block is skipped, so a translated one further down still wins.
+    /// Detect the UI language from the OS locale (env vars), fallback English.
     pub fn system() -> Self {
-        Self::detect(|key| std::env::var(key).ok())
-    }
-
-    fn detect(var: impl Fn(&str) -> Option<String>) -> Self {
         for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
-            let found = var(key)
-                .and_then(|v| Self::from_locale(&v))
-                .filter(|l| l.has_translation());
-            if let Some(l) = found {
-                return l;
+            if let Ok(v) = std::env::var(key) {
+                if let Some(l) = Self::from_locale(&v) {
+                    return l;
+                }
             }
         }
         Self::En
@@ -396,7 +460,10 @@ fn en() -> HashMap<&'static str, &'static str> {
     m.insert(REJECT, "Reject");
     m.insert(AWAITING_RESPONSE, "awaiting response");
     m.insert(LOCATION_SHARING, "Location Sharing");
-    m.insert(NO_SHARING, "No location sharing permissions");
+    m.insert(
+        NO_SHARING,
+        "You are not sharing your location with anyone yet.",
+    );
     m.insert(PAUSE, "Pause");
     m.insert(RESUME, "Resume");
     m.insert(NAVIGATE_TO_FRIEND, "Navigate to a friend");
@@ -2014,49 +2081,6 @@ mod tests {
     #[test]
     fn system_language_never_panics() {
         let _ = Lang::system();
-    }
-
-    /// An environment with only the given variables set.
-    fn locale_env(
-        pairs: &'static [(&'static str, &'static str)],
-    ) -> impl Fn(&str) -> Option<String> {
-        move |key: &str| {
-            pairs
-                .iter()
-                .find(|(name, _)| *name == key)
-                .map(|(_, value)| value.to_string())
-        }
-    }
-
-    #[test]
-    fn the_pickers_offer_only_languages_with_a_translation() {
-        let offered = Lang::translated();
-        assert!(offered.contains(&Lang::En), "English is always offered");
-        assert!(
-            offered.len() < Lang::all().len(),
-            "languages without a translation are not offered"
-        );
-        assert!(offered.iter().all(|l| l.has_translation()));
-        assert!(!offered.contains(&Lang::Sw), "Swahili has no block yet");
-    }
-
-    #[test]
-    fn an_untranslated_system_locale_uses_english() {
-        assert_eq!(
-            Lang::detect(locale_env(&[("LANG", "sw_KE.UTF-8")])),
-            Lang::En
-        );
-        assert_eq!(
-            Lang::detect(locale_env(&[("LANG", "ro_MD.UTF-8")])),
-            Lang::Ro
-        );
-        assert_eq!(Lang::detect(locale_env(&[])), Lang::En);
-    }
-
-    #[test]
-    fn an_untranslated_first_locale_does_not_hide_a_translated_one() {
-        let env = locale_env(&[("LC_ALL", "sw_KE"), ("LANG", "ro_MD")]);
-        assert_eq!(Lang::detect(env), Lang::Ro);
     }
 
     #[test]

@@ -24,9 +24,9 @@ quoted attributes.
 
 | File | Sites (line) | Result |
 |------|--------------|--------|
-| `web/app/app.js` | 228, 229, 786, 788, 871, 876, 927, 957, 961, 984, 1017, 1019, 1345, 1361, 1541, 2688, 3121, 3250 | constant or `""` |
-| `web/app/app.js` | 1147, 1149 | constant |
-| `web/app/app.js` | 1154 (sessions list) | escaped: `auth_method`, `id`, `last_activity`; the badge text is a constant |
+| `web/app/app.js` | 219, 220, 743, 745, 828, 833, 884, 914, 918, 941, 974, 976, 1302, 1318, 1432, 1434, 2524, 2956, 3085 | constant or `""` |
+| `web/app/app.js` | 1104, 1106 | constant |
+| `web/app/app.js` | 1111 (sessions list) | escaped: `auth_method`, `id`, `last_activity`; the badge text is a constant |
 | `web/app/nav.js` | 140, 156, 157, 268, 409, 435, 563, 592, 593, 603, 604, 656, 958, 1057, 1062, 1063 | constant or `""` |
 | `web/app/nav.js` | 673 (route progress) | constant: the labels are `A`, the 1-based stop number and `B` |
 | `web/app/sos.js` | 101, 198, 203 | constant or `""` |

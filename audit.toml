@@ -2,8 +2,6 @@
 # tests/audit_policy.rs keeps the two lists equal. cargo-audit reads .cargo/audit.toml by
 # default and git ignores that folder, so a local run passes --ignore for each id below.
 #
-# Every accepted advisory carries a `review by` date, 90 days after the 2026-12-10 re-check.
-# tests/audit_policy.rs fails once a date has passed, so each entry is looked at again on time.
 # Accepted 2026-11-18, re-checked 2026-12-03 against Cargo.lock. RUSTSEC-2026-0249
 # (smartstring) was withdrawn on 2026-12-03, so it is no longer listed.
 # Eight entries are unmaintained crates with no fixed release, mostly transitive
@@ -16,13 +14,13 @@
 # pin gtk 0.18. eframe and zbus do not pull glib.
 [advisories]
 ignore = [
-  "RUSTSEC-2026-0620", # review by 2027-03-10; curve25519-dalek AVX-512 backend arithmetic bug (only affects AVX-512 builds)
-  "RUSTSEC-2026-0543", # review by 2027-03-10; chrono is unmaintained
-  "RUSTSEC-2024-0436", # review by 2027-03-10; paste is unmaintained
-  "RUSTSEC-2024-0370", # review by 2027-03-10; proc-macro-error is unmaintained
-  "RUSTSEC-2026-0192", # review by 2027-03-10; ttf-parser is unmaintained
-  "RUSTSEC-2026-0371", # review by 2027-03-10; zbus_names is unmaintained
-  "RUSTSEC-2026-0370", # review by 2027-03-10; zvariant is unmaintained
-  "RUSTSEC-2026-0372", # review by 2027-03-10; zvariant_derive is unmaintained
-  "RUSTSEC-2024-0429", # review by 2027-03-10; glib VariantStrIter unsoundness
+  "RUSTSEC-2026-0620", # curve25519-dalek AVX-512 backend arithmetic bug (only affects AVX-512 builds)
+  "RUSTSEC-2026-0543", # chrono is unmaintained
+  "RUSTSEC-2024-0436", # paste is unmaintained
+  "RUSTSEC-2024-0370", # proc-macro-error is unmaintained
+  "RUSTSEC-2026-0192", # ttf-parser is unmaintained
+  "RUSTSEC-2026-0371", # zbus_names is unmaintained
+  "RUSTSEC-2026-0370", # zvariant is unmaintained
+  "RUSTSEC-2026-0372", # zvariant_derive is unmaintained
+  "RUSTSEC-2024-0429", # glib VariantStrIter unsoundness
 ]

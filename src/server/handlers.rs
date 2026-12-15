@@ -68,6 +68,7 @@ pub(crate) fn share_json(s: &crate::models::LocationShare) -> Value {
         "last_location_update_at": s.last_location_update_at,
         "expires_at": s.expires_at,
         "label": s.label,
+        "share_route": s.share_route,
     })
 }
 

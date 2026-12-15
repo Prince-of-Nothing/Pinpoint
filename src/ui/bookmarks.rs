@@ -1,4 +1,5 @@
 //! Saved places screen
+use super::spot_pick::Form;
 use super::theme;
 use super::PinpointAppUI;
 use eframe::egui::{self, RichText};
@@ -38,7 +39,7 @@ impl PinpointAppUI {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .bookmarks_count = list.len();
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(format!("{} saved", list.len()));
                 if !list.is_empty() && ui.button("Copy GeoJSON").clicked() {
@@ -78,17 +79,31 @@ impl PinpointAppUI {
             }
         });
         ui.add_space(8.0);
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Add place");
             theme::labelled_field(ui, "Name", |ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.bookmarks.name).desired_width(200.0))
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.bookmarks.name)
+                        .margin(crate::ui::theme::FIELD_MARGIN)
+                        .desired_width(200.0),
+                )
             });
             theme::labelled_field(ui, "Latitude", |ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.bookmarks.lat).desired_width(120.0))
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.bookmarks.lat)
+                        .margin(crate::ui::theme::FIELD_MARGIN)
+                        .desired_width(120.0),
+                )
             });
             theme::labelled_field(ui, "Longitude", |ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.bookmarks.lon).desired_width(120.0))
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.bookmarks.lon)
+                        .margin(crate::ui::theme::FIELD_MARGIN)
+                        .desired_width(120.0),
+                )
             });
+            self.draw_position_helpers(ui, Form::Saved);
+            ui.add_space(4.0);
             if theme::primary_button(ui, "Save").clicked() {
                 match parse_bookmark_location(&self.bookmarks.lat, &self.bookmarks.lon) {
                     Ok((lat, lon)) => {
@@ -111,11 +126,11 @@ impl PinpointAppUI {
             }
         });
         ui.add_space(8.0);
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Import GeoJSON");
             ui.label(
                 RichText::new(
-                    "Paste a FeatureCollection exported from Pinpoint (Saved → Copy GeoJSON).",
+                    "Paste a FeatureCollection exported from Pinpoint (Saved, then Copy GeoJSON).",
                 )
                 .size(crate::ui::tokens::type_scale::CAPTION)
                 .color(theme::muted_col()),
@@ -123,6 +138,7 @@ impl PinpointAppUI {
             theme::labelled_field(ui, "GeoJSON to import", |ui| {
                 ui.add(
                     egui::TextEdit::multiline(&mut self.bookmarks.import_text)
+                        .margin(crate::ui::theme::FIELD_MARGIN)
                         .hint_text("{\"type\":\"FeatureCollection\",...}")
                         .desired_rows(6)
                         .desired_width(ui.available_width()),

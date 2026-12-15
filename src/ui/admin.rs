@@ -146,6 +146,7 @@ impl PinpointAppUI {
                     theme::labelled_field(ui, "Email", |ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.admin.new_email)
+                                .margin(crate::ui::theme::FIELD_MARGIN)
                                 .hint_text("name@example.com")
                                 .char_limit(254)
                                 .desired_width(200.0),
@@ -154,6 +155,7 @@ impl PinpointAppUI {
                     ui.label("Full name");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.admin.new_name)
+                            .margin(crate::ui::theme::FIELD_MARGIN)
                             .char_limit(100)
                             .desired_width(180.0),
                     );
@@ -174,6 +176,7 @@ impl PinpointAppUI {
                     ui.label("Temporary password");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.admin.new_password)
+                            .margin(crate::ui::theme::FIELD_MARGIN)
                             .password(true)
                             .char_limit(128)
                             .desired_width(180.0),
@@ -211,6 +214,7 @@ impl PinpointAppUI {
             theme::labelled_field(ui, "Filter users", |ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.admin.search_query)
+                        .margin(crate::ui::theme::FIELD_MARGIN)
                         .hint_text("email, name or role")
                         .desired_width(260.0),
                 )
@@ -223,6 +227,7 @@ impl PinpointAppUI {
             theme::labelled_field(ui, "Temporary password for resets", |ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.admin.reset_password)
+                        .margin(crate::ui::theme::FIELD_MARGIN)
                         .password(true)
                         .char_limit(128)
                         .desired_width(220.0),
@@ -540,6 +545,7 @@ impl PinpointAppUI {
                 theme::labelled_field(ui, "Current password", |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.account.password_current)
+                            .margin(crate::ui::theme::FIELD_MARGIN)
                             .password(true)
                             .char_limit(128)
                             .desired_width(250.0),
@@ -551,6 +557,7 @@ impl PinpointAppUI {
             theme::labelled_field(ui, "New password", |ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.account.password_new)
+                        .margin(crate::ui::theme::FIELD_MARGIN)
                         .password(true)
                         .char_limit(128)
                         .desired_width(250.0),
@@ -560,13 +567,14 @@ impl PinpointAppUI {
             theme::labelled_field(ui, "Confirm new password", |ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.account.password_confirm)
+                        .margin(crate::ui::theme::FIELD_MARGIN)
                         .password(true)
                         .char_limit(128)
                         .desired_width(250.0),
                 )
             });
             ui.add_space(16.0);
-            if ui.button("Update Password").clicked() {
+            if theme::primary_button(ui, "Update Password").clicked() {
                 let current = self.account.password_current.trim().to_string();
                 let new_password = self.account.password_new.clone();
                 let confirm = self.account.password_confirm.clone();

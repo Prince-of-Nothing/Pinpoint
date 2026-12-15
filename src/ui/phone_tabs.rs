@@ -96,6 +96,7 @@ pub(crate) fn draw_tab_bar(
     let mut chosen: Option<CurrentScreen> = None;
     egui::TopBottomPanel::bottom("mobile_tabbar")
         .resizable(false)
+        .show_separator_line(false)
         .exact_height(BAR_HEIGHT)
         .frame(
             egui::Frame::NONE

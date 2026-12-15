@@ -19,7 +19,7 @@ const REVIEWED_SINKS = {
   "admin/diagnostics.js": 3,
   "admin/overview.js": 1,
   "admin/users.js": 4,
-  "app.js": 21,
+  "app.js": 22,
   "nav.js": 17,
   "sos.js": 3,
 };

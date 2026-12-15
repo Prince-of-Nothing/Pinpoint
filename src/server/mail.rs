@@ -138,66 +138,6 @@ impl Mailer {
             .map(|_| ())
             .map_err(|e| format!("SMTP send failed: {e}"))
     }
-
-    /// Sends the one-time code for a password reset. The code is never logged.
-    pub async fn send_password_reset_code(
-        &self,
-        to: &str,
-        code: &str,
-        minutes: u32,
-    ) -> Result<(), String> {
-        let message = reset_code_message(self.from.clone(), to, code, minutes)?;
-        self.transport
-            .send(message)
-            .await
-            .map(|_| ())
-            .map_err(|e| format!("SMTP send failed: {e}"))
-    }
-
-    /// Tells the old address that the account's email changed. The notice has no code and
-    /// no link: it lets the owner of the old address spot a change they did not make.
-    pub async fn send_email_changed_notice(&self, to: &str) -> Result<(), String> {
-        let message = changed_notice(self.from.clone(), to)?;
-        self.transport
-            .send(message)
-            .await
-            .map(|_| ())
-            .map_err(|e| format!("SMTP send failed: {e}"))
-    }
-}
-
-/// The mail that carries a password-reset code: plain text, the code and its lifetime.
-fn reset_code_message(from: Mailbox, to: &str, code: &str, minutes: u32) -> Result<Message, String> {
-    let to = to
-        .parse::<Mailbox>()
-        .map_err(|_| "recipient is not a valid mailbox".to_string())?;
-    Message::builder()
-        .from(from)
-        .to(to)
-        .subject("Your Pinpoint password reset code")
-        .body(format!(
-            "Your code to set a new password on your Pinpoint account is {code}.\n\n\
-             It expires in {minutes} minutes. If you did not ask for this, ignore this message: \
-             your password does not change without the code."
-        ))
-        .map_err(|e| format!("message could not be built: {e}"))
-}
-
-/// The notice sent to the old address after a change: plain text, no code and no link.
-fn changed_notice(from: Mailbox, to: &str) -> Result<Message, String> {
-    let to = to
-        .parse::<Mailbox>()
-        .map_err(|_| "recipient is not a valid mailbox".to_string())?;
-    Message::builder()
-        .from(from)
-        .to(to)
-        .subject("Your Pinpoint email was changed")
-        .body(
-            "The email address on your Pinpoint account was just changed. If you did not \
-             change it, sign in, change your password, and tell whoever runs this Pinpoint server."
-                .to_string(),
-        )
-        .map_err(|e| format!("message could not be built: {e}"))
 }
 
 static MAILER: OnceLock<Option<Mailer>> = OnceLock::new();
@@ -290,28 +230,5 @@ mod tests {
             ("PINPOINT_SMTP_FROM", "not a mailbox"),
         ]))
         .is_err());
-    }
-
-    #[test]
-    fn the_change_notice_goes_to_the_old_address_without_a_code_or_a_link() {
-        let from: Mailbox = "Pinpoint <no-reply@example.org>".parse().unwrap();
-        let message = changed_notice(from, "old@example.org").unwrap();
-        let text = String::from_utf8_lossy(&message.formatted()).into_owned();
-        assert!(text.contains("Subject: Your Pinpoint email was changed"));
-        assert!(text.contains("To: old@example.org"));
-        assert!(!text.contains("http"), "the notice carries no link");
-        assert!(!text.contains("code"), "the notice carries no code");
-    }
-
-    #[test]
-    fn the_reset_mail_carries_the_code_and_its_lifetime() {
-        let from: Mailbox = "Pinpoint <no-reply@example.org>".parse().unwrap();
-        let message = reset_code_message(from, "owner@example.org", "482913", 15).unwrap();
-        let text = String::from_utf8_lossy(&message.formatted()).into_owned();
-        assert!(text.contains("Subject: Your Pinpoint password reset code"));
-        assert!(text.contains("To: owner@example.org"));
-        assert!(text.contains("482913"), "the code is in the mail");
-        assert!(text.contains("15 minutes"), "the lifetime is in the mail");
-        assert!(!text.contains("http"), "the mail carries no link");
     }
 }

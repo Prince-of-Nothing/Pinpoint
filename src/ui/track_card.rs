@@ -3,6 +3,7 @@
 //! saves or discards it. Tracks stay on this device until they are deleted or
 //! exported.
 
+use super::spot_pick::no_location_source;
 use super::theme;
 use super::PinpointAppUI;
 use crate::gpx::{self, TrackFileError};
@@ -100,7 +101,7 @@ impl PinpointAppUI {
     }
 
     pub(crate) fn draw_track_card(&mut self, ui: &mut egui::Ui) {
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Record a track");
             theme::caption(
                 ui,
@@ -116,9 +117,17 @@ impl PinpointAppUI {
     }
 
     fn draw_track_start(&mut self, ui: &mut egui::Ui) {
+        if no_location_source() {
+            ui.label(
+                "This computer cannot find its position, so it cannot record a track. \
+                 Record on your phone, then import the file below.",
+            );
+            return;
+        }
         theme::labelled_field(ui, "Track name (optional)", |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.tracks.name)
+                    .margin(crate::ui::theme::FIELD_MARGIN)
                     .char_limit(tracks::MAX_NAME_CHARS)
                     .desired_width(240.0),
             )
@@ -232,7 +241,7 @@ impl PinpointAppUI {
         let selected_view = self.selected_profile_view();
         let mut action: Option<SavedAction> = None;
         let confirm_delete = self.tracks.confirm_delete.clone();
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Saved tracks");
             match self.tracks.cache.saved.as_ref() {
                 None => {}
@@ -380,7 +389,7 @@ impl PinpointAppUI {
 
     /// Paste a GPX or KML file to bring its tracks onto this device.
     pub(crate) fn draw_track_import(&mut self, ui: &mut egui::Ui) {
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             ui.collapsing("Import a track", |ui| {
                 theme::caption(
                     ui,
@@ -388,7 +397,7 @@ impl PinpointAppUI {
                 );
                 theme::labelled_field(ui, "GPX or KML to import", |ui| {
                     ui.add(
-                        egui::TextEdit::multiline(&mut self.tracks.import_text)
+                        egui::TextEdit::multiline(&mut self.tracks.import_text).margin(crate::ui::theme::FIELD_MARGIN)
                             .char_limit(MAX_IMPORT_CHARS)
                             .desired_rows(6)
                             .desired_width(f32::INFINITY),

@@ -121,6 +121,7 @@ impl PinpointAppUI {
                         .show(ui, |ui| {
                             ui.add(
                                 egui::TextEdit::multiline(&mut dialog.report)
+                                    .margin(crate::ui::theme::FIELD_MARGIN)
                                     .desired_width(f32::INFINITY)
                                     .desired_rows(12)
                                     .font(egui::TextStyle::Monospace),

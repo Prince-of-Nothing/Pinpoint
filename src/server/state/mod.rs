@@ -13,11 +13,13 @@ mod diagnostics;
 mod domains;
 mod email_changes;
 mod friendships;
+mod incidents;
 mod locations;
 pub(crate) mod messages;
 mod oauth;
-mod password_resets;
 mod rate_limit;
+mod routes;
+pub use incidents::IncidentChange;
 mod sessions;
 mod store;
 mod users;
@@ -82,9 +84,6 @@ pub struct AppState {
     pub oauth_pending: Arc<Mutex<HashMap<String, oauth::PendingOAuth>>>,
     /// Column cipher for private notes/photos; `None` keeps plaintext (dev).
     pub data_cipher: Option<Arc<crate::security::encryption::AesGcmEncryption>>,
-    /// HMAC key for password-reset codes, derived from `DATA_ENCRYPTION_KEY`. `None` without
-    /// that key, and then the reset by email is refused.
-    password_reset_key: Option<[u8; 32]>,
     /// Set `TRUST_PROXY=1` only behind a proxy that overwrites `X-Forwarded-For`
     /// (the bundled gateway does). It makes the header the rate-limit client key.
     pub trust_proxy: bool,
@@ -97,9 +96,6 @@ pub struct AppState {
     /// The domain versions this replica last loaded, by domain name (audit M2). Empty until the
     /// first load, so that load reads every domain.
     pub(crate) domain_seen: Arc<Mutex<HashMap<&'static str, i64>>>,
-    /// Bearer token for `GET /metrics` (`PINPOINT_METRICS_TOKEN`). `None` keeps the
-    /// endpoint off, so an unset deployment exposes no metrics.
-    pub metrics_token: Option<String>,
 }
 
 /// Which deployable this `AppState` backs (controls persistence ownership).
@@ -240,20 +236,6 @@ fn data_cipher_from_env() -> Option<Arc<crate::security::encryption::AesGcmEncry
         .map(|key| Arc::new(crate::security::encryption::AesGcmEncryption::new(key)))
 }
 
-/// The HMAC key for password-reset codes. It is derived from `DATA_ENCRYPTION_KEY`, so the
-/// stored digests cannot be checked without the server key, and the encryption key itself is
-/// used for one purpose only. Unset means no key: a server without a database runs without one.
-fn password_reset_key_from_env() -> Option<[u8; 32]> {
-    use hmac::{Hmac, Mac};
-    let raw = std::env::var("DATA_ENCRYPTION_KEY").ok();
-    let key = refuse_to_start_on(parse_data_key(raw.as_deref()))?;
-    let mut mac = Hmac::<sha2::Sha256>::new_from_slice(key.as_bytes()).ok()?;
-    mac.update(b"pinpoint password reset code key v1");
-    let mut derived = [0u8; 32];
-    derived.copy_from_slice(&mac.finalize().into_bytes());
-    Some(derived)
-}
-
 /// Stop the start when a security setting is malformed. `validate_security_env` checks
 /// every setting before anything reads them, so this is the one place a bad value can
 /// stop the process.
@@ -292,7 +274,6 @@ pub fn validate_security_env(get: impl Fn(&str) -> Option<String>) -> Result<(),
     parse_trust_proxy(get("TRUST_PROXY").as_deref())?;
     parse_data_key(get("DATA_ENCRYPTION_KEY").as_deref())?;
     parse_pool_settings(&get)?;
-    crate::server::metrics::parse_metrics_token(get("PINPOINT_METRICS_TOKEN").as_deref())?;
     Ok(())
 }
 
@@ -396,15 +377,6 @@ mod startup_settings_tests {
     /// Base64 of 32 zero bytes, which the key check accepts.
     fn valid_key() -> String {
         format!("{}=", "A".repeat(43))
-    }
-
-    #[test]
-    fn a_short_metrics_token_stops_the_start_and_names_the_variable() {
-        let short = env(&[("PINPOINT_METRICS_TOKEN", "too-short".to_string())]);
-        let message = validate_security_env(short).expect_err("a short token is refused");
-        assert!(message.contains("PINPOINT_METRICS_TOKEN"), "{message}");
-        let long = env(&[("PINPOINT_METRICS_TOKEN", "k".repeat(40))]);
-        assert!(validate_security_env(long).is_ok());
     }
 
     #[test]
@@ -679,12 +651,10 @@ impl AppState {
             provider_endpoints: Arc::new(Mutex::new(provider_endpoints)),
             oauth_pending: Arc::new(Mutex::new(HashMap::new())),
             data_cipher: data_cipher_from_env(),
-            password_reset_key: password_reset_key_from_env(),
             trust_proxy: trust_proxy_from_env(),
             events: Arc::new(super::events::EventHub::new()),
             persisted_users: Arc::new(Mutex::new(HashMap::new())),
             domain_seen: Arc::new(Mutex::new(HashMap::new())),
-            metrics_token: None,
         }
     }
 
@@ -728,16 +698,10 @@ impl AppState {
             provider_endpoints: Arc::new(Mutex::new(provider_endpoints)),
             oauth_pending: Arc::new(Mutex::new(HashMap::new())),
             data_cipher: data_cipher_from_env(),
-            password_reset_key: password_reset_key_from_env(),
             trust_proxy: trust_proxy_from_env(),
             events: Arc::new(super::events::EventHub::new()),
             persisted_users: Arc::new(Mutex::new(HashMap::new())),
             domain_seen: Arc::new(Mutex::new(HashMap::new())),
-            metrics_token: crate::server::metrics::parse_metrics_token(
-                std::env::var("PINPOINT_METRICS_TOKEN").ok().as_deref(),
-            )
-            .ok()
-            .flatten(),
         };
         app.init_postgres().await;
         app.encrypt_legacy_place_notes().await;
@@ -921,16 +885,13 @@ impl AppState {
         )
     }
 
-    /// Writes the snapshot. `true` when every part was kept, or when there is no database and
-    /// nothing is written. `false` when a part or the commit was refused, so the caller can
-    /// undo the change it just made.
-    pub async fn persist(&self) -> bool {
-        let Some(pool) = &self.pg else { return true };
+    pub async fn persist(&self) {
+        let Some(pool) = &self.pg else { return };
         let mut tx = match pool.begin().await {
             Ok(tx) => tx,
             Err(error) => {
                 tracing::error!(%error, "snapshot not saved: no database transaction");
-                return false;
+                return;
             }
         };
         if let Err(error) = sqlx::query("SELECT pg_advisory_xact_lock($1)")
@@ -939,7 +900,7 @@ impl AppState {
             .await
         {
             tracing::error!(%error, "snapshot not saved: the write lock could not be taken");
-            return false;
+            return;
         }
         let mut store = self
             .store
@@ -953,7 +914,6 @@ impl AppState {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             strip_deleted_users(&mut store, &deleted);
         }
-        let mut all_saved = true;
         // Each part of the snapshot is written inside its own savepoint. A refused write
         // rolls back that part only: the other parts still commit, and the failure is logged
         // by name. Before, one refused statement aborted the whole transaction, and the
@@ -968,7 +928,7 @@ impl AppState {
             .execute(&mut *tx)
             .await
             .map(|_| ());
-            all_saved &= settle(&mut tx, "snapshot_state", result).await;
+            settle(&mut tx, "snapshot_state", result).await;
         }
         savepoint(&mut tx, "users").await;
         let mut users_written = Vec::new();
@@ -979,19 +939,19 @@ impl AppState {
             }
             Err(error) => Err(error),
         };
-        all_saved &= settle(&mut tx, "users", result).await;
+        settle(&mut tx, "users", result).await;
 
         savepoint(&mut tx, "friendships").await;
         let result = self.persist_friendships(&mut tx, &store).await;
-        all_saved &= settle(&mut tx, "friendships", result).await;
+        settle(&mut tx, "friendships", result).await;
 
-        savepoint(&mut tx, "locations").await;
-        let result = self.persist_locations_domain(&mut tx, &store).await;
-        all_saved &= settle(&mut tx, "locations", result).await;
+        // Shares, locations, check-ins and emergency alerts are not written here: the
+        // operation that changes one saves that row, so a replica holding an older copy
+        // can never put it back.
 
         savepoint(&mut tx, "counters").await;
         let result = self.persist_counters(&mut tx, &store).await;
-        all_saved &= settle(&mut tx, "counters", result).await;
+        settle(&mut tx, "counters", result).await;
 
         match tx.commit().await {
             Ok(()) => {
@@ -1004,11 +964,9 @@ impl AppState {
                     .last_persist_at
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(SystemTime::now());
-                all_saved
             }
             Err(error) => {
                 tracing::error!(%error, "snapshot not saved: the transaction did not commit");
-                false
             }
         }
     }
@@ -1032,10 +990,8 @@ impl AppState {
                 .await?;
         }
         if self.owner.owns_shares() {
-            sqlx::query("UPDATE pinpoint_counters SET next_share_id=$1, next_checkin_id=$2, next_emergency_id=$3 WHERE id=1")
+            sqlx::query("UPDATE pinpoint_counters SET next_share_id=$1 WHERE id=1")
                 .bind(store.next_share_id)
-                .bind(store.next_check_in_id)
-                .bind(store.next_emergency_id)
                 .execute(&mut **tx)
                 .await?;
         }
@@ -1066,12 +1022,11 @@ async fn savepoint(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, part: &'stati
 
 /// Keeps one part's writes when they all succeeded. When one was refused, rolls back to
 /// the part's savepoint so only that part is undone and the transaction stays usable.
-/// `true` when the part's writes were kept.
 async fn settle(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     part: &'static str,
     result: Result<(), sqlx::Error>,
-) -> bool {
+) {
     match result {
         Ok(()) => {
             if let Err(error) = sqlx::query(&format!("RELEASE SAVEPOINT {part}"))
@@ -1080,7 +1035,6 @@ async fn settle(
             {
                 tracing::error!(%error, part, "snapshot save: a savepoint could not be released");
             }
-            true
         }
         Err(error) => {
             tracing::error!(%error, part, "snapshot save refused: this part was not saved, the other parts were");
@@ -1090,22 +1044,7 @@ async fn settle(
             {
                 tracing::error!(%error, part, "snapshot save: the rollback to the savepoint failed");
             }
-            false
         }
-    }
-}
-
-#[cfg(test)]
-impl AppState {
-    /// A state whose database cannot be reached: every snapshot save is refused. Lets a test
-    /// exercise the refused-save path without PostgreSQL.
-    pub(crate) fn with_refusing_database(mut self) -> Self {
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .acquire_timeout(std::time::Duration::from_millis(200))
-            .connect_lazy("postgres://pinpoint:unused@127.0.0.1:1/pinpoint")
-            .expect("a lazy pool parses its address");
-        self.pg = Some(pool);
-        self
     }
 }
 
@@ -1221,6 +1160,7 @@ mod tests {
                 last_location_update_at: None,
                 expires_at: None,
                 label: None,
+                share_route: false,
             }],
             locations: vec![FriendLocation {
                 user_id: 2,

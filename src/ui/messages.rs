@@ -7,7 +7,6 @@ use crate::models::{
 };
 use crate::security::message_crypto::safety_number;
 use eframe::egui::{self, RichText};
-use std::collections::HashMap;
 
 impl PinpointAppUI {
     pub fn draw_messages_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -17,20 +16,7 @@ impl PinpointAppUI {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
-        self.restore_failed_send(pending);
-        // Unsent text belongs to one account: another account starts with none.
-        let owner = {
-            let data = self.app.data();
-            let data = data
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            data.user.as_ref().map(|user| user.id)
-        };
-        if self.messages.drafts_owner != owner {
-            self.messages.drafts.clear();
-            self.messages.draft.clear();
-            self.messages.drafts_owner = owner;
-        }
+        restore_message_draft(&mut self.messages.draft, pending);
         if !self.messages.loaded {
             self.messages.loaded = true;
             self.spawn_action(PendingAction::RefreshMessages, ctx);
@@ -65,7 +51,7 @@ impl PinpointAppUI {
             ctx.request_repaint_after(std::time::Duration::from_secs(5));
         }
 
-        let (conversations, peer, messages, unread, has_older) = {
+        let (conversations, peer, messages, unread) = {
             let data = self.app.data();
             let data = data
                 .lock()
@@ -75,7 +61,6 @@ impl PinpointAppUI {
                 data.message_peer.clone(),
                 data.message_messages.clone(),
                 data.unread_messages,
-                data.message_has_older,
             )
         };
 
@@ -83,7 +68,7 @@ impl PinpointAppUI {
             if self.messages.selected.is_none() {
                 self.draw_message_inbox(ui, ctx, &conversations, unread);
             } else {
-                self.draw_message_thread(ui, ctx, true, peer.as_ref(), &messages, has_older);
+                self.draw_message_thread(ui, ctx, true, peer.as_ref(), &messages);
             }
         } else {
             ui.horizontal_top(|ui| {
@@ -96,16 +81,7 @@ impl PinpointAppUI {
                 ui.allocate_ui_with_layout(
                     egui::vec2(ui.available_width(), ui.available_height()),
                     egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        self.draw_message_thread(
-                            ui,
-                            ctx,
-                            false,
-                            peer.as_ref(),
-                            &messages,
-                            has_older,
-                        )
-                    },
+                    |ui| self.draw_message_thread(ui, ctx, false, peer.as_ref(), &messages),
                 );
             });
         }
@@ -185,13 +161,10 @@ impl PinpointAppUI {
         compact: bool,
         peer: Option<&MessagePeer>,
         messages: &[DecryptedMessage],
-        has_older: bool,
     ) {
         ui.horizontal_wrapped(|ui| {
             if compact && ui.button("Back").clicked() {
-                self.park_open_draft();
                 self.messages.selected = None;
-                self.app.set_open_message_friend(None);
                 self.messages.focus_composer = false;
             }
             match peer {
@@ -204,7 +177,7 @@ impl PinpointAppUI {
             }
         });
         if peer.is_none() {
-            theme::caption(ui, "Loading or select a friend.");
+            theme::caption(ui, "Choose a friend to read or send messages.");
         } else if peer.is_some_and(|peer| peer.key.is_none()) {
             theme::caption(ui, "Encryption key not published yet.");
         }
@@ -295,12 +268,7 @@ impl PinpointAppUI {
             }
         }
         ui.separator();
-        if has_older && ui.button("Load older messages").clicked() {
-            if let Some(friend_id) = self.messages.selected {
-                self.spawn_action(PendingAction::LoadOlderMessages { friend_id }, ctx);
-            }
-        }
-        if messages.is_empty() {
+        if messages.is_empty() && peer.is_some() {
             theme::card(ui, |ui| {
                 ui.label("No messages yet. Say hello.");
             });
@@ -400,6 +368,7 @@ impl PinpointAppUI {
             let input = ui.add_sized(
                 [input_width, 44.0],
                 egui::TextEdit::singleline(&mut self.messages.draft)
+                    .margin(crate::ui::theme::FIELD_MARGIN)
                     .hint_text("Message (1-2000 characters)")
                     .char_limit(2000),
             );
@@ -451,33 +420,9 @@ impl PinpointAppUI {
         Some(data.safety_state(peer.user_id, &safety))
     }
 
-    /// Keeps the open chat's unsent text under its friend and empties the composer.
-    fn park_open_draft(&mut self) {
-        let text = std::mem::take(&mut self.messages.draft);
-        if let Some(friend_id) = self.messages.selected {
-            park_draft(&mut self.messages.drafts, friend_id, text);
-        }
-    }
-
-    /// A failed send goes back to the chat it was sent to: into the composer when that
-    /// chat is open (a newer draft there wins), otherwise into that chat's drafts.
-    fn restore_failed_send(&mut self, pending: Option<(i64, String)>) {
-        let Some((friend_id, text)) = pending else {
-            return;
-        };
-        if self.messages.selected == Some(friend_id) {
-            restore_message_draft(&mut self.messages.draft, Some(text));
-        } else {
-            keep_failed_send(&mut self.messages.drafts, friend_id, text);
-        }
-    }
-
     pub(crate) fn select_message_friend(&mut self, friend_id: i64, ctx: &egui::Context) {
-        self.park_open_draft();
         self.messages.selected = Some(friend_id);
-        // Before the load starts, so a reply for the previous friend is already dropped.
-        self.app.set_open_message_friend(Some(friend_id));
-        self.messages.draft = take_draft(&mut self.messages.drafts, friend_id);
+        self.messages.draft.clear();
         self.messages.focus_composer = true;
         {
             let data = self.app.data();
@@ -489,26 +434,6 @@ impl PinpointAppUI {
         }
         self.spawn_action(PendingAction::LoadMessageThread { friend_id }, ctx);
     }
-}
-
-/// Keeps a chat's unsent text. Empty text leaves no entry behind.
-pub(crate) fn park_draft(drafts: &mut HashMap<i64, String>, friend_id: i64, text: String) {
-    if text.is_empty() {
-        drafts.remove(&friend_id);
-    } else {
-        drafts.insert(friend_id, text);
-    }
-}
-
-/// Takes a chat's unsent text back, to show it in the composer.
-pub(crate) fn take_draft(drafts: &mut HashMap<i64, String>, friend_id: i64) -> String {
-    drafts.remove(&friend_id).unwrap_or_default()
-}
-
-/// Keeps a failed send in the drafts of the chat it was sent to. A draft typed there
-/// since then wins.
-pub(crate) fn keep_failed_send(drafts: &mut HashMap<i64, String>, friend_id: i64, text: String) {
-    drafts.entry(friend_id).or_insert(text);
 }
 
 /// Put a failed send back in the composer, unless the user has typed a newer
@@ -554,48 +479,7 @@ pub(crate) fn can_send_to(state: SafetyState) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        composer_should_focus, keep_failed_send, message_to_send, park_draft,
-        restore_message_draft, take_draft,
-    };
-    use std::collections::HashMap;
-
-    #[test]
-    fn a_draft_stays_with_its_own_friend() {
-        let (bob, carol) = (9001, 9002);
-        let mut drafts = HashMap::new();
-        // Bob's chat is open with text typed; the user moves to Carol's chat.
-        park_draft(&mut drafts, bob, "for bob".to_owned());
-        assert_eq!(take_draft(&mut drafts, carol), "");
-        park_draft(&mut drafts, carol, "for carol".to_owned());
-        // Back to Bob: his text returns, and Carol's stays with her.
-        assert_eq!(take_draft(&mut drafts, bob), "for bob");
-        assert_eq!(take_draft(&mut drafts, carol), "for carol");
-    }
-
-    #[test]
-    fn an_emptied_draft_leaves_no_entry_behind() {
-        let mut drafts = HashMap::new();
-        park_draft(&mut drafts, 9001, "unsent".to_owned());
-        park_draft(&mut drafts, 9001, String::new());
-        assert!(drafts.is_empty());
-    }
-
-    #[test]
-    fn a_failed_send_goes_back_to_the_friend_it_was_sent_to() {
-        let (bob, carol) = (9001, 9002);
-        let mut drafts = HashMap::new();
-        // The send to Bob fails while Carol's chat is open: Bob's draft gets the text,
-        // and nothing is added to Carol's.
-        keep_failed_send(&mut drafts, bob, "hello bob".to_owned());
-        assert_eq!(drafts.get(&bob).map(String::as_str), Some("hello bob"));
-        assert!(!drafts.contains_key(&carol));
-        // A draft typed in Bob's chat since then is kept rather than overwritten.
-        let mut newer = HashMap::new();
-        newer.insert(bob, "typed since".to_owned());
-        keep_failed_send(&mut newer, bob, "hello bob".to_owned());
-        assert_eq!(newer.get(&bob).map(String::as_str), Some("typed since"));
-    }
+    use super::{composer_should_focus, message_to_send, restore_message_draft};
     use crate::models::SafetyState;
 
     #[test]

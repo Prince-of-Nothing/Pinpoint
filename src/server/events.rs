@@ -447,6 +447,7 @@ mod tests {
             last_location_update_at: None,
             expires_at: None,
             label: None,
+            share_route: false,
         }
     }
 

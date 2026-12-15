@@ -40,12 +40,6 @@ const ANONYMOUS_LIMIT: AuthLimit = AuthLimit {
     max: 20,
     window_secs: 600,
 };
-/// Password reset by code: a request sends mail, so it is throttled per client. Each code also
-/// has five attempts of its own.
-const PASSWORD_RESET_LIMIT: AuthLimit = AuthLimit {
-    max: 20,
-    window_secs: 600,
-};
 /// Authenticated writes: high enough for normal use, low enough to blunt a
 /// scripted spam loop. Per account, not per IP.
 const WRITE_LIMIT: AuthLimit = AuthLimit {
@@ -133,9 +127,6 @@ pub fn auth_limit(path: &str) -> Option<AuthLimit> {
         "/api/v1/auth/anonymous" | "/api/v1/auth/anonymous/recover" => Some(ANONYMOUS_LIMIT),
         "/api/v1/diagnostics/report" => Some(DIAGNOSTIC_LIMIT),
         "/api/v1/users/lookup" => Some(USER_LOOKUP_LIMIT),
-        "/api/v1/auth/password/reset/request" | "/api/v1/auth/password/reset/confirm" => {
-            Some(PASSWORD_RESET_LIMIT)
-        }
         _ => None,
     }
 }

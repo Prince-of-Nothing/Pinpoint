@@ -483,13 +483,8 @@ await check("people lists are built without raw coordinates or the arrow pair", 
   assert.doesNotMatch(appSource, /li\.textContent = `\$\{loc\.user_name\} · \$\{Number\(loc\.latitude\)/);
   assert.match(appSource, /rowButton\("Show on map", \(\) => showFriendOnMap\(loc\)\)/);
   assert.match(pageSource, /id="publish-gps"/, "missing the GPS share button");
-  // A real button (not <summary>) so the narrow drawer's focus trap reaches it.
-  assert.match(
-    pageSource,
-    /<button type="button" id="publish-manual-toggle"[^>]*aria-expanded="false" aria-controls="publish-form">Enter coordinates instead<\/button>\s*<form id="publish-form" class="publish-manual hidden">/,
-    "coordinates must fold behind a toggle button",
-  );
-  assert.match(appSource, /\$\("publish-manual-toggle"\)\?\.addEventListener\("click"/);
+  // Friends only get a position the device measured: no typed coordinates.
+  assert.doesNotMatch(pageSource, /id="publish-(manual-toggle|form|lat|lon)"/);
   assert.match(appSource, /publish\(fix\.lat, fix\.lon, publishAccuracy\(fix\.accuracy\)\)/);
 });
 

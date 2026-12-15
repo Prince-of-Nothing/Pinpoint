@@ -5,12 +5,80 @@ use eframe::egui::{self, RichText};
 use std::sync::Arc;
 
 impl PinpointAppUI {
+    /// Theme, font, text size and the free band round the window.
+    fn draw_appearance_settings(&mut self, ui: &mut egui::Ui) {
+        let mut changed = false;
+        ui.label(RichText::new("Theme").strong());
+        ui.horizontal_wrapped(|ui| {
+            for option in &theme::THEMES {
+                if ui
+                    .selectable_label(self.prefs.theme_id() == option.id, option.name)
+                    .clicked()
+                {
+                    self.prefs.theme = option.id.to_string();
+                    // Kept in step for an older version reading the same file.
+                    self.prefs.light_theme = theme::is_light_palette(option.palette);
+                    changed = true;
+                }
+            }
+        });
+        ui.add_space(6.0);
+        ui.label(RichText::new("Font").strong());
+        ui.horizontal_wrapped(|ui| {
+            for (id, name) in super::fonts::FONTS {
+                if ui.selectable_label(self.prefs.font == id, name).clicked() {
+                    self.prefs.font = id.to_string();
+                    changed = true;
+                }
+            }
+        });
+        ui.add_space(6.0);
+        ui.label(RichText::new("Text and button size").strong());
+        ui.horizontal_wrapped(|ui| {
+            for (percent, name) in [
+                (90, "Small"),
+                (100, "Normal"),
+                (115, "Large"),
+                (130, "Extra large"),
+            ] {
+                if ui
+                    .selectable_label(self.prefs.text_size == percent, name)
+                    .clicked()
+                {
+                    self.prefs.text_size = percent;
+                    changed = true;
+                }
+            }
+        });
+        ui.add_space(6.0);
+        ui.label(RichText::new("Free space at the screen edges").strong());
+        ui.horizontal_wrapped(|ui| {
+            for permille in super::layout::EDGE_CHOICES {
+                if ui
+                    .selectable_label(
+                        self.prefs.edge_permille == permille,
+                        super::layout::edge_label(permille),
+                    )
+                    .clicked()
+                {
+                    self.prefs.edge_permille = permille;
+                    changed = true;
+                }
+            }
+        });
+        if changed {
+            self.save_prefs();
+            ui.ctx().request_repaint();
+        }
+    }
+
     /// Backend URL editor shared by Settings and the sign-in screen.
     pub fn draw_server_settings(&mut self, ui: &mut egui::Ui) {
         ui.label(format!("Current: {}", self.app.backend_url()));
         theme::labelled_field(ui, "Server address", |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.server.url_input)
+                    .margin(crate::ui::theme::FIELD_MARGIN)
                     .hint_text("https://pinpoint-uj4y.onrender.com")
                     .char_limit(2048)
                     .desired_width(300.0),
@@ -54,116 +122,7 @@ impl PinpointAppUI {
             .show(ui, |ui| self.draw_profile_body(ui, ctx));
     }
 
-    /// Email change: a code goes to the new address first, and the account's email changes
-    /// only after that code is entered. A code still waiting from before a restart is shown
-    /// as the code step, not as a fresh request.
-    fn draw_email_card(&mut self, ui: &mut egui::Ui) {
-        theme::card(ui, |ui| {
-            ui.label(
-                RichText::new("Email")
-                    .size(crate::ui::tokens::type_scale::LABEL)
-                    .strong(),
-            );
-            let (anonymous, mfa_enabled, current_email, waiting) = {
-                let d = self.app.data();
-                let d = d.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                (
-                    d.user
-                        .as_ref()
-                        .is_some_and(|u| u.auth_method == "anonymous"),
-                    d.mfa_enabled,
-                    d.user.as_ref().map(|u| u.email.clone()).unwrap_or_default(),
-                    d.email_change.clone(),
-                )
-            };
-            if anonymous {
-                ui.label("Anonymous accounts have no email. Create an email account to add one.");
-            } else if let Some(waiting) = waiting {
-                let minutes = (waiting.expires_in_seconds.max(0) + 59) / 60;
-                ui.label(format!(
-                    "A six-digit code is on its way to {} if that address can receive mail. \
-                     It expires in {minutes} minutes.",
-                    waiting.new_email
-                ));
-                theme::labelled_field(ui, "Six-digit code", |ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.account.email_code)
-                            .char_limit(6)
-                            .desired_width(140.0),
-                    )
-                });
-                ui.horizontal(|ui| {
-                    if theme::primary_button(ui, "Confirm new email").clicked() {
-                        let code = self.account.email_code.clone();
-                        let app = Arc::clone(&self.app);
-                        self.rt.spawn(async move {
-                            let _ = app.confirm_email_change(code).await;
-                        });
-                    }
-                    if ui.button("Cancel").clicked() {
-                        let app = Arc::clone(&self.app);
-                        self.rt.spawn(async move {
-                            let _ = app.cancel_email_change().await;
-                        });
-                    }
-                });
-            } else {
-                // The code field lives only while a change waits, so no old code is left behind.
-                self.account.email_code.clear();
-                ui.label(format!(
-                    "Signed in as {current_email}. We send a code to the new address; your email \
-                     changes only after you enter it."
-                ));
-                theme::labelled_field(ui, "New email", |ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.account.email_new)
-                            .char_limit(254)
-                            .desired_width(220.0),
-                    )
-                });
-                theme::labelled_field(ui, "Current password", |ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.account.email_password)
-                            .password(true)
-                            .desired_width(180.0),
-                    )
-                });
-                if mfa_enabled {
-                    theme::labelled_field(ui, "Authenticator code", |ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.account.email_totp)
-                                .char_limit(6)
-                                .desired_width(140.0),
-                        )
-                    });
-                }
-                if theme::primary_button(ui, "Send code").clicked()
-                    && !self.account.email_new.trim().is_empty()
-                    && !self.account.email_password.is_empty()
-                {
-                    let new_email = self.account.email_new.clone();
-                    let password = self.account.email_password.clone();
-                    let totp = self.account.email_totp.clone();
-                    // The password and the authenticator code are not kept once sent.
-                    self.account.email_password.clear();
-                    self.account.email_totp.clear();
-                    let app = Arc::clone(&self.app);
-                    self.rt.spawn(async move {
-                        let _ = app.request_email_change(new_email, password, totp).await;
-                    });
-                }
-            }
-        });
-    }
-
     fn draw_profile_body(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        if !self.account.email_status_requested {
-            self.account.email_status_requested = true;
-            let app = Arc::clone(&self.app);
-            self.rt.spawn(async move {
-                app.load_email_change().await;
-            });
-        }
         if !self.account.sessions_requested {
             self.account.sessions_requested = true;
             self.spawn_action(PendingAction::RefreshSessions, ctx);
@@ -180,20 +139,42 @@ impl PinpointAppUI {
         };
         let metric = data.settings.metric;
         drop(data);
-        ui.label(format!("Signed in as: {email}"));
-        if !username.is_empty() {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(format!("Public username: @{username}"));
-                if ui.button("Copy").clicked() {
-                    ui.ctx().copy_text(username.clone());
-                }
+        theme::full_card(ui, |ui| {
+            ui.horizontal(|ui| {
+                super::friends::avatar_sized(
+                    ui,
+                    if name.is_empty() { &email } else { &name },
+                    0,
+                    52.0,
+                );
+                ui.vertical(|ui| {
+                    if !name.is_empty() {
+                        theme::card_title(ui, name.clone());
+                    }
+                    theme::caption(ui, email.clone());
+                    if !username.is_empty() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(format!("@{username}"));
+                            if ui.small_button("Copy").clicked() {
+                                ui.ctx().copy_text(username.clone());
+                            }
+                        });
+                    }
+                });
             });
-            ui.label("Share this handle so friends can add you; names and emails stay private.");
-        }
-        theme::card(ui, |ui| {
+            if !username.is_empty() {
+                theme::caption(
+                    ui,
+                    "Share your @handle so friends can add you; names and emails stay private.",
+                );
+            }
+        });
+        ui.add_space(8.0);
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Display name");
             ui.add(
                 egui::TextEdit::singleline(&mut self.account.name)
+                    .margin(crate::ui::theme::FIELD_MARGIN)
                     .hint_text(&name)
                     .char_limit(100)
                     .desired_width(220.0),
@@ -210,39 +191,48 @@ impl PinpointAppUI {
             }
         });
         ui.add_space(8.0);
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
+            theme::card_title(ui, "Appearance");
+            self.draw_appearance_settings(ui);
+        });
+        ui.add_space(8.0);
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Server");
             self.draw_server_settings(ui);
         });
         ui.add_space(8.0);
-        theme::card(ui, |ui| {
+        // The switch that withdraws consent for Wi-Fi positioning.
+        if crate::wifi_location::available() {
+            theme::full_card(ui, |ui| {
+                theme::card_title(ui, "Location");
+                let mut wifi = self.prefs.wifi_location;
+                if ui
+                    .checkbox(&mut wifi, "Find me by Wi-Fi when there is no GPS")
+                    .changed()
+                {
+                    self.set_wifi_location(wifi);
+                }
+                theme::caption(
+                    ui,
+                    "Sends nearby router addresses to beacondb.net, only when you ask where you are.",
+                );
+            });
+            ui.add_space(8.0);
+        }
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Units");
-            ui.selectable_value(
-                &mut self
-                    .app
-                    .data()
+            ui.horizontal_wrapped(|ui| {
+                let data = self.app.data();
+                let mut data = data
                     .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .settings
-                    .metric,
-                true,
-                "Metric (km/m)",
-            );
-            ui.selectable_value(
-                &mut self
-                    .app
-                    .data()
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .settings
-                    .metric,
-                false,
-                "Imperial (mi/ft)",
-            );
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                ui.selectable_value(&mut data.settings.metric, true, "Metric (km/m)");
+                ui.selectable_value(&mut data.settings.metric, false, "Imperial (mi/ft)");
+            });
             let _ = metric;
         });
         ui.add_space(8.0);
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Saved places");
             let mut alerts = self.prefs.place_alerts;
             if ui
@@ -266,17 +256,7 @@ impl PinpointAppUI {
             );
         });
         ui.add_space(8.0);
-        theme::card(ui, |ui| {
-            theme::card_title(ui, "Appearance");
-            let mut light = self.prefs.light_theme;
-            if ui.checkbox(&mut light, "Light theme").changed() {
-                self.prefs.light_theme = light;
-                self.save_prefs();
-            }
-            theme::caption(ui, "Dark is the default. Light uses the limestone palette.");
-        });
-        ui.add_space(8.0);
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Updates");
             let mut check_on_launch = self.prefs.update_check_on_launch;
             if ui
@@ -301,7 +281,7 @@ impl PinpointAppUI {
         ui.add_space(8.0);
         #[cfg(target_os = "android")]
         {
-            theme::card(ui, |ui| {
+            theme::full_card(ui, |ui| {
                 theme::card_title(ui, "Background sharing");
                 ui.label(
                     "Publishes your latest location on a fixed interval while Pinpoint is in \
@@ -414,7 +394,7 @@ impl PinpointAppUI {
             });
             ui.add_space(8.0);
         }
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Safety");
             ui.label("Share expiry, pause, and delete live under Sharing. Emergency alerts under Emergency.");
             ui.label(
@@ -422,7 +402,7 @@ impl PinpointAppUI {
             );
         });
         ui.add_space(8.0);
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             ui.label(
                 RichText::new("App lock (on-device PIN)")
                     .size(crate::ui::tokens::type_scale::LABEL)
@@ -465,6 +445,7 @@ impl PinpointAppUI {
             theme::labelled_field(ui, "New PIN", |ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.pin.setup)
+                        .margin(crate::ui::theme::FIELD_MARGIN)
                         .password(true)
                         .char_limit(12)
                         .desired_width(140.0),
@@ -473,6 +454,7 @@ impl PinpointAppUI {
             theme::labelled_field(ui, "Confirm PIN", |ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.pin.setup_confirm)
+                        .margin(crate::ui::theme::FIELD_MARGIN)
                         .password(true)
                         .char_limit(12)
                         .desired_width(140.0),
@@ -549,7 +531,7 @@ impl PinpointAppUI {
             }
         });
         ui.add_space(8.0);
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             ui.label(
                 RichText::new("Two-factor authentication (TOTP)")
                     .size(crate::ui::tokens::type_scale::LABEL)
@@ -571,6 +553,7 @@ impl PinpointAppUI {
                 theme::labelled_field(ui, "Authenticator code", |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.account.mfa_code)
+                            .margin(crate::ui::theme::FIELD_MARGIN)
                             .char_limit(6)
                             .desired_width(140.0),
                     )
@@ -595,6 +578,7 @@ impl PinpointAppUI {
                 theme::labelled_field(ui, "Authenticator code", |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.account.mfa_code)
+                            .margin(crate::ui::theme::FIELD_MARGIN)
                             .char_limit(6)
                             .desired_width(140.0),
                     )
@@ -619,6 +603,7 @@ impl PinpointAppUI {
                     ui.label("Current password");
                     ui.add(
                         egui::TextEdit::singleline(&mut password)
+                            .margin(crate::ui::theme::FIELD_MARGIN)
                             .password(true)
                             .desired_width(180.0),
                     );
@@ -635,10 +620,7 @@ impl PinpointAppUI {
         });
         ui.add_space(8.0);
 
-        self.draw_email_card(ui);
-        ui.add_space(8.0);
-
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 theme::card_title(ui, "Active sessions");
                 if ui.button("Refresh").clicked() {
@@ -687,7 +669,7 @@ impl PinpointAppUI {
         });
         ui.add_space(8.0);
 
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Help & diagnostics");
             ui.label("Sends only the category and message — no location, IP address or device ID.");
             egui::ComboBox::from_id_salt("diagnostic_category")
@@ -703,6 +685,7 @@ impl PinpointAppUI {
                 });
             ui.add(
                 egui::TextEdit::multiline(&mut self.account.diagnostic_message)
+                    .margin(crate::ui::theme::FIELD_MARGIN)
                     .hint_text("What happened?")
                     .desired_rows(3)
                     .desired_width(f32::INFINITY)
@@ -737,7 +720,7 @@ impl PinpointAppUI {
         });
         ui.add_space(8.0);
 
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             ui.label(
                 RichText::new("Danger zone")
                     .size(crate::ui::tokens::type_scale::LABEL)
@@ -751,6 +734,7 @@ impl PinpointAppUI {
             );
             ui.add(
                 egui::TextEdit::singleline(&mut self.account.delete_confirm)
+                    .margin(crate::ui::theme::FIELD_MARGIN)
                     .hint_text("Type DELETE")
                     .desired_width(160.0),
             );
@@ -758,7 +742,7 @@ impl PinpointAppUI {
                 .app
                 .data()
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .unwrap()
                 .user
                 .as_ref()
                 .map(|u| u.auth_method == "anonymous")
@@ -766,6 +750,7 @@ impl PinpointAppUI {
             if !anonymous {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.account.delete_password)
+                        .margin(crate::ui::theme::FIELD_MARGIN)
                         .password(true)
                         .hint_text("Current password")
                         .char_limit(128)
@@ -794,7 +779,7 @@ impl PinpointAppUI {
         }
         ui.add_space(8.0);
 
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Map appearance");
             let (mut label, mut icon) = {
                 let d = self.app.data();

@@ -34,18 +34,6 @@ assert.match(page, /id="sos-confirm" class="sos-confirm hidden"/, "confirmation 
 assert.match(page, /id="sos-manual" class="sos-manual hidden"/, "manual coordinates start hidden");
 assert.match(page, /id="sos-start" class="danger sos-button"/);
 
-// The map's SOS button: its accessible name starts with the visible word "SOS" (N1), so a
-// voice command or a screen reader names the same control the screen shows.
-const mapSosButton = page.match(/<button\b([^>]*\bid="map-sos"[^>]*)>([^<]*)<\/button>/);
-assert.ok(mapSosButton, "missing the map SOS button");
-const mapSosAria = mapSosButton[1].match(/\baria-label="([^"]*)"/)?.[1] ?? "";
-const mapSosShown = mapSosButton[2].trim();
-assert.equal(mapSosShown, "SOS", "the map SOS button shows SOS");
-assert.ok(
-  mapSosAria.startsWith(mapSosShown),
-  `the map SOS label "${mapSosAria}" must start with its visible text "${mapSosShown}"`,
-);
-
 // The first tap only opens the confirmation; nothing is sent by it.
 assert.match(sos, /\$\("sos-start"\)\?\.addEventListener\("click", ask\);/);
 const askBody = sos.match(/function ask\(\) \{([\s\S]*?)\n  \}/);

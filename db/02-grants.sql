@@ -33,6 +33,8 @@ GRANT SELECT, DELETE ON pinpoint_shares, pinpoint_locations, pinpoint_checkins,
 GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_diagnostic_reports TO pinpoint_users;
 GRANT SELECT, INSERT ON pinpoint_admin_audit TO pinpoint_users;
 GRANT USAGE, SELECT ON SEQUENCE pinpoint_report_id_seq, pinpoint_audit_id_seq TO pinpoint_users;
+-- Saving users advances the id counter (setval), which needs UPDATE. Migration 28 grants the same.
+GRANT UPDATE ON SEQUENCE pinpoint_user_id_seq TO pinpoint_auth, pinpoint_users;
 --
 -- diag service (pinpoint-diag): reports only; no credentials, no audit writes.
 GRANT SELECT ON pinpoint_friendships, pinpoint_shares,
@@ -51,6 +53,7 @@ GRANT USAGE, SELECT ON SEQUENCE pinpoint_report_id_seq TO pinpoint_diag;
 -- read-only users+friendships for current_user/consent checks.
 GRANT ALL ON pinpoint_shares, pinpoint_locations, pinpoint_checkins, pinpoint_emergencies TO pinpoint_locations;
 GRANT SELECT ON pinpoint_friendships TO pinpoint_locations;
+GRANT USAGE, SELECT ON SEQUENCE pinpoint_checkin_id_seq, pinpoint_emergency_id_seq TO pinpoint_locations;
 GRANT SELECT (id, email, full_name, role, is_active, must_change_password, mfa_enabled, mfa_last_step, failed_login_attempts, locked_until, auth_method, public_key, username) ON pinpoint_users TO pinpoint_locations;
 GRANT UPDATE (next_share_id, next_checkin_id, next_emergency_id) ON pinpoint_counters TO pinpoint_locations;
 -- Sessions: every authenticated request reads the row and refreshes last_activity.
@@ -65,6 +68,9 @@ GRANT SELECT, DELETE ON pinpoint_place_notes TO pinpoint_users;
 GRANT SELECT, INSERT, DELETE ON pinpoint_location_history TO pinpoint_locations;
 GRANT USAGE, SELECT ON SEQUENCE pinpoint_location_history_id_seq TO pinpoint_locations;
 GRANT SELECT, DELETE ON pinpoint_location_history TO pinpoint_users;
+-- Shared routes: written and read by locations, removed with the account by users.
+GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_routes TO pinpoint_locations;
+GRANT SELECT, DELETE ON pinpoint_routes TO pinpoint_users;
 --
 -- messages service (pinpoint-messages): bundles + opaque envelopes; read-only
 -- users/friendships for the accepted-friends check and display names; shared
@@ -80,19 +86,5 @@ GRANT SELECT, INSERT ON pinpoint_schema_migrations TO pinpoint_auth, pinpoint_us
 --
 -- map service: no database access (no DATABASE_URL).
 --
--- Schema usage. PostgreSQL 15 and later gives PUBLIC USAGE on schema public by default, so
--- the revoke below is what removes it. The services read pinpoint_schema_migrations through
--- public, so each gets its explicit grant first. The migrator does not own public, so this
--- cannot live in a migration: a GRANT or REVOKE on public by the migrator is a silent no-op.
--- pinpoint_admin must exist before this file runs (db/init/01-roles.sh, or the live rollout).
--- One statement per role: deploy_secrets.rs splits this file on ';' and reads every GRANT
--- that names pinpoint_users as a column grant, so a combined list would trip that check.
-GRANT USAGE ON SCHEMA public TO pinpoint_auth;
-GRANT USAGE ON SCHEMA public TO pinpoint_users;
-GRANT USAGE ON SCHEMA public TO pinpoint_locations;
-GRANT USAGE ON SCHEMA public TO pinpoint_messages;
-GRANT USAGE ON SCHEMA public TO pinpoint_diag;
-GRANT USAGE ON SCHEMA public TO pinpoint_admin;
-REVOKE ALL ON SCHEMA public FROM PUBLIC;
 -- Deny-by-default: revoke from PUBLIC and don't grant anything else.
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;

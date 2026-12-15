@@ -44,6 +44,9 @@ pub struct Store {
     pub location_history: Vec<LocationPoint>,
     #[serde(skip)]
     pub place_notes: Vec<PlaceNote>,
+    /// Routes being shown to friends, by owner. Used only without Postgres.
+    #[serde(skip)]
+    pub routes: std::collections::HashMap<i64, super::routes::StoredRoute>,
     /// E2E message public bundles by user id (JSON). Opaque to the server.
     #[serde(skip)]
     pub message_keys: std::collections::HashMap<i64, String>,
@@ -161,6 +164,7 @@ impl Store {
         self.emergencies.retain(|e| !ids.contains(&e.user_id));
         self.location_history.retain(|p| !ids.contains(&p.user_id));
         self.place_notes.retain(|n| !ids.contains(&n.user_id));
+        self.routes.retain(|id, _| !ids.contains(id));
         self.message_keys.retain(|id, _| !ids.contains(id));
         self.messages
             .retain(|m| !ids.contains(&m.sender_id) && !ids.contains(&m.recipient_id));
@@ -262,6 +266,20 @@ mod tests {
             created_at: "now".into(),
         });
         store.message_keys.insert(user_id, "{}".into());
+        store.routes.insert(
+            user_id,
+            super::super::routes::StoredRoute {
+                route: crate::models::SharedRoute {
+                    user_id,
+                    destination_name: "Home".into(),
+                    destination_lat: 0.0,
+                    destination_lon: 0.0,
+                    path: Vec::new(),
+                    eta: "now".into(),
+                },
+                expires_at: "now".into(),
+            },
+        );
         store.diagnostic_reports.push(DiagnosticReport {
             id,
             user_id: Some(user_id),
@@ -308,6 +326,7 @@ mod tests {
             last_location_update_at: None,
             expires_at: None,
             label: None,
+            share_route: false,
         }
     }
 

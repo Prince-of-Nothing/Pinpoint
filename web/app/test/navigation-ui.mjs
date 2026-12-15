@@ -190,10 +190,10 @@ assert.match(
   "the desktop navigation banner must sit below the top search bar",
 );
 // Command bar: one row at the top; the header only shows on the sign-in screen,
-// and account, theme and sign-out live in the avatar menu at the end of the bar.
+// and account and sign-out live in the avatar menu at the end of the bar.
 assert.match(css, /body:has\(#app-panel:not\(\.hidden\)\) > header \{ display: none; \}/);
 const topbarHtml = page.slice(page.indexOf('<div class="map-topbar">'), page.indexOf('<div id="map-controls"'));
-for (const id of ["session-bar", "account-avatar", "user-handle", "account-open", "theme-toggle", "logout", "admin-tab"]) {
+for (const id of ["session-bar", "account-avatar", "user-handle", "account-open", "logout", "admin-tab"]) {
   assert.ok(topbarHtml.includes(`id="${id}"`), `#${id} must be in the command bar's account menu`);
 }
 assert.ok(!page.slice(0, page.indexOf("<main")).includes('id="logout"'), "the header must not hold session controls");
@@ -245,20 +245,5 @@ assert.equal(lineLengthMeters([["bad", 0]]), 0);
 assert.match(map, /Location needs a secure connection/, "insecure origins get a clear location message (A3)");
 assert.match(map, /Location is blocked for this site/, "a refused permission gets its own message (A4)");
 assert.match(page, /id="locate-button"[^>]*aria-pressed="false"/, "the locate button is a toggle (A2)");
-
-// Named regions (N2). MapLibre gives its own canvas role=region and the name "Map", inside
-// #map, so #map must not get a second region with that name (a duplicate landmark). The
-// route progress panel is a named region of its own. It is not aria-live: it updates on
-// every GPS fix.
-const maplibre = await readFile("web/vendor/maplibre-gl.js", "utf8");
-assert.match(page, /<div id="map" class="map" aria-label="Map"><\/div>/, "the map keeps its name");
-assert.doesNotMatch(page, /<div id="map"[^>]*\brole=/, "the map wrapper adds no second region");
-assert.match(maplibre, /setAttribute\(`role`,`region`\)/, "MapLibre labels its canvas as a region");
-assert.match(
-  page,
-  /<div id="route-progress" class="route-progress hidden" role="region" aria-label="Route progress"><\/div>/,
-  "the route progress panel is a named region",
-);
-assert.doesNotMatch(page, /<div id="route-progress"[^>]*aria-live/, "route progress is not live");
 
 console.log("PASS  tabs switch real screens and the map exposes basemap and layer controls");

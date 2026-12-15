@@ -17,8 +17,9 @@ mod chrome;
 pub(crate) mod crash_dialog;
 mod drawer_state;
 pub(crate) mod emergency;
+pub(crate) mod fonts;
 mod frame;
-pub(crate) mod friends;
+mod friends;
 pub(crate) mod keychain_gate;
 pub(crate) mod kiosk;
 mod layout;
@@ -37,6 +38,7 @@ mod screenshot;
 pub(crate) mod share_sheet;
 pub(crate) mod sharing;
 mod sheet_gate;
+mod spot_pick;
 mod state;
 use drawer_state::{drawer_changes, escape_dismisses};
 use layout::{central_margin, compact_nav_height, drawer_overlays_map, is_wide_width};
@@ -103,11 +105,6 @@ pub(crate) enum PendingAction {
         new_password: String,
         confirm: String,
     },
-    PublishLocation {
-        lat: f64,
-        lon: f64,
-        accuracy: f64,
-    },
     CreateNote {
         latitude: f64,
         longitude: f64,
@@ -139,7 +136,16 @@ pub(crate) enum PendingAction {
         duration_hours: Option<i64>,
         /// Optional owner-visible name; an empty string clears it.
         label: String,
+        /// Whether this friend also sees routes the owner shares.
+        share_route: bool,
     },
+    ShareRoute {
+        destination_name: String,
+        destination: (f64, f64),
+        path: Vec<(f64, f64)>,
+        duration_s: i64,
+    },
+    StopRouteShare,
     DeleteFriendship {
         id: i64,
     },
@@ -298,6 +304,9 @@ pub struct PinpointAppUI {
     map_window: crate::map_window::MapWindowLauncher,
     session_restore_attempted: bool,
     theme_installed: bool,
+    /// The font and text size last handed to egui.
+    applied_font: Option<String>,
+    applied_text_size: Option<u8>,
     shell: state::ShellState,
     messages: state::MessagesState,
     pin: state::PinLockState,
@@ -323,6 +332,7 @@ impl PinpointAppUI {
         let lock_remaining = lock_store.lockout_remaining();
         let prefs_store = crate::prefs::PrefsStore::default_location();
         let prefs = prefs_store.load();
+        app.set_wifi_allowed(prefs.wifi_location);
         let initial_server_url = if prefs.server_url.trim().is_empty() {
             app.backend_url()
         } else {
@@ -360,6 +370,8 @@ impl PinpointAppUI {
             map_window: crate::map_window::MapWindowLauncher::new(),
             session_restore_attempted: false,
             theme_installed: false,
+            applied_font: None,
+            applied_text_size: None,
             shell: state::ShellState::default(),
             messages: state::MessagesState::default(),
             pin: state::PinLockState::new(
@@ -581,6 +593,28 @@ impl PinpointAppUI {
 }
 
 impl eframe::App for PinpointAppUI {
+    /// Everything egui lays out (panels, dialogs, floating controls) goes inside the
+    /// window with its edges taken off.
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        let system_top = if cfg!(any(target_os = "android", target_os = "ios")) {
+            layout::PHONE_STATUS_BAR
+        } else {
+            0.0
+        };
+        if let Some(screen) = raw_input.screen_rect {
+            raw_input.screen_rect = Some(layout::safe_rect(
+                screen,
+                self.prefs.edge_permille,
+                system_top,
+            ));
+        }
+    }
+
+    /// The colour of the free band round the edges.
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        theme::bg_col().to_normalized_gamma_f32()
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if self.start_frame(ctx) {
             return;

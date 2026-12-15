@@ -17,6 +17,7 @@ stated gap · **No** not built · **Stub** the call compiles and reports nothing
 | Surface | How it is built | Release artifact | Built on pull requests |
 |---|---|---|---|
 | Desktop (Windows, Linux, macOS) | `cargo build --locked` | Zips from `release.yml` (`windows`, `linux`, `macos` jobs) | Yes: `rust`, `client-macos`, `release-windows` in `ci.yml` |
+| Desktop (FreeBSD) | `cargo check --locked --target x86_64-unknown-freebsd` passes for `pinpoint-server`, `pinpoint-desktop` and `pinpoint-migrate` (2026-12-15) | None | No. Compiled only: no FreeBSD machine was available to run it. OpenBSD and NetBSD are not checked |
 | Web | The server embeds the web client; `web/app` is plain JavaScript | Inside the server zips | Yes: `web-tests`, `web-live`, `wasm` in `ci.yml` |
 | Android | `cargo-apk` and the Gradle wrapper in `android/` (ADR 0017) | Signed APK from `release.yml` (`apk` job) | No |
 | iOS | `cargo-xcodebuild` (`ios/README.md`) | Unsigned IPA from `release.yml` (`ios` job, macOS runner) | No |
@@ -30,6 +31,7 @@ either is found at release time, not on the pull request that caused it.
 |---|---|---|---|---|
 | Sign in, sessions, MFA | Yes | Yes | Yes | Yes |
 | Share my location (one fix) | Yes (`request_single_fix`) | Yes (browser geolocation) | Yes | Not verified |
+| Show a planned route to chosen friends (ADR-0033) | Yes | No: neither shows nor creates routes | Not verified: same screens as desktop | Not verified |
 | Background location sharing | Not applicable | Not applicable | Yes: foreground service started by `android_start_background_location` | **Stub**: `background location is Android-only`. The iOS purpose string exists in `ios/Info.plist`, but no background mode is declared and nothing starts background updates |
 | Battery saver for background sharing | Not applicable | Not applicable | Partial: the background service writes `battery.json` when it starts and at each fix. It compiles against the Android 35 platform jar; it has not run on a device | No: no battery reading, so the 20% rule never fires |
 | Place arrival and leave alerts | Partial: checked while the app is open | Not verified | Partial: checked while the app is open | Not verified |

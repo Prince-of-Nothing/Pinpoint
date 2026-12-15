@@ -44,9 +44,36 @@ pub struct LocalPrefs {
     /// Off by default; saver also applies on its own when the battery is low.
     #[serde(default)]
     pub battery_saver: bool,
-    /// Draw the app in the light (limestone) palette. Dark is the default.
-    #[serde(default)]
+    /// Draw the app in the light (limestone) palette. Light is the default.
+    #[serde(default = "default_true")]
     pub light_theme: bool,
+    /// Load online map images while signed out. Off until the person asks for it.
+    #[serde(default)]
+    pub online_map: bool,
+    /// Find this computer by nearby Wi-Fi when it has no GPS. Off until allowed.
+    #[serde(default)]
+    pub wifi_location: bool,
+    /// Colour theme id. Empty = follow `light_theme`, as older versions saved it.
+    #[serde(default)]
+    pub theme: String,
+    /// Font id. Empty = the default font.
+    #[serde(default)]
+    pub font: String,
+    /// Size of text and controls, in percent.
+    #[serde(default = "default_text_size")]
+    pub text_size: u8,
+    /// Share of each window edge kept free of controls and text, in tenths of a percent
+    /// (25 is 2.5%).
+    #[serde(default = "default_edge_permille")]
+    pub edge_permille: u16,
+}
+
+fn default_text_size() -> u8 {
+    100
+}
+
+fn default_edge_permille() -> u16 {
+    25
 }
 
 fn default_background_interval() -> u64 {
@@ -69,7 +96,24 @@ impl Default for LocalPrefs {
             server_url: String::new(),
             place_alerts: false,
             battery_saver: false,
-            light_theme: false,
+            light_theme: true,
+            online_map: false,
+            wifi_location: false,
+            theme: String::new(),
+            font: String::new(),
+            text_size: default_text_size(),
+            edge_permille: default_edge_permille(),
+        }
+    }
+}
+
+impl LocalPrefs {
+    /// The colour theme to draw with.
+    pub fn theme_id(&self) -> &str {
+        match self.theme.as_str() {
+            "" if self.light_theme => "light",
+            "" => "dark",
+            chosen => chosen,
         }
     }
 }
@@ -204,6 +248,12 @@ mod tests {
             place_alerts: true,
             battery_saver: true,
             light_theme: true,
+            online_map: true,
+            wifi_location: true,
+            theme: "sand".to_string(),
+            font: "serif".to_string(),
+            text_size: 115,
+            edge_permille: 100,
         };
         store.save(&prefs).expect("save");
         assert_eq!(store.load(), prefs);

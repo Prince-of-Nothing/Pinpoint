@@ -6,14 +6,22 @@
   --serif: "Segoe UI Variable Display", "SF Pro Display", system-ui, -apple-system, "Segoe UI", sans-serif;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* Free band round the whole app: 2.5% of the window, never less than the
+     device's own notch and rounded-corner insets. */
+  --edge-x: max(2.5vw, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  --edge-top: max(2.5vh, env(safe-area-inset-top, 0px));
+  --edge-bottom: max(2.5vh, env(safe-area-inset-bottom, 0px));
+  --font-body: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --text-scale: 1;
 }
+
 
 * { box-sizing: border-box; }
 
 body {
   margin: 0;
-  padding-top: var(--safe-top);
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  padding: var(--edge-top) var(--edge-x) var(--edge-bottom);
+  font-family: var(--font-body);
   background: var(--bg);
   color: var(--text);
 }
@@ -226,7 +234,7 @@ button:hover { filter: brightness(1.05); }
   font-weight: 700;
   letter-spacing: 0.02em;
 }
-[data-theme="dark"] .avatar {
+[data-theme-kind="dark"] .avatar {
   background: hsl(var(--avatar-hue) 35% 26%);
   color: hsl(var(--avatar-hue) 70% 86%);
 }
@@ -289,21 +297,8 @@ button:hover { filter: brightness(1.05); }
 .row-menu-list .row-menu-item:focus-visible { background: var(--panel-2); }
 .row-menu-list .row-menu-item.danger-text { color: var(--danger); }
 
-/* Share my location: one GPS button, coordinates folded away. */
+/* Share my location: one GPS button. */
 .publish-gps { width: 100%; padding: var(--space-3) var(--space-4); font-size: var(--type-body); }
-.publish-manual { margin-top: var(--space-2); }
-.publish-card .publish-manual-toggle {
-  padding: var(--space-1) 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--muted);
-  font-size: var(--type-label);
-  font-weight: 500;
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-}
-.publish-card .publish-manual-toggle[aria-expanded="true"] { color: var(--text); }
 
 /* Emergency alert: one danger button, a confirmation step, and the alert log. */
 .sos-card { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
@@ -399,7 +394,7 @@ button.danger,
   color: var(--accent-ink);
 }
 /* Dark theme: the danger red is light, so its label takes the dark ink. */
-[data-theme="dark"] button.danger { color: var(--accent-ink); }
+[data-theme-kind="dark"] button.danger { color: var(--accent-ink); }
 
 .crash-banner {
   position: fixed;
@@ -431,18 +426,26 @@ header { height: 56px; }
 
 .app-shell {
   position: fixed;
-  inset: 0;
+  inset: var(--edge-top) var(--edge-x) var(--edge-bottom);
   z-index: 1;
+  /* Fixed controls inside the shell are placed against the shell, not the
+     window, so they stay inside the free band. The shell is already clear of
+     the device insets, so they count for nothing again inside it. */
+  contain: layout;
+  --safe-top: 0px;
+  --safe-bottom: 0px;
+  border-radius: var(--radius-lg);
+  overflow: clip;
 }
 
 /* Signed in: the map owns the viewport and the header floats over it. */
 body:has(#app-panel:not(.hidden)) > header {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
+  top: var(--edge-top);
+  left: var(--edge-x);
+  right: var(--edge-x);
   height: auto;
-  padding: calc(var(--space-2) + var(--safe-top)) var(--space-4) var(--space-2);
+  padding: var(--space-2) var(--space-4) var(--space-2);
   background: transparent;
   border-bottom: 0;
   pointer-events: none;
@@ -518,7 +521,7 @@ body:has(#app-panel:not(.hidden)) #session-bar {
 .maplibregl-ctrl-group button + button { border-top-color: var(--border); }
 /* MapLibre ships 29 px controls; keep the touch target at 44 px. */
 .maplibregl-ctrl-group button { width: 44px; height: 44px; }
-[data-theme="dark"] .maplibregl-ctrl button .maplibregl-ctrl-icon { filter: invert(1) hue-rotate(180deg); }
+[data-theme-kind="dark"] .maplibregl-ctrl button .maplibregl-ctrl-icon { filter: invert(1) hue-rotate(180deg); }
 .maplibregl-ctrl-scale {
   background: var(--glass);
   border-color: var(--muted);
@@ -1720,7 +1723,7 @@ body:has(#app-panel:not(.hidden)) #status { bottom: calc(4.8rem + var(--safe-bot
   letter-spacing: 0.04em;
   box-shadow: var(--shadow);
 }
-[data-theme="dark"] .map-sos { color: var(--accent-ink); }
+[data-theme-kind="dark"] .map-sos { color: var(--accent-ink); }
 body:has(.side-panel .sheet:not(.hidden)) .map-sos,
 body:has(#recovery-panel:not(.hidden)) .map-sos { display: none; }
 /* On phones the open panel covers the map, so the control steps aside. */
@@ -2033,7 +2036,7 @@ input[type="file"]::file-selector-button {
 
 @media (max-width: 480px) {
   body:has(#app-panel:not(.hidden)) > header {
-    padding: calc(var(--space-2) + var(--safe-top)) var(--space-2) var(--space-2);
+    padding: var(--space-2);
     gap: var(--space-2);
   }
   body:has(#app-panel:not(.hidden)) > header h1,

@@ -573,8 +573,9 @@ mod postgres_impl {
                     Option<String>,
                     Option<String>,
                     Option<String>,
+                    bool,
                 )> = sqlx::query_as(
-                    "SELECT id, friendship_id, owner_id, direction, precision_level, is_active, last_location_update_at, expires_at, label FROM pinpoint_shares ORDER BY id",
+                    "SELECT id, friendship_id, owner_id, direction, precision_level, is_active, last_location_update_at, expires_at, label, share_route FROM pinpoint_shares ORDER BY id",
                 )
                 .fetch_all(&self.pool)
                 .await
@@ -592,6 +593,7 @@ mod postgres_impl {
                             last_location_update_at,
                             expires_at,
                             label,
+                            share_route,
                         )| LocationShare {
                             id,
                             friendship_id,
@@ -602,6 +604,7 @@ mod postgres_impl {
                             last_location_update_at,
                             expires_at,
                             label,
+                            share_route,
                         },
                     )
                     .collect())
@@ -620,8 +623,9 @@ mod postgres_impl {
                     Option<String>,
                     Option<String>,
                     Option<String>,
+                    bool,
                 )> = sqlx::query_as(
-                    "SELECT id, friendship_id, owner_id, direction, precision_level, is_active, last_location_update_at, expires_at, label FROM pinpoint_shares WHERE id=$1",
+                    "SELECT id, friendship_id, owner_id, direction, precision_level, is_active, last_location_update_at, expires_at, label, share_route FROM pinpoint_shares WHERE id=$1",
                 )
                 .bind(id)
                 .fetch_optional(&self.pool)
@@ -638,6 +642,7 @@ mod postgres_impl {
                         last_location_update_at,
                         expires_at,
                         label,
+                        share_route,
                     )| LocationShare {
                         id,
                         friendship_id,
@@ -648,6 +653,7 @@ mod postgres_impl {
                         last_location_update_at,
                         expires_at,
                         label,
+                        share_route,
                     },
                 ))
             })
@@ -669,9 +675,9 @@ mod postgres_impl {
                     )));
                 }
                 sqlx::query(
-                    "INSERT INTO pinpoint_shares (id, friendship_id, owner_id, direction, precision_level, is_active, last_location_update_at, expires_at, label) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+                    "INSERT INTO pinpoint_shares (id, friendship_id, owner_id, direction, precision_level, is_active, last_location_update_at, expires_at, label, share_route) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
                 )
-                .bind(share.id).bind(share.friendship_id).bind(share.owner_id).bind(&share.direction).bind(&share.precision_level).bind(share.is_active).bind(&share.last_location_update_at).bind(&share.expires_at).bind(&share.label)
+                .bind(share.id).bind(share.friendship_id).bind(share.owner_id).bind(&share.direction).bind(&share.precision_level).bind(share.is_active).bind(&share.last_location_update_at).bind(&share.expires_at).bind(&share.label).bind(share.share_route)
                 .execute(&self.pool)
                 .await
                 .map_err(|e| RepositoryError::StorageError(e.to_string()))?;
@@ -682,9 +688,9 @@ mod postgres_impl {
         fn update_share(&self, share: &LocationShare) -> RepositoryResult<()> {
             self.block_on(async {
                 let r = sqlx::query(
-                    "UPDATE pinpoint_shares SET friendship_id=$1, owner_id=$2, direction=$3, precision_level=$4, is_active=$5, last_location_update_at=$6, expires_at=$7, label=$8 WHERE id=$9",
+                    "UPDATE pinpoint_shares SET friendship_id=$1, owner_id=$2, direction=$3, precision_level=$4, is_active=$5, last_location_update_at=$6, expires_at=$7, label=$8, share_route=$9 WHERE id=$10",
                 )
-                .bind(share.friendship_id).bind(share.owner_id).bind(&share.direction).bind(&share.precision_level).bind(share.is_active).bind(&share.last_location_update_at).bind(&share.expires_at).bind(&share.label).bind(share.id)
+                .bind(share.friendship_id).bind(share.owner_id).bind(&share.direction).bind(&share.precision_level).bind(share.is_active).bind(&share.last_location_update_at).bind(&share.expires_at).bind(&share.label).bind(share.share_route).bind(share.id)
                 .execute(&self.pool)
                 .await
                 .map_err(|e| RepositoryError::StorageError(e.to_string()))?;

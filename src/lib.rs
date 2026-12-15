@@ -60,6 +60,8 @@ pub mod server;
 pub mod tracks;
 pub mod update;
 pub mod webapp;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod wifi_location;
 // The GUI modules depend on native-only crates (tokio runtime, `which`),
 // so they are compiled out of the WebAssembly target.
 #[cfg(not(target_arch = "wasm32"))]

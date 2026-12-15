@@ -344,6 +344,70 @@ pub const MIGRATIONS: &[(u32, &str, &[&str])] = &[
                END $$"#,
         ],
     ),
+    (
+        26,
+        "shared_routes",
+        &[
+            // A route someone is showing to friends (one per owner), and the per-friend
+            // switch that allows it. The switch is off for every existing share.
+            "CREATE TABLE IF NOT EXISTS pinpoint_routes (user_id BIGINT PRIMARY KEY, route TEXT NOT NULL, expires_at TEXT NOT NULL)",
+            "ALTER TABLE pinpoint_shares ADD COLUMN IF NOT EXISTS share_route BOOLEAN NOT NULL DEFAULT false",
+            r#"DO $$ BEGIN
+                   IF EXISTS (SELECT 1 FROM pg_class WHERE relname = 'pinpoint_routes' AND pg_get_userbyid(relowner) = current_user) THEN
+                       IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_locations') THEN
+                           EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON pinpoint_routes TO pinpoint_locations';
+                       END IF;
+                       IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_users') THEN
+                           EXECUTE 'GRANT SELECT, DELETE ON pinpoint_routes TO pinpoint_users';
+                       END IF;
+                   END IF;
+               END $$"#,
+        ],
+    ),
+    (
+        27,
+        "incident_id_sequences",
+        &[
+            // Ids for check-ins and emergency alerts come from the database, so two
+            // replicas cannot give out the same one.
+            "CREATE SEQUENCE IF NOT EXISTS pinpoint_checkin_id_seq",
+            "CREATE SEQUENCE IF NOT EXISTS pinpoint_emergency_id_seq",
+            // Start above the rows already there.
+            r#"DO $$ BEGIN
+                   IF EXISTS (SELECT 1 FROM pg_class WHERE relname = 'pinpoint_checkin_id_seq' AND pg_get_userbyid(relowner) = current_user) THEN
+                       PERFORM setval('pinpoint_checkin_id_seq', (SELECT COALESCE(MAX(id), 0) + 1 FROM pinpoint_checkins), false);
+                       IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_locations') THEN
+                           EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE pinpoint_checkin_id_seq TO pinpoint_locations';
+                       END IF;
+                   END IF;
+                   IF EXISTS (SELECT 1 FROM pg_class WHERE relname = 'pinpoint_emergency_id_seq' AND pg_get_userbyid(relowner) = current_user) THEN
+                       PERFORM setval('pinpoint_emergency_id_seq', (SELECT COALESCE(MAX(id), 0) + 1 FROM pinpoint_emergencies), false);
+                       IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_locations') THEN
+                           EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE pinpoint_emergency_id_seq TO pinpoint_locations';
+                       END IF;
+                   END IF;
+               END $$"#,
+        ],
+    ),
+    (
+        28,
+        "user_id_sequence_advance",
+        &[
+            // Saving the users keeps the id counter ahead of every saved id, which is a setval and
+            // needs UPDATE on the sequence. The service roles had USAGE only, so the sign-in
+            // service's save of its users (failed sign-in counts, MFA state) was refused whole.
+            r#"DO $$ BEGIN
+                   IF EXISTS (SELECT 1 FROM pg_class WHERE relname = 'pinpoint_user_id_seq' AND pg_get_userbyid(relowner) = current_user) THEN
+                       IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_auth') THEN
+                           EXECUTE 'GRANT UPDATE ON SEQUENCE pinpoint_user_id_seq TO pinpoint_auth';
+                       END IF;
+                       IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pinpoint_users') THEN
+                           EXECUTE 'GRANT UPDATE ON SEQUENCE pinpoint_user_id_seq TO pinpoint_users';
+                       END IF;
+                   END IF;
+               END $$"#,
+        ],
+    ),
 ];
 
 /// Serialises migration runs across every service and replica. Without it,

@@ -13,10 +13,13 @@ mod diagnostics;
 mod domains;
 mod email_changes;
 mod friendships;
+mod incidents;
 mod locations;
 pub(crate) mod messages;
 mod oauth;
 mod rate_limit;
+mod routes;
+pub use incidents::IncidentChange;
 mod sessions;
 mod store;
 mod users;
@@ -942,9 +945,9 @@ impl AppState {
         let result = self.persist_friendships(&mut tx, &store).await;
         settle(&mut tx, "friendships", result).await;
 
-        savepoint(&mut tx, "locations").await;
-        let result = self.persist_locations_domain(&mut tx, &store).await;
-        settle(&mut tx, "locations", result).await;
+        // Shares, locations, check-ins and emergency alerts are not written here: the
+        // operation that changes one saves that row, so a replica holding an older copy
+        // can never put it back.
 
         savepoint(&mut tx, "counters").await;
         let result = self.persist_counters(&mut tx, &store).await;
@@ -987,10 +990,8 @@ impl AppState {
                 .await?;
         }
         if self.owner.owns_shares() {
-            sqlx::query("UPDATE pinpoint_counters SET next_share_id=$1, next_checkin_id=$2, next_emergency_id=$3 WHERE id=1")
+            sqlx::query("UPDATE pinpoint_counters SET next_share_id=$1 WHERE id=1")
                 .bind(store.next_share_id)
-                .bind(store.next_check_in_id)
-                .bind(store.next_emergency_id)
                 .execute(&mut **tx)
                 .await?;
         }
@@ -1159,6 +1160,7 @@ mod tests {
                 last_location_update_at: None,
                 expires_at: None,
                 label: None,
+                share_route: false,
             }],
             locations: vec![FriendLocation {
                 user_id: 2,

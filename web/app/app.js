@@ -2373,27 +2373,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-$("publish-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const lat = Number($("publish-lat").value);
-  const lon = Number($("publish-lon").value);
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-    setStatus("Enter a valid latitude and longitude.", true);
-    return;
-  }
-  await publish(lat, lon);
-});
-
 $("publish-gps")?.addEventListener("click", publishCurrentLocation);
-// "Enter coordinates instead": a real button (reachable inside the narrow
-// drawer's focus trap) that shows the latitude/longitude form.
-$("publish-manual-toggle")?.addEventListener("click", (event) => {
-  const open = event.currentTarget.getAttribute("aria-expanded") !== "true";
-  event.currentTarget.setAttribute("aria-expanded", String(open));
-  show($("publish-form"), open);
-  if (open) $("publish-lat")?.focus();
-});
-
 sosCard.bind();
 
 $("friend-form").addEventListener("submit", async (e) => {

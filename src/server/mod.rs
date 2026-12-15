@@ -34,6 +34,7 @@ mod messages_handlers;
 pub mod migrations;
 mod oauth_handlers;
 mod offline_handlers;
+mod route_handlers;
 mod security_events;
 mod shutdown;
 mod state;
@@ -639,6 +640,11 @@ pub fn locations_router() -> Router<AppState> {
             "/api/v1/locations/friends",
             get(locations_handlers::list_friend_locations),
         )
+        .route(
+            "/api/v1/locations/route",
+            put(route_handlers::set_route).delete(route_handlers::clear_route),
+        )
+        .route("/api/v1/locations/routes", get(route_handlers::list_routes))
         .route(
             "/api/v1/locations/history",
             get(locations_handlers::list_history),

@@ -12,11 +12,12 @@ impl PinpointAppUI {
     }
 
     fn draw_places_body(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.heading("Places — route, nearby POIs & address lookup");
+        ui.heading("Places");
+        theme::caption(ui, "Directions, places nearby and address lookup");
         ui.add_space(8.0);
 
         // Route planner entry point (shared sheet on desktop and mobile).
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Route planner");
             ui.label(
                 "Search for a place, then use Directions or Set as origin. The route sheet \
@@ -45,24 +46,35 @@ impl PinpointAppUI {
         ui.add_space(8.0);
 
         // POI form
-        theme::card(ui, |ui| {
-            theme::card_title(ui, "Nearby (Overpass)");
-            for cat in [
-                "food", "fuel", "pharmacy", "hospital", "hotel", "tourism", "water", "parking",
-                "park",
-            ] {
-                if ui
-                    .selectable_label(self.places.poi_category == cat, cat)
-                    .clicked()
-                {
-                    self.places.poi_category = cat.to_string();
+        theme::full_card(ui, |ui| {
+            theme::card_title(ui, "Nearby places");
+            theme::caption(ui, "Searches around the middle of the map.");
+            ui.horizontal_wrapped(|ui| {
+                for cat in [
+                    "food", "fuel", "pharmacy", "hospital", "hotel", "tourism", "water", "parking",
+                    "park",
+                ] {
+                    if ui
+                        .selectable_label(self.places.poi_category == cat, cat)
+                        .clicked()
+                    {
+                        self.places.poi_category = cat.to_string();
+                    }
                 }
-            }
+            });
             if theme::primary_button(ui, "Find nearby").clicked() {
+                let (lat, lon) = {
+                    let data = self.app.data();
+                    let mut data = data
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    crate::map::ensure_viewport(&mut data);
+                    (data.map_center_lat, data.map_center_lon)
+                };
                 self.spawn_action(
                     PendingAction::Poi {
-                        lat: 41.8902,
-                        lon: -87.6323,
+                        lat,
+                        lon,
                         category: self.places.poi_category.clone(),
                     },
                     ctx,
@@ -72,11 +84,12 @@ impl PinpointAppUI {
         ui.add_space(8.0);
 
         // Reverse form
-        theme::card(ui, |ui| {
-            theme::card_title(ui, "Reverse geocode");
+        theme::full_card(ui, |ui| {
+            theme::card_title(ui, "Find an address");
             theme::labelled_field(ui, "Coordinates", |ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.places.reverse_label)
+                        .margin(crate::ui::theme::FIELD_MARGIN)
                         .hint_text("lat,lon e.g. 41.89,-87.63")
                         .desired_width(220.0),
                 )
@@ -108,7 +121,7 @@ impl PinpointAppUI {
         };
         if !pois.is_empty() {
             ui.add_space(8.0);
-            theme::card(ui, |ui| {
+            theme::full_card(ui, |ui| {
                 ui.label(
                     RichText::new(format!("Nearby places ({})", pois.len()))
                         .size(crate::ui::tokens::type_scale::LABEL)
@@ -160,7 +173,7 @@ impl PinpointAppUI {
         };
         if let Some(route) = route {
             ui.add_space(8.0);
-            theme::card(ui, |ui| {
+            theme::full_card(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new(format!(

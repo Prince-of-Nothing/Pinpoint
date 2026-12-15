@@ -5,8 +5,9 @@ use crate::models::{AppData, FriendLocation};
 use crate::tilepacks::{cached_tile_path, latlon_to_world_px, world_px_to_latlon, TILE_SIZE};
 use crate::ui::theme;
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, Ui, Vec2};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 /// Canonical OpenStreetMap copyright / ODbL attribution URL.
 pub const OSM_COPYRIGHT_URL: &str = "https://www.openstreetmap.org/copyright";
@@ -73,6 +74,16 @@ pub fn ensure_viewport(state: &mut AppData) {
         }
     }
     state.map_zoom = state.map_zoom.clamp(2, 18);
+    if !state.map_zoom_frac.is_finite() {
+        state.map_zoom_frac = 0.0;
+    }
+    state.map_zoom_frac = state.map_zoom_frac.clamp(-0.5, 0.5);
+    if state.map_zoom == 18 {
+        state.map_zoom_frac = state.map_zoom_frac.min(0.0);
+    }
+    if state.map_zoom == 2 {
+        state.map_zoom_frac = state.map_zoom_frac.max(0.0);
+    }
     state.map_center_lat = state.map_center_lat.clamp(-85.0, 85.0);
     state.map_center_lon = state.map_center_lon.clamp(-180.0, 180.0);
 }
@@ -148,16 +159,34 @@ fn load_tile_texture(
     Some(handle)
 }
 
+/// A tile by zoom level, column and row.
+type TileKey = (u8, u32, u32);
+
+/// Tiles fetched at once: enough to fill a view quickly, few enough to be polite.
+const MAX_TILES_IN_FLIGHT: usize = 6;
+/// How long a tile that could not be fetched is left alone.
+const RETRY_AFTER: Duration = Duration::from_secs(20);
+
 /// Fetch one missing tile through the Pinpoint backend, then repaint.
 /// Deduplicates in-flight requests across frames.
 fn prefetch_tile(ctx: &egui::Context, backend_url: &str, z: u8, x: u32, y: u32) {
     static PENDING: OnceLock<Mutex<HashSet<(u8, u32, u32)>>> = OnceLock::new();
+    static FAILED: OnceLock<Mutex<HashMap<TileKey, Instant>>> = OnceLock::new();
+    let failed = FAILED.get_or_init(|| Mutex::new(HashMap::new()));
+    if failed
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&(z, x, y))
+        .is_some_and(|at| at.elapsed() < RETRY_AFTER)
+    {
+        return;
+    }
     let pending = PENDING.get_or_init(|| Mutex::new(HashSet::new()));
     {
         let mut set = pending
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !set.insert((z, x, y)) {
+        if set.len() >= MAX_TILES_IN_FLIGHT || !set.insert((z, x, y)) {
             return;
         }
     }
@@ -168,11 +197,17 @@ fn prefetch_tile(ctx: &egui::Context, backend_url: &str, z: u8, x: u32, y: u32) 
             .enable_all()
             .build();
         if let Ok(rt) = rt {
-            let _ = rt.block_on(crate::tilepacks::download_pack(
+            let (_, _, missed) = rt.block_on(crate::tilepacks::download_pack(
                 &[(z as u32, x, y)],
                 None,
                 Some(&base),
             ));
+            if missed > 0 {
+                failed
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert((z, x, y), Instant::now());
+            }
         }
         let pending = PENDING.get_or_init(|| Mutex::new(HashSet::new()));
         pending
@@ -183,29 +218,93 @@ fn prefetch_tile(ctx: &egui::Context, backend_url: &str, z: u8, x: u32, y: u32) 
     });
 }
 
-/// Apply a pinch frame to the integer zoom level, returning the new level and
-/// the leftover logarithmic accumulator (one level = ln 2).
-pub fn apply_pinch_zoom(zoom: u8, accum: f32, delta: f32) -> (u8, f32) {
-    let step = std::f32::consts::LN_2;
-    let mut zoom = zoom;
-    let mut accum = accum + delta.max(0.01).ln();
-    while accum >= step && zoom < 18 {
-        zoom += 1;
-        accum -= step;
+/// Scroll distance, in points, that zooms by one whole level (about two wheel notches).
+const SCROLL_POINTS_PER_LEVEL: f64 = 90.0;
+
+/// How much the tiles of level `map_zoom` are stretched to show the zoom in between levels.
+fn tile_scale(state: &AppData) -> f64 {
+    2f64.powf(f64::from(state.map_zoom_frac))
+}
+
+/// Project `(lat, lon)` onto `map_rect` in the current view.
+fn project(state: &AppData, map_rect: Rect, lat: f64, lon: f64) -> Pos2 {
+    let (cx, cy) = latlon_to_world_px(state.map_center_lat, state.map_center_lon, state.map_zoom);
+    let (px, py) = latlon_to_world_px(lat, lon, state.map_zoom);
+    let scale = tile_scale(state);
+    let center = map_rect.center();
+    Pos2::new(
+        center.x + ((px - cx) * scale) as f32,
+        center.y + ((py - cy) * scale) as f32,
+    )
+}
+
+/// The place under screen position `pos` in the current view.
+fn unproject(state: &AppData, map_rect: Rect, pos: Pos2) -> (f64, f64) {
+    let (cx, cy) = latlon_to_world_px(state.map_center_lat, state.map_center_lon, state.map_zoom);
+    let scale = tile_scale(state);
+    world_px_to_latlon(
+        cx + f64::from(pos.x - map_rect.center().x) / scale,
+        cy + f64::from(pos.y - map_rect.center().y) / scale,
+        state.map_zoom,
+    )
+}
+
+/// Zoom by `levels` (fractions allowed) keeping the place under `anchor` where it is.
+pub fn zoom_at(state: &mut AppData, map_rect: Rect, anchor: Pos2, levels: f64) {
+    let (lat, lon) = unproject(state, map_rect, anchor);
+    let zoom =
+        (f64::from(state.map_zoom) + f64::from(state.map_zoom_frac) + levels).clamp(2.0, 18.0);
+    state.map_zoom = zoom.round() as u8;
+    state.map_zoom_frac = (zoom - zoom.round()) as f32;
+    let scale = tile_scale(state);
+    let (px, py) = latlon_to_world_px(lat, lon, state.map_zoom);
+    let (lat, lon) = world_px_to_latlon(
+        px - f64::from(anchor.x - map_rect.center().x) / scale,
+        py - f64::from(anchor.y - map_rect.center().y) / scale,
+        state.map_zoom,
+    );
+    state.map_center_lat = lat.clamp(-85.0, 85.0);
+    state.map_center_lon = lon.clamp(-180.0, 180.0);
+}
+
+/// Stand in for a tile that has not arrived with what is cached: a stretched piece of a
+/// wider tile, or the four closer ones. Keeps the map filled while zooming.
+fn draw_cached_stand_in(
+    painter: &egui::Painter,
+    (z, x, y): (u8, u32, u32),
+    rect: Rect,
+    dark: bool,
+) -> bool {
+    let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    for k in 1..=6u8.min(z) {
+        if let Some(tex) = load_tile_texture(painter.ctx(), z - k, x >> k, y >> k, dark) {
+            let parts = 1u32 << k;
+            let size = 1.0 / parts as f32;
+            let corner = Pos2::new((x % parts) as f32 * size, (y % parts) as f32 * size);
+            painter.image(
+                tex.id(),
+                rect,
+                Rect::from_min_size(corner, Vec2::splat(size)),
+                Color32::WHITE,
+            );
+            return true;
+        }
     }
-    while accum <= -step && zoom > 2 {
-        zoom -= 1;
-        accum += step;
+    let mut drawn = false;
+    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+        if let Some(tex) = load_tile_texture(painter.ctx(), z + 1, x * 2 + dx, y * 2 + dy, dark) {
+            let half = rect.size() / 2.0;
+            let corner = rect.min + Vec2::new(dx as f32 * half.x, dy as f32 * half.y);
+            painter.image(
+                tex.id(),
+                Rect::from_min_size(corner, half),
+                whole,
+                Color32::WHITE,
+            );
+            drawn = true;
+        }
     }
-    // Drop zoom requests that cannot be applied at the current bound, so a
-    // long pinch at z18 does not need to be unwound before zooming out.
-    if zoom == 18 {
-        accum = accum.min(0.0);
-    }
-    if zoom == 2 {
-        accum = accum.max(0.0);
-    }
-    (zoom, accum.clamp(-step, step))
+    drawn
 }
 
 /// Return the bookmark whose projected pin is within `radius` screen points of
@@ -220,14 +319,7 @@ pub fn bookmark_hit(
         .map_bookmark_pins
         .iter()
         .find_map(|(name, latitude, longitude)| {
-            let pin = project_to_rect(
-                *latitude,
-                *longitude,
-                state.map_center_lat,
-                state.map_center_lon,
-                state.map_zoom,
-                map_rect,
-            );
+            let pin = project(state, map_rect, *latitude, *longitude);
             (pin.distance(pos) <= radius).then(|| (name.clone(), *latitude, *longitude))
         })
 }
@@ -295,6 +387,7 @@ pub fn render_map_with(
                     state.map_center_lat = DEFAULT_CENTER_LAT;
                     state.map_center_lon = DEFAULT_CENTER_LON;
                     state.map_zoom = DEFAULT_ZOOM;
+                    state.map_zoom_frac = 0.0;
                 }
                 if !all_locations.is_empty() && ui.button("Fit pins").clicked() {
                     let sum_lat: f64 = all_locations.iter().map(|l| l.latitude).sum();
@@ -321,15 +414,13 @@ pub fn render_map_with(
         };
         let (map_rect, response) = ui.allocate_exact_size(canvas_size, sense);
 
-        if response.clicked() && ui.input(|i| i.multi_touch()).is_none() {
+        if response.double_clicked() {
             if let Some(pos) = response.interact_pointer_pos() {
-                let (lat, lon) = screen_to_latlon(
-                    map_rect,
-                    state.map_center_lat,
-                    state.map_center_lon,
-                    state.map_zoom,
-                    pos,
-                );
+                zoom_at(state, map_rect, pos, 1.0);
+            }
+        } else if response.clicked() && ui.input(|i| i.multi_touch()).is_none() {
+            if let Some(pos) = response.interact_pointer_pos() {
+                let (lat, lon) = unproject(state, map_rect, pos);
                 if state.measure_mode {
                     state.measure_points.push((lat, lon));
                 } else if let Some(bookmark) = bookmark_hit(state, map_rect, pos, 20.0) {
@@ -345,15 +436,7 @@ pub fn render_map_with(
         let menu_point = response
             .interact_pointer_pos()
             .or_else(|| response.hover_pos())
-            .map(|pos| {
-                screen_to_latlon(
-                    map_rect,
-                    state.map_center_lat,
-                    state.map_center_lon,
-                    state.map_zoom,
-                    pos,
-                )
-            });
+            .map(|pos| unproject(state, map_rect, pos));
         response.context_menu(|ui| {
             let Some((lat, lon)) = menu_point else {
                 ui.close();
@@ -392,7 +475,7 @@ pub fn render_map_with(
         // winit maps the first finger to the pointer, which would otherwise
         // pan the map while the user is only zooming.
         if response.dragged() && ui.input(|i| i.multi_touch()).is_none() {
-            let delta = response.drag_delta();
+            let delta = response.drag_delta() / tile_scale(state) as f32;
             let (cx, cy) =
                 latlon_to_world_px(state.map_center_lat, state.map_center_lon, state.map_zoom);
             let (new_lat, new_lon) =
@@ -401,29 +484,25 @@ pub fn render_map_with(
             state.map_center_lon = new_lon;
         }
 
-        // Scroll wheel zoom when hovered
-        if !blocked && response.hovered() {
-            let scroll_y = ui.input(|i| i.smooth_scroll_delta.y);
-            if scroll_y > 12.0 && state.map_zoom < 18 {
-                state.map_zoom += 1;
-            } else if scroll_y < -12.0 && state.map_zoom > 2 {
-                state.map_zoom -= 1;
-            }
-        }
-
-        // Pinch-to-zoom on touch screens. egui reports the per-frame pinch
-        // factor; accumulate it so a pinch crosses zoom levels smoothly.
-        if blocked {
-            state.map_pinch_accum = 0.0;
-        } else {
-            match ui.input(|i| i.multi_touch()) {
-                Some(touch) if map_rect.contains(touch.center_pos) => {
-                    let (next, accum) =
-                        apply_pinch_zoom(state.map_zoom, state.map_pinch_accum, touch.zoom_delta);
-                    state.map_zoom = next;
-                    state.map_pinch_accum = accum;
+        // Wheel, touchpad and pinch zoom smoothly towards the pointer.
+        if !blocked {
+            let (scroll, pinch, anchor) = ui.input(|i| {
+                let touch = i.multi_touch().map(|touch| touch.center_pos);
+                (
+                    i.smooth_scroll_delta.y,
+                    i.zoom_delta(),
+                    touch.or_else(|| i.pointer.hover_pos()),
+                )
+            });
+            let touching = anchor.is_some_and(|pos| map_rect.contains(pos));
+            if touching && (response.hovered() || pinch != 1.0) {
+                let levels =
+                    f64::from(scroll) / SCROLL_POINTS_PER_LEVEL + f64::from(pinch.max(0.01)).log2();
+                if levels != 0.0 {
+                    zoom_at(state, map_rect, anchor.unwrap_or(map_rect.center()), levels);
+                    // The map used the wheel; nothing behind it scrolls too.
+                    ui.input_mut(|i| i.smooth_scroll_delta = Vec2::ZERO);
                 }
-                _ => state.map_pinch_accum = 0.0,
             }
         }
 
@@ -437,12 +516,15 @@ pub fn render_map_with(
         let pin_radius = icon_size * 0.27;
         let max_tile = (1u32 << z).saturating_sub(1);
         let (cx, cy) = latlon_to_world_px(state.map_center_lat, state.map_center_lon, z);
-        let top_left_world_x = cx - (map_rect.width() as f64) / 2.0;
-        let top_left_world_y = cy - (map_rect.height() as f64) / 2.0;
+        let scale = tile_scale(state);
+        let view_width = map_rect.width() as f64 / scale;
+        let view_height = map_rect.height() as f64 / scale;
+        let top_left_world_x = cx - view_width / 2.0;
+        let top_left_world_y = cy - view_height / 2.0;
         let start_tx = (top_left_world_x / TILE_SIZE).floor() as i64;
         let start_ty = (top_left_world_y / TILE_SIZE).floor() as i64;
-        let end_tx = ((top_left_world_x + map_rect.width() as f64) / TILE_SIZE).floor() as i64;
-        let end_ty = ((top_left_world_y + map_rect.height() as f64) / TILE_SIZE).floor() as i64;
+        let end_tx = ((top_left_world_x + view_width) / TILE_SIZE).floor() as i64;
+        let end_ty = ((top_left_world_y + view_height) / TILE_SIZE).floor() as i64;
 
         for ty in start_ty..=end_ty {
             for tx in start_tx..=end_tx {
@@ -451,11 +533,13 @@ pub fn render_map_with(
                 }
                 let utx = tx as u32;
                 let uty = ty as u32;
-                let screen_x = map_rect.left() + (tx as f64 * TILE_SIZE - top_left_world_x) as f32;
-                let screen_y = map_rect.top() + (ty as f64 * TILE_SIZE - top_left_world_y) as f32;
+                let screen_x =
+                    map_rect.left() + ((tx as f64 * TILE_SIZE - top_left_world_x) * scale) as f32;
+                let screen_y =
+                    map_rect.top() + ((ty as f64 * TILE_SIZE - top_left_world_y) * scale) as f32;
                 let tile_rect = Rect::from_min_size(
                     Pos2::new(screen_x, screen_y),
-                    Vec2::splat(TILE_SIZE as f32),
+                    Vec2::splat((TILE_SIZE * scale) as f32),
                 );
 
                 if let Some(tex) = load_tile_texture(ui.ctx(), z, utx, uty, state.map_dark) {
@@ -471,12 +555,14 @@ pub fn render_map_with(
                             prefetch_tile(ui.ctx(), base, z, utx, uty);
                         }
                     }
-                    painter.rect_stroke(
-                        tile_rect,
-                        0.0_f32,
-                        Stroke::new(1.0_f32, theme::border_col()),
-                        egui::StrokeKind::Inside,
-                    );
+                    if !draw_cached_stand_in(&painter, (z, utx, uty), tile_rect, state.map_dark) {
+                        painter.rect_stroke(
+                            tile_rect,
+                            0.0_f32,
+                            Stroke::new(1.0_f32, theme::border_col()),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
                 }
             }
         }
@@ -486,16 +572,7 @@ pub fn render_map_with(
             let points: Vec<Pos2> = route
                 .points
                 .iter()
-                .map(|(lat, lon)| {
-                    project_to_rect(
-                        *lat,
-                        *lon,
-                        state.map_center_lat,
-                        state.map_center_lon,
-                        z,
-                        map_rect,
-                    )
-                })
+                .map(|(lat, lon)| project(state, map_rect, *lat, *lon))
                 .collect();
             if points.len() > 1 {
                 painter.add(egui::Shape::line(
@@ -512,14 +589,7 @@ pub fn render_map_with(
                 if !is_endpoint {
                     continue;
                 }
-                let p = project_to_rect(
-                    *lat,
-                    *lon,
-                    state.map_center_lat,
-                    state.map_center_lon,
-                    z,
-                    map_rect,
-                );
+                let p = project(state, map_rect, *lat, *lon);
                 if !map_rect.expand(20.0).contains(p) {
                     continue;
                 }
@@ -541,21 +611,55 @@ pub fn render_map_with(
             }
         }
 
+        // Routes friends are showing me: line, destination and arrival time.
+        let me = state.user.as_ref().map(|user| user.id);
+        for route in state.shared_routes.iter().filter(|r| Some(r.user_id) != me) {
+            let points: Vec<Pos2> = route
+                .path
+                .iter()
+                .map(|(lat, lon)| project(state, map_rect, *lat, *lon))
+                .collect();
+            if points.len() > 1 {
+                painter.add(egui::Shape::line(
+                    points.clone(),
+                    Stroke::new(7.0_f32, theme::bg_col()),
+                ));
+                painter.add(egui::Shape::line(
+                    points,
+                    Stroke::new(3.5_f32, theme::success_col()),
+                ));
+            }
+            let end = project(
+                state,
+                map_rect,
+                route.destination_lat,
+                route.destination_lon,
+            );
+            if !map_rect.expand(40.0).contains(end) {
+                continue;
+            }
+            painter.circle_filled(end, pin_radius * 0.8, theme::success_col());
+            painter.circle_stroke(end, pin_radius * 0.8, Stroke::new(2.0_f32, theme::bg_col()));
+            let galley = painter.layout_no_wrap(
+                shared_route_label(state, route),
+                egui::FontId::proportional(label_size),
+                Color32::WHITE,
+            );
+            let top_left = end + Vec2::new(-galley.size().x / 2.0, icon_size * 0.4);
+            painter.rect_filled(
+                Rect::from_min_size(top_left, galley.size()).expand(3.0),
+                4.0,
+                Color32::from_black_alpha(170),
+            );
+            painter.galley(top_left, galley, Color32::WHITE);
+        }
+
         // Private daily trail (owner-only), under the pins.
         if state.history.len() > 1 {
             let points: Vec<Pos2> = state
                 .history
                 .iter()
-                .map(|point| {
-                    project_to_rect(
-                        point.latitude,
-                        point.longitude,
-                        state.map_center_lat,
-                        state.map_center_lon,
-                        z,
-                        map_rect,
-                    )
-                })
+                .map(|point| project(state, map_rect, point.latitude, point.longitude))
                 .collect();
             painter.add(egui::Shape::line(
                 points.clone(),
@@ -569,14 +673,7 @@ pub fn render_map_with(
 
         // Selected search/reverse-geocode place (web `.marker.center`).
         if let Some(place) = &state.selected_place {
-            let p = project_to_rect(
-                place.latitude,
-                place.longitude,
-                state.map_center_lat,
-                state.map_center_lon,
-                z,
-                map_rect,
-            );
+            let p = project(state, map_rect, place.latitude, place.longitude);
             if map_rect.expand(40.0).contains(p) {
                 let accent = theme::accent_col();
                 painter.circle_stroke(p, icon_size * 0.54, Stroke::new(2.5_f32, accent));
@@ -601,14 +698,7 @@ pub fn render_map_with(
             }) {
                 continue;
             }
-            let pin_pos = project_to_rect(
-                *latitude,
-                *longitude,
-                state.map_center_lat,
-                state.map_center_lon,
-                z,
-                map_rect,
-            );
+            let pin_pos = project(state, map_rect, *latitude, *longitude);
             if !map_rect.expand(24.0).contains(pin_pos) {
                 continue;
             }
@@ -630,14 +720,7 @@ pub fn render_map_with(
         // Draw pins for each location
         let now = chrono::Utc::now().timestamp();
         for loc in &all_locations {
-            let pin_pos = project_to_rect(
-                loc.latitude,
-                loc.longitude,
-                state.map_center_lat,
-                state.map_center_lon,
-                z,
-                map_rect,
-            );
+            let pin_pos = project(state, map_rect, loc.latitude, loc.longitude);
             if !map_rect.expand(24.0).contains(pin_pos) {
                 continue;
             }
@@ -676,16 +759,7 @@ pub fn render_map_with(
             let points: Vec<Pos2> = state
                 .measure_points
                 .iter()
-                .map(|(lat, lon)| {
-                    project_to_rect(
-                        *lat,
-                        *lon,
-                        state.map_center_lat,
-                        state.map_center_lon,
-                        z,
-                        map_rect,
-                    )
-                })
+                .map(|(lat, lon)| project(state, map_rect, *lat, *lon))
                 .collect();
             for pair in points.windows(2) {
                 painter.line_segment(
@@ -706,7 +780,9 @@ pub fn render_map_with(
         }
 
         // Metric scale bar (1-2-5 series) in the map's lower-left corner.
-        if let Some((meters, bar_px)) = scale_bar_for(state.map_center_lat, z, 90.0) {
+        let stretch = tile_scale(state) as f32;
+        if let Some((meters, level_px)) = scale_bar_for(state.map_center_lat, z, 90.0 / stretch) {
+            let bar_px = level_px * stretch;
             let x0 = map_rect.left() + 12.0;
             let y = map_rect.bottom() - 14.0;
             let x1 = x0 + bar_px;
@@ -795,9 +871,10 @@ pub fn render_map_with(
                     .color(theme::muted_col()),
             );
             ui.hyperlink_to(
-                RichText::new(OSM_COPYRIGHT_URL).size(crate::ui::tokens::type_scale::CAPTION),
+                RichText::new("Copyright and licence").size(crate::ui::tokens::type_scale::CAPTION),
                 OSM_COPYRIGHT_URL,
-            );
+            )
+            .on_hover_text(OSM_COPYRIGHT_URL);
         });
     });
 
@@ -820,6 +897,31 @@ pub fn render_map_with(
         } else {
             draw_location_list(ui, &all_locations, &mut state.map_bookmark_pins);
         }
+    }
+}
+
+/// "Ana → Station · 14:05", for the end of a friend's route.
+fn shared_route_label(state: &AppData, route: &crate::models::SharedRoute) -> String {
+    let who = state
+        .locations
+        .iter()
+        .find(|loc| loc.user_id == route.user_id)
+        .map(|loc| loc.user_name.clone())
+        .or_else(|| {
+            state.friendships.iter().find_map(|f| {
+                if f.requester_id == route.user_id {
+                    Some(f.requester_name.clone())
+                } else if f.receiver_id == route.user_id {
+                    Some(f.receiver_name.clone())
+                } else {
+                    None
+                }
+            })
+        })
+        .unwrap_or_else(|| "Friend".to_string());
+    match route.arrival_in(&chrono::Local) {
+        Some(time) => format!("{who} → {} · {time}", route.destination_name),
+        None => format!("{who} → {}", route.destination_name),
     }
 }
 
@@ -1023,25 +1125,26 @@ mod tests {
     }
 
     #[test]
-    fn pinch_accumulates_into_zoom_levels_and_clamps() {
-        let (zoom, accum) = apply_pinch_zoom(13, 0.0, 1.5);
-        assert_eq!(zoom, 13);
-        let (zoom, accum) = apply_pinch_zoom(zoom, accum, 1.5);
-        assert_eq!(zoom, 14);
-        assert!(accum > 0.0 && accum < std::f32::consts::LN_2);
-        let (zoom, _) = apply_pinch_zoom(14, 0.0, 0.4);
-        assert_eq!(zoom, 13);
-        let (zoom, _) = apply_pinch_zoom(18, 0.9, 4.0);
-        assert_eq!(zoom, 18);
-        let (zoom, _) = apply_pinch_zoom(2, -0.9, 0.25);
-        assert_eq!(zoom, 2);
-        // A long pinch at a bound must not build a backlog.
-        let (zoom, accum) = apply_pinch_zoom(18, 0.0, 8.0);
-        assert_eq!(zoom, 18);
-        assert_eq!(accum, 0.0);
-        let (zoom, accum) = apply_pinch_zoom(2, 0.0, 0.05);
-        assert_eq!(zoom, 2);
-        assert_eq!(accum, 0.0);
+    fn zooming_keeps_the_place_under_the_pointer_and_stays_in_range() {
+        let rect = Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(400.0, 300.0));
+        let mut data = AppData::default();
+        ensure_viewport(&mut data);
+        let anchor = Pos2::new(300.0, 90.0);
+        let under = unproject(&data, rect, anchor);
+        for levels in [0.3, 0.4, 1.0, -2.7] {
+            zoom_at(&mut data, rect, anchor, levels);
+            let now = unproject(&data, rect, anchor);
+            assert!((now.0 - under.0).abs() < 1e-6 && (now.1 - under.1).abs() < 1e-6);
+        }
+        let zoom = f64::from(data.map_zoom) + f64::from(data.map_zoom_frac);
+        assert!(
+            (zoom - 12.0).abs() < 1e-5,
+            "13 + 0.3 + 0.4 + 1 - 2.7, got {zoom}"
+        );
+        zoom_at(&mut data, rect, anchor, 40.0);
+        assert_eq!((data.map_zoom, data.map_zoom_frac), (18, 0.0));
+        zoom_at(&mut data, rect, anchor, -40.0);
+        assert_eq!((data.map_zoom, data.map_zoom_frac), (2, 0.0));
     }
 
     #[test]

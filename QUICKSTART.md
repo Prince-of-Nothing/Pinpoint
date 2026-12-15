@@ -50,6 +50,17 @@ The script starts the server on `127.0.0.1:8080` in memory, creates three demo a
 client. Stop the server with `Stop-Process -Name pinpoint-server`. The demo accounts are for
 local use only.
 
+## Linux and macOS: one command
+
+```bash
+./scripts/start.sh
+```
+
+It builds, starts the server on `127.0.0.1:8000` in memory with the demo accounts, prints
+their password, and opens the desktop app. The server stops when the app closes. On a Linux
+desktop you can double-click `Start Pinpoint.desktop` instead. If you have saved a server
+address in the app, or set `PINPOINT_BACKEND`, it opens against that server and starts no demo.
+
 ## 4. Open the desktop client
 
 In a second terminal, from the same folder:

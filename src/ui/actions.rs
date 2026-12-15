@@ -64,9 +64,6 @@ pub(super) async fn run(
             new_password,
             confirm,
         } => account::change_password(app, current, new_password, confirm).await,
-        PendingAction::PublishLocation { lat, lon, accuracy } => {
-            today::publish_location(app, lat, lon, accuracy).await
-        }
         PendingAction::CreateNote {
             latitude,
             longitude,
@@ -93,6 +90,7 @@ pub(super) async fn run(
             precision,
             duration_hours,
             label,
+            share_route,
         } => {
             social::save_share(
                 app,
@@ -103,8 +101,19 @@ pub(super) async fn run(
                 duration_hours,
                 label,
             )
-            .await
+            .await;
+            social::apply_share_route(app, friendship_id, share_route).await
         }
+        PendingAction::ShareRoute {
+            destination_name,
+            destination,
+            path,
+            duration_s,
+        } => {
+            app.share_planned_route(&destination_name, destination, &path, duration_s)
+                .await
+        }
+        PendingAction::StopRouteShare => app.stop_route_share().await,
         PendingAction::CreateCheckIn {
             lat,
             lon,

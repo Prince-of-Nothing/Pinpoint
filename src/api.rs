@@ -908,6 +908,59 @@ impl ApiClient {
         Ok(())
     }
 
+    pub async fn set_share_route(&self, share_id: i64, on: bool) -> anyhow::Result<()> {
+        let response = self
+            .request(
+                reqwest::Method::PATCH,
+                &format!("/api/v1/locations/shares/{share_id}"),
+                Some(serde_json::json!({ "share_route": on })),
+            )
+            .await?;
+        Self::check(response, "Failed to change route sharing").await?;
+        Ok(())
+    }
+
+    pub async fn set_shared_route(
+        &self,
+        destination_name: &str,
+        destination: (f64, f64),
+        path: &[(f64, f64)],
+        duration_s: i64,
+    ) -> anyhow::Result<usize> {
+        let response = self
+            .request(
+                reqwest::Method::PUT,
+                "/api/v1/locations/route",
+                Some(serde_json::json!({
+                    "destination_name": destination_name,
+                    "destination_lat": destination.0,
+                    "destination_lon": destination.1,
+                    "path": path,
+                    "duration_s": duration_s,
+                })),
+            )
+            .await?;
+        let response = Self::check(response, "Failed to share the route").await?;
+        let receipt: serde_json::Value = response.json().await?;
+        Ok(receipt["seen_by"].as_u64().unwrap_or(0) as usize)
+    }
+
+    pub async fn clear_shared_route(&self) -> anyhow::Result<()> {
+        let response = self
+            .request(reqwest::Method::DELETE, "/api/v1/locations/route", None)
+            .await?;
+        Self::check(response, "Failed to stop sharing the route").await?;
+        Ok(())
+    }
+
+    pub async fn get_shared_routes(&self) -> anyhow::Result<Vec<crate::models::SharedRoute>> {
+        let response = self
+            .request(reqwest::Method::GET, "/api/v1/locations/routes", None)
+            .await?;
+        let response = Self::check(response, "Failed to fetch shared routes").await?;
+        Ok(response.json().await?)
+    }
+
     pub async fn delete_friendship(&self, id: i64) -> anyhow::Result<()> {
         let response = self
             .request(
@@ -1659,6 +1712,32 @@ impl crate::backend::LocationBackend for ApiClient {
         &'a self,
     ) -> crate::backend::BackendFuture<'a, Vec<crate::models::FriendLocation>> {
         Box::pin(async move { ApiClient::get_friend_locations(self).await })
+    }
+    fn set_share_route<'a>(
+        &'a self,
+        share_id: i64,
+        on: bool,
+    ) -> crate::backend::BackendFuture<'a, ()> {
+        Box::pin(async move { ApiClient::set_share_route(self, share_id, on).await })
+    }
+    fn set_shared_route<'a>(
+        &'a self,
+        destination_name: &'a str,
+        destination: (f64, f64),
+        path: &'a [(f64, f64)],
+        duration_s: i64,
+    ) -> crate::backend::BackendFuture<'a, usize> {
+        Box::pin(async move {
+            ApiClient::set_shared_route(self, destination_name, destination, path, duration_s).await
+        })
+    }
+    fn clear_shared_route<'a>(&'a self) -> crate::backend::BackendFuture<'a, ()> {
+        Box::pin(async move { ApiClient::clear_shared_route(self).await })
+    }
+    fn get_shared_routes<'a>(
+        &'a self,
+    ) -> crate::backend::BackendFuture<'a, Vec<crate::models::SharedRoute>> {
+        Box::pin(async move { ApiClient::get_shared_routes(self).await })
     }
     fn publish_location<'a>(
         &'a self,

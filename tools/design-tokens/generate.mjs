@@ -18,7 +18,17 @@ const RUST_OUT = resolve(ROOT, "src/ui/tokens.rs");
 
 const ALIAS = /^\{([^{}]+)\}$/;
 const HEX = /^#[0-9a-fA-F]{6}$/;
-const THEMES = ["light", "dark"];
+const THEMES = ["light", "dark", "midnight", "sand", "ocean", "contrast"];
+// The themes drawn on a light ground; the rest are dark.
+const LIGHT_THEMES = ["light", "sand", "ocean"];
+const TITLES = {
+  light: "Limestone colours: the light theme.",
+  dark: "Forest-night colours: the dark theme.",
+  midnight: "Midnight colours: a blue dark theme.",
+  sand: "Sand colours: a warm light theme.",
+  ocean: "Ocean colours: a cool light theme.",
+  contrast: "High-contrast colours: white and yellow on black.",
+};
 
 // Every leaf token, keyed by its dotted path. A leaf is an object with $value.
 function leaves(node, path = [], out = new Map()) {
@@ -102,9 +112,9 @@ function cssFor(tokens, resolver) {
     "   Do not edit by hand: run `node tools/design-tokens/generate.mjs`. */",
   ];
   for (const theme of THEMES) {
-    const selector = theme === "light" ? ":root" : '[data-theme="dark"]';
+    const selector = theme === "light" ? ":root" : `[data-theme="${theme}"]`;
     lines.push(`${selector} {`);
-    lines.push(`  color-scheme: ${theme};`);
+    lines.push(`  color-scheme: ${LIGHT_THEMES.includes(theme) ? "light" : "dark"};`);
     const roles = themeRoles(tokens, resolver, theme);
     for (const [role, value] of roles) lines.push(`  --color-${role}: ${value};`);
     for (const [role] of roles) lines.push(`  --${role}: var(--color-${role});`);
@@ -116,7 +126,8 @@ function cssFor(tokens, resolver) {
         lines.push(`  --radius-${key}: ${value};`);
       }
       for (const [key, value] of scale(tokens, resolver, "type")) {
-        lines.push(`  --type-${key}: ${value};`);
+        // Text size is a setting: every step follows --text-scale (default 1).
+        lines.push(`  --type-${key}: calc(${value} * var(--text-scale, 1));`);
       }
       for (const [key, value] of scale(tokens, resolver, "motion")) {
         lines.push(`  --motion-${key}: ${value};`);
@@ -146,8 +157,7 @@ function rustFor(tokens, resolver) {
   ];
 
   for (const theme of THEMES) {
-    const title = theme === "light" ? "Limestone colours: the light theme." : "Forest-night colours: the dark theme.";
-    out.push("", `/// ${title}`, `pub mod ${theme} {`, "    use super::Color32;", "");
+    out.push("", `/// ${TITLES[theme]}`, `pub mod ${theme} {`, "    use super::Color32;", "");
     for (const [role, value] of colourRoles(tokens, resolver, theme)) {
       const hex = value.slice(1);
       const [r, g, b] = [hex.slice(0, 2), hex.slice(2, 4), hex.slice(4, 6)].map((c) => `0x${c}`);

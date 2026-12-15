@@ -30,8 +30,9 @@ impl AppState {
             Option<String>,
             Option<String>,
             Option<String>,
+            bool,
         )> = sqlx::query_as(
-            "SELECT id, friendship_id, owner_id, direction, precision_level, is_active, last_location_update_at, expires_at, label FROM pinpoint_shares ORDER BY id",
+            "SELECT id, friendship_id, owner_id, direction, precision_level, is_active, last_location_update_at, expires_at, label, share_route FROM pinpoint_shares ORDER BY id",
         )
         .fetch_all(pool)
         .await
@@ -46,6 +47,7 @@ impl AppState {
             last_location_update_at,
             expires_at,
             label,
+            share_route,
         ) in rows
         {
             store.next_share_id = store.next_share_id.max(id + 1);
@@ -59,6 +61,7 @@ impl AppState {
                 last_location_update_at,
                 expires_at,
                 label,
+                share_route,
             });
         }
     }
@@ -145,39 +148,6 @@ impl AppState {
         }
     }
 
-    pub(super) async fn persist_locations_domain(
-        &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        store: &Store,
-    ) -> Result<(), sqlx::Error> {
-        // Shares are written by sql_upsert_share/sql_delete_share only. A
-        // whole-store snapshot would resurrect a share deleted by another
-        // request or replica after the explicit DELETE.
-        // Latest locations are written by sql_upsert_location only. A
-        // whole-store snapshot would let a stale replica overwrite a newer
-        // publish (and the location is the table's single row per user).
-        if self.owner.owns_checkins() {
-            for c in &store.check_ins {
-                sqlx::query("INSERT INTO pinpoint_checkins (id, user_id, user_name, latitude, longitude, note, kind, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (id) DO UPDATE SET user_id = EXCLUDED.user_id, user_name = EXCLUDED.user_name, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, note = EXCLUDED.note, kind = EXCLUDED.kind, created_at = EXCLUDED.created_at")
-                    .bind(c.id).bind(c.user_id).bind(&c.user_name).bind(c.latitude).bind(c.longitude).bind(&c.note).bind(&c.kind).bind(&c.created_at)
-                    .execute(&mut **tx)
-                    .await?;
-            }
-        }
-        if self.owner.owns_emergencies() {
-            for e in &store.emergencies {
-                sqlx::query("INSERT INTO pinpoint_emergencies (id, user_id, user_name, latitude, longitude, created_at, resolved) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO UPDATE SET user_id = EXCLUDED.user_id, user_name = EXCLUDED.user_name, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, created_at = EXCLUDED.created_at, resolved = EXCLUDED.resolved")
-                    .bind(e.id).bind(e.user_id).bind(&e.user_name).bind(e.latitude).bind(e.longitude).bind(&e.created_at).bind(e.resolved)
-                    .execute(&mut **tx)
-                    .await?;
-            }
-        }
-        // No delete-missing: deletions go through sql_delete_* (explicit)
-        // so a stale snapshot can never erase a row another replica just
-        // committed.
-        Ok(())
-    }
-
     pub async fn sql_upsert_location(&self, location: &FriendLocation) {
         let Some(pool) = &self.pg else { return };
         if let Err(error) = sqlx::query("INSERT INTO pinpoint_locations (user_id, user_name, latitude, longitude, precision_level, updated_at, accuracy) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (user_id) DO UPDATE SET user_name = EXCLUDED.user_name, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, precision_level = EXCLUDED.precision_level, updated_at = EXCLUDED.updated_at, accuracy = EXCLUDED.accuracy")
@@ -196,7 +166,7 @@ impl AppState {
 
     pub async fn sql_upsert_share(&self, share: &LocationShare) {
         let Some(pool) = &self.pg else { return };
-        if let Err(error) = sqlx::query("INSERT INTO pinpoint_shares (id, friendship_id, owner_id, direction, precision_level, is_active, last_location_update_at, expires_at, label) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO UPDATE SET friendship_id = EXCLUDED.friendship_id, owner_id = EXCLUDED.owner_id, direction = EXCLUDED.direction, precision_level = EXCLUDED.precision_level, is_active = EXCLUDED.is_active, last_location_update_at = EXCLUDED.last_location_update_at, expires_at = EXCLUDED.expires_at, label = EXCLUDED.label")
+        if let Err(error) = sqlx::query("INSERT INTO pinpoint_shares (id, friendship_id, owner_id, direction, precision_level, is_active, last_location_update_at, expires_at, label, share_route) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (id) DO UPDATE SET friendship_id = EXCLUDED.friendship_id, owner_id = EXCLUDED.owner_id, direction = EXCLUDED.direction, precision_level = EXCLUDED.precision_level, is_active = EXCLUDED.is_active, last_location_update_at = EXCLUDED.last_location_update_at, expires_at = EXCLUDED.expires_at, label = EXCLUDED.label, share_route = EXCLUDED.share_route")
             .bind(share.id)
             .bind(share.friendship_id)
             .bind(share.owner_id)
@@ -206,6 +176,7 @@ impl AppState {
             .bind(&share.last_location_update_at)
             .bind(&share.expires_at)
             .bind(&share.label)
+            .bind(share.share_route)
             .execute(pool)
             .await {
             tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
@@ -236,38 +207,6 @@ impl AppState {
     async fn sql_delete_share(&self, id: i64) {
         let Some(pool) = &self.pg else { return };
         if let Err(error) = sqlx::query("DELETE FROM pinpoint_shares WHERE id=$1")
-            .bind(id)
-            .execute(pool)
-            .await
-        {
-            tracing::error!(%error, "a PostgreSQL write failed; the next reload may differ from memory");
-        }
-    }
-
-    /// Delete one of the caller's own check-ins. `false` when there is no such
-    /// check-in, or it belongs to someone else.
-    pub async fn delete_check_in(&self, id: i64, user_id: i64) -> bool {
-        {
-            let mut store = self
-                .store
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let Some(pos) = store
-                .check_ins
-                .iter()
-                .position(|c| c.id == id && c.user_id == user_id)
-            else {
-                return false;
-            };
-            store.check_ins.remove(pos);
-        }
-        self.sql_delete_check_in(id).await;
-        true
-    }
-
-    async fn sql_delete_check_in(&self, id: i64) {
-        let Some(pool) = &self.pg else { return };
-        if let Err(error) = sqlx::query("DELETE FROM pinpoint_checkins WHERE id=$1")
             .bind(id)
             .execute(pool)
             .await
@@ -377,6 +316,7 @@ impl AppState {
             loop {
                 ticker.tick().await;
                 state.prune_location_history().await;
+                state.prune_routes().await;
             }
         });
     }
@@ -647,6 +587,7 @@ mod tests {
                 last_location_update_at: None,
                 expires_at: None,
                 label: None,
+                share_route: false,
             };
             state
                 .store
@@ -698,9 +639,15 @@ mod tests {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .check_ins = vec![check_in(1, 10), check_in(2, 20)];
 
-            assert!(!state.delete_check_in(1, 20).await, "not their check-in");
-            assert!(!state.delete_check_in(99, 10).await, "no such check-in");
-            assert!(state.delete_check_in(1, 10).await);
+            assert!(
+                state.delete_check_in(1, 20).await.is_err(),
+                "not their check-in"
+            );
+            assert!(
+                state.delete_check_in(99, 10).await.is_err(),
+                "no such check-in"
+            );
+            assert!(state.delete_check_in(1, 10).await.is_ok());
             let store = state
                 .store
                 .lock()

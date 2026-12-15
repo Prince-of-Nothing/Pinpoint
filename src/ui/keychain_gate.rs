@@ -75,6 +75,7 @@ impl KeychainGate {
                     let field = theme::labelled_field(ui, "Passphrase", |ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.passphrase)
+                                .margin(crate::ui::theme::FIELD_MARGIN)
                                 .password(true)
                                 .desired_width(240.0),
                         )
@@ -90,6 +91,7 @@ impl KeychainGate {
                         let repeat = theme::labelled_field(ui, "Repeat passphrase", |ui| {
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.confirm)
+                                    .margin(crate::ui::theme::FIELD_MARGIN)
                                     .password(true)
                                     .desired_width(240.0),
                             )

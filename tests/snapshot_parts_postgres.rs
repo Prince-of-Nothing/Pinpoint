@@ -4,8 +4,8 @@
 //! Each part of the snapshot used to share one transaction. A refused statement aborted
 //! that transaction, so every later part failed too, and the commit's own failure was
 //! ignored: nothing from the snapshot reached the database. The users are written before
-//! the check-ins, so a check-in that breaks a foreign key used to take the new user with it.
-//! Each part now runs in its own savepoint.
+//! the id counters, so a refused counter write used to take the new user with it. Each
+//! part now runs in its own savepoint.
 //!
 //! Needs `PINPOINT_TEST_PG_ADMIN_URL`, a superuser URL such as
 //! `postgres://postgres:...@localhost:5432/postgres`. Without it the test prints a skip
@@ -13,16 +13,14 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use pinpoint_desktop::models::{CheckIn, User};
+use pinpoint_desktop::models::User;
 use pinpoint_desktop::server::{AppState, ServiceKind};
 use serde_json::json;
 use sqlx::PgPool;
 use url::Url;
 
-const FOREIGN_KEYS_SQL: &str = include_str!("../db/init/03-fks.sql");
-
 #[tokio::test]
-async fn a_refused_check_in_does_not_lose_the_users_saved_with_it() {
+async fn a_refused_part_does_not_lose_the_users_saved_with_it() {
     let Ok(admin_url) = std::env::var("PINPOINT_TEST_PG_ADMIN_URL") else {
         eprintln!("skipped: PINPOINT_TEST_PG_ADMIN_URL is not set");
         return;
@@ -46,15 +44,15 @@ async fn a_refused_check_in_does_not_lose_the_users_saved_with_it() {
         .expect("migrator connection to the throwaway database");
     pinpoint_desktop::server::migrations::apply_migrations(&migrator).await;
     migrator.close().await;
-    // The foreign keys make a check-in for a missing user a refused write, which is the
-    // failure this test needs in the middle of a snapshot.
     let db = PgPool::connect(test_url.as_str())
         .await
         .expect("superuser connection to the throwaway database");
-    sqlx::raw_sql(FOREIGN_KEYS_SQL)
+    // A constraint no update can meet makes the counters, written after the users, a
+    // refused write.
+    sqlx::query("ALTER TABLE pinpoint_counters ADD CONSTRAINT refuse_all CHECK (false) NOT VALID")
         .execute(&db)
         .await
-        .expect("apply the foreign keys");
+        .expect("make the counters refuse writes");
 
     let state = AppState::over_pool_for(ServiceKind::All, db.clone());
     let user: User = serde_json::from_value(json!({
@@ -66,21 +64,10 @@ async fn a_refused_check_in_does_not_lose_the_users_saved_with_it() {
         "must_change_password": false,
     }))
     .expect("a user from its JSON");
-    // A check-in for a user that does not exist: the foreign key refuses it.
-    let orphan: CheckIn = serde_json::from_value(json!({
-        "id": 7,
-        "user_id": 999_999,
-        "user_name": "Nobody",
-        "latitude": 47.0,
-        "longitude": 28.8,
-        "kind": "manual",
-        "created_at": "2026-12-08T00:00:00Z",
-    }))
-    .expect("a check-in from its JSON");
     {
         let mut store = state.store.lock().expect("store lock");
         store.users.push(user);
-        store.check_ins.push(orphan);
+        store.next_share_id = 9;
     }
 
     state.persist().await;
@@ -91,14 +78,13 @@ async fn a_refused_check_in_does_not_lose_the_users_saved_with_it() {
         .expect("count the saved user");
     assert_eq!(
         saved_user, 1,
-        "the user is saved even though a check-in in a later part is refused"
+        "the user is saved even though the counters written after it are refused"
     );
-    let saved_check_in: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM pinpoint_checkins WHERE id = 7")
-            .fetch_one(&db)
-            .await
-            .expect("count the refused check-in");
-    assert_eq!(saved_check_in, 0, "the refused check-in is not written");
+    let next_share: i64 = sqlx::query_scalar("SELECT next_share_id FROM pinpoint_counters")
+        .fetch_one(&db)
+        .await
+        .expect("read the counter");
+    assert_eq!(next_share, 1, "the refused counters are not written");
     assert!(
         state
             .last_persist_at

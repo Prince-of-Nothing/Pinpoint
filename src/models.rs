@@ -142,6 +142,40 @@ pub struct Friendship {
     pub responded_at: Option<String>,
 }
 
+/// A planned route one person is showing to chosen friends.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SharedRoute {
+    #[serde(default)]
+    pub user_id: i64,
+    pub destination_name: String,
+    pub destination_lat: f64,
+    pub destination_lon: f64,
+    /// (latitude, longitude) along the way.
+    pub path: Vec<(f64, f64)>,
+    /// When they expect to arrive, RFC 3339.
+    pub eta: String,
+}
+
+impl SharedRoute {
+    /// The expected arrival as a clock time in `zone`, e.g. `14:05`.
+    pub fn arrival_in<Z: chrono::TimeZone>(&self, zone: &Z) -> Option<String>
+    where
+        Z::Offset: std::fmt::Display,
+    {
+        chrono::DateTime::parse_from_rfc3339(&self.eta)
+            .ok()
+            .map(|eta| eta.with_timezone(zone).format("%H:%M").to_string())
+    }
+
+    /// "On the way to Station, arriving 14:05", in the device's time zone.
+    pub fn status_line(&self) -> String {
+        match self.arrival_in(&chrono::Local) {
+            Some(time) => format!("On the way to {}, arriving {time}", self.destination_name),
+            None => format!("On the way to {}", self.destination_name),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LocationShare {
     pub id: i64,
@@ -160,6 +194,10 @@ pub struct LocationShare {
     /// Optional human label (e.g. "Trip to cabin").
     #[serde(default)]
     pub label: Option<String>,
+    /// The friend also sees routes the owner shares. Off until turned on, and
+    /// only allowed on an exact share.
+    #[serde(default)]
+    pub share_route: bool,
 }
 
 /// A friend's location as visible to the caller, already rounded by the
@@ -460,6 +498,8 @@ pub struct AppData {
     pub friendships: Vec<Friendship>,
     pub shares: Vec<LocationShare>,
     pub locations: Vec<FriendLocation>,
+    /// My own shared route and the ones friends are showing me.
+    pub shared_routes: Vec<SharedRoute>,
     pub state: AppState,
     pub must_change_password: bool,
     pub search_results: Vec<SearchPlace>,
@@ -501,6 +541,10 @@ pub struct AppData {
     pub admin_report_open: i64,
     // New feature state (populated by the server where applicable).
     pub my_location: Option<FriendLocation>,
+    /// The person allowed Wi-Fi positioning on a computer without GPS.
+    pub wifi_allowed: bool,
+    /// The latest position the device found, for a form that is waiting for it.
+    pub measured_fix: Option<(f64, f64, f64)>,
     /// Owner-only 24-hour trail (newest last).
     pub history: Vec<LocationPoint>,
     /// Owner-only private notes (newest last).
@@ -537,9 +581,8 @@ pub struct AppData {
     pub map_center_lat: f64,
     /// Interactive map center longitude (defaults to Chișinău 28.8638 when 0.0).
     pub map_center_lon: f64,
-    /// Accumulated pinch zoom (natural log of the gesture factor) so a
-    /// multi-finger pinch steps through zoom levels proportionally.
-    pub map_pinch_accum: f32,
+    /// Zoom between two levels, -0.5..=0.5 of a level, so zooming is smooth.
+    pub map_zoom_frac: f32,
     /// Resolved kiosk/share-link view model (Kiosk screen).
     pub kiosk_resolved: Option<crate::webapp::kiosk::KioskShareView>,
     /// Map raster style: false = clean light OSM (Organic/Magic-Earth-like),

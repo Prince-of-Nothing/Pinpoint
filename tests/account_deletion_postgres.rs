@@ -43,6 +43,7 @@ const ACCOUNT_TABLES: &[(&str, &[&str])] = &[
     ("pinpoint_emergencies", &["user_id"]),
     ("pinpoint_location_history", &["user_id"]),
     ("pinpoint_place_notes", &["user_id"]),
+    ("pinpoint_routes", &["user_id"]),
     ("pinpoint_message_keys", &["user_id"]),
     ("pinpoint_messages", &["sender_id", "recipient_id"]),
     ("pinpoint_diagnostic_reports", &["user_id"]),
@@ -135,6 +136,9 @@ INSERT INTO pinpoint_sessions (session_id, user_id, csrf_token, auth_method) VAL
 INSERT INTO pinpoint_admin_audit (id, actor_id, actor_username, action, target, detail) VALUES
   (1, 1, 'erase', 'user.update', 'user:2', NULL),
   (2, 3, 'other', 'user.delete', 'user:9', '@nine deleted');
+INSERT INTO pinpoint_routes (user_id, route, expires_at) VALUES
+  (1, '{}', '2026-01-03T00:00:00Z'),
+  (2, '{}', '2026-01-03T00:00:00Z');
 INSERT INTO pinpoint_email_changes (user_id, new_email, code_digest, attempts, expires_at, created_at) VALUES
   (1, 'new@example.invalid', 'digest', 0, 1900000000, 1800000000);
 "#;
@@ -299,6 +303,7 @@ async fn erasing_an_account_as_the_users_role_leaves_no_row_that_names_it() {
          + (SELECT count(*) FROM pinpoint_shares WHERE id = 3) \
          + (SELECT count(*) FROM pinpoint_friendships WHERE id = 2) \
          + (SELECT count(*) FROM pinpoint_locations WHERE user_id = 2) \
+         + (SELECT count(*) FROM pinpoint_routes WHERE user_id = 2) \
          + (SELECT count(*) FROM pinpoint_diagnostic_reports WHERE id = 2) \
          + (SELECT count(*) FROM pinpoint_sessions WHERE session_id = 'sess-other') \
          + (SELECT count(*) FROM pinpoint_rate_limits WHERE bucket_key = $1 OR bucket_key = $2)",
@@ -310,7 +315,7 @@ async fn erasing_an_account_as_the_users_role_leaves_no_row_that_names_it() {
     .expect("count the kept rows");
     assert_eq!(
         kept,
-        2 + 1 + 1 + 1 + 1 + 1 + 1 + 2,
+        2 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 2,
         "rows of other accounts were touched"
     );
 

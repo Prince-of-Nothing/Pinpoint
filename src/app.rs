@@ -114,6 +114,8 @@ pub enum LocateOutcome {
     Located { latitude: f64, longitude: f64 },
     /// The device had no fix to give.
     NoFix,
+    /// Wi-Fi positioning was tried and failed, with the reason to show.
+    WifiFailed(&'static str),
 }
 
 pub struct PinpointApp {
@@ -151,6 +153,19 @@ pub struct PinpointApp {
     live: Arc<crate::live::LiveStatus>,
     /// Lets background tasks ask the UI to draw again after their data changed.
     repaint_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+}
+
+/// What to show when signing in fails: a server that is not running gets plain words.
+fn connection_message(error: &anyhow::Error) -> String {
+    #[cfg(not(target_arch = "wasm32"))]
+    if error.chain().any(|cause| {
+        cause
+            .downcast_ref::<reqwest::Error>()
+            .is_some_and(reqwest::Error::is_connect)
+    }) {
+        return "Cannot reach the Pinpoint server. Start it, then try again.".to_string();
+    }
+    error.to_string()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
@@ -331,6 +346,8 @@ impl PinpointApp {
                         {
                             // Both areas arrive as signals; only the rest is left to the timer.
                             let _ = app.refresh_today().await;
+                            // A route that runs out sends no signal.
+                            app.refresh_shared_routes().await;
                         } else {
                             let _ = app.refresh_all().await;
                         }
@@ -388,6 +405,7 @@ impl PinpointApp {
                 let _ = self.refresh_friendships().await;
                 let _ = self.refresh_shares().await;
                 let _ = self.refresh_friend_locations().await;
+                self.refresh_shared_routes().await;
             }
         }
         // The messages screen reloads an open thread when it sees the counter move.
@@ -1236,7 +1254,7 @@ impl PinpointApp {
             Err(e) => {
                 self.audit_logger
                     .log_event("auth", "login", Some(&email), "failure");
-                self.set_error(Some(e.to_string()));
+                self.set_error(Some(connection_message(&e)));
                 Err(e)
             }
         }
@@ -1279,7 +1297,7 @@ impl PinpointApp {
             Err(e) => {
                 self.audit_logger
                     .log_event("auth", "register", Some(&email), "failure");
-                self.set_error(Some(e.to_string()));
+                self.set_error(Some(connection_message(&e)));
                 Err(e)
             }
         }
@@ -1423,7 +1441,7 @@ impl PinpointApp {
                 Ok(new_code)
             }
             Err(e) => {
-                self.set_error(Some(e.to_string()));
+                self.set_error(Some(connection_message(&e)));
                 Err(e)
             }
         }
@@ -1587,6 +1605,8 @@ impl PinpointApp {
         // Each section loads independently: one failure must not hide the
         // rest. Surface the first refresh failure instead of dropping it.
         let mut first_error: Option<anyhow::Error> = None;
+        // Quiet on failure (an older server has no route list).
+        self.refresh_shared_routes().await;
         for result in [
             self.refresh_friendships().await,
             self.refresh_shares().await,
@@ -1630,6 +1650,74 @@ impl PinpointApp {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         data.shares = shares;
         Ok(())
+    }
+
+    /// My shared route and the ones friends show me. A failed read empties the
+    /// list, so a route never stays on screen after its owner may have stopped it.
+    pub async fn refresh_shared_routes(&self) {
+        let routes = self.backend.get_shared_routes().await.unwrap_or_default();
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .shared_routes = routes;
+    }
+
+    /// Turn one friend's "also show my routes" switch on or off. Never queued for
+    /// later: a permission must not change while nobody is looking.
+    pub async fn set_share_route(&self, share_id: i64, on: bool) -> anyhow::Result<()> {
+        if let Err(e) = self.backend.set_share_route(share_id, on).await {
+            self.set_error(Some(format!("Route sharing was not changed: {e}")));
+            return Err(e);
+        }
+        self.refresh_shares().await
+    }
+
+    /// Show a planned route to the friends who are allowed to see one, and send
+    /// them the current position with it. Never queued: a route is only worth
+    /// showing while it is current.
+    pub async fn share_planned_route(
+        &self,
+        destination_name: &str,
+        destination: (f64, f64),
+        path: &[(f64, f64)],
+        duration_s: i64,
+    ) {
+        let seen_by = match self
+            .backend
+            .set_shared_route(destination_name, destination, path, duration_s)
+            .await
+        {
+            Ok(seen_by) => seen_by,
+            Err(e) => {
+                self.set_error(Some(format!("Your route was not shared: {e}")));
+                return;
+            }
+        };
+        self.refresh_shared_routes().await;
+        if seen_by == 0 {
+            self.set_notice(Some(
+                "No friend can see routes yet. Turn it on under Friends, Sharing.".to_string(),
+            ));
+            return;
+        }
+        let friends = if seen_by == 1 { "friend" } else { "friends" };
+        let notice = match self.publish_my_location().await {
+            Ok(()) => format!("{seen_by} {friends} can see your route and where you are."),
+            Err(_) => format!(
+                "{seen_by} {friends} can see your route, but your position could not be read."
+            ),
+        };
+        self.set_notice(Some(notice));
+    }
+
+    pub async fn stop_route_share(&self) {
+        match self.backend.clear_shared_route().await {
+            Ok(()) => {
+                self.refresh_shared_routes().await;
+                self.set_notice(Some("Friends can no longer see your route.".to_string()));
+            }
+            Err(e) => self.set_error(Some(format!("Your route is still being shared: {e}"))),
+        }
     }
 
     pub async fn refresh_friend_locations(&self) -> anyhow::Result<()> {
@@ -1880,6 +1968,29 @@ impl PinpointApp {
         result
     }
 
+    /// Allow or forbid Wi-Fi positioning on a computer without GPS.
+    pub fn set_wifi_allowed(&self, allowed: bool) {
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .wifi_allowed = allowed;
+    }
+
+    /// GPS is preferred; this is only reached without it. `None` when Wi-Fi
+    /// positioning has not been allowed or cannot work here.
+    async fn wifi_fix(&self) -> Option<Result<(f64, f64, f64), &'static str>> {
+        let allowed = self
+            .data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .wifi_allowed;
+        if allowed && crate::wifi_location::available() {
+            Some(crate::wifi_location::locate().await)
+        } else {
+            None
+        }
+    }
+
     /// Read the current device fix without publishing it. The caller decides
     /// whether to show a self marker, centre the map, or publish.
     pub fn locate(&self) -> Option<(f64, f64, f64)> {
@@ -1907,6 +2018,14 @@ impl PinpointApp {
                 .flatten()
             }
         };
+        let fix = match fix {
+            Some(fix) => Some(fix),
+            None => match self.wifi_fix().await {
+                Some(Ok(fix)) => Some(fix),
+                Some(Err(reason)) => return LocateOutcome::WifiFailed(reason),
+                None => None,
+            },
+        };
         let Some((lat, lon, accuracy)) = fix else {
             return LocateOutcome::NoFix;
         };
@@ -1928,6 +2047,7 @@ impl PinpointApp {
             updated_at: chrono::Utc::now().to_rfc3339(),
             accuracy: Some(accuracy),
         });
+        d.measured_fix = Some((lat, lon, accuracy));
         d.map_center_lat = lat;
         d.map_center_lon = lon;
         d.map_zoom = d.map_zoom.max(14);
@@ -1953,6 +2073,17 @@ impl PinpointApp {
             .await
             .ok()
             .flatten(),
+        };
+        let fix = match fix {
+            Some(fix) => Some(fix),
+            None => match self.wifi_fix().await {
+                Some(Ok(fix)) => Some(fix),
+                Some(Err(reason)) => {
+                    self.set_error(Some(reason.to_string()));
+                    return Err(anyhow::anyhow!(reason));
+                }
+                None => None,
+            },
         };
         match fix {
             Some((lat, lon, accuracy)) => self.publish_location(lat, lon, accuracy).await,

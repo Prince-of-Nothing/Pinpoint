@@ -1,4 +1,5 @@
 //! Emergency screen
+use super::spot_pick::Form;
 use super::theme;
 use super::{PendingAction, PinpointAppUI};
 use eframe::egui::{self, RichText};
@@ -19,7 +20,7 @@ impl PinpointAppUI {
             "Only friends with an active share from you can see an alert.",
         );
         ui.add_space(10.0);
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Send alert");
             ui.colored_label(
                 theme::danger_col(),
@@ -34,23 +35,28 @@ impl PinpointAppUI {
                 "Pinpoint is not an emergency service. In an emergency, call your local emergency number.",
             );
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                theme::labelled_field(ui, "Latitude", |ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.emergency.lat)
-                            .hint_text("e.g. 41.89")
-                            .desired_width(110.0),
-                    )
-                });
-                theme::labelled_field(ui, "Longitude", |ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.emergency.lon)
-                            .hint_text("e.g. -87.63")
-                            .desired_width(110.0),
-                    )
-                });
+            // Each label stays with its own field when a narrow screen wraps them.
+            ui.horizontal_wrapped(|ui| {
+                for (label, value, hint) in [
+                    ("Latitude", &mut self.emergency.lat, "e.g. 41.89"),
+                    ("Longitude", &mut self.emergency.lon, "e.g. -87.63"),
+                ] {
+                    ui.allocate_ui(egui::vec2(220.0, 44.0), |ui| {
+                        ui.horizontal(|ui| {
+                            theme::labelled_field(ui, label, |ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(value)
+                                        .margin(crate::ui::theme::FIELD_MARGIN)
+                                        .hint_text(hint)
+                                        .desired_width(110.0),
+                                )
+                            });
+                        });
+                    });
+                }
             });
-            ui.add_space(4.0);
+            self.draw_position_helpers(ui, Form::Emergency);
+            ui.add_space(8.0);
             // The first tap only asks for confirmation. An alert goes to the
             // friends you share with and publishes your location, so it must not
             // fire on a single accidental tap.
@@ -92,7 +98,7 @@ impl PinpointAppUI {
             }
         });
         ui.add_space(10.0);
-        theme::card(ui, |ui| {
+        theme::full_card(ui, |ui| {
             theme::card_title(ui, "Alerts");
             let data = self.app.data();
             let d = data

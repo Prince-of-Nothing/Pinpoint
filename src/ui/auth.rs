@@ -20,20 +20,19 @@ impl PinpointAppUI {
             return;
         }
         let compact = Self::is_compact(ctx);
-        ui.vertical_centered(|ui| {
+        column(ui, |ui| {
             if !compact {
-                ui.heading("Pinpoint");
-                ui.label("Private location sharing for trusted friends");
+                ui.heading("Welcome back");
+                theme::caption(ui, "Private location sharing for trusted friends");
             }
             ui.add_space(if compact { 10.0 } else { 20.0 });
 
             theme::card(ui, |ui| {
-                ui.label("Sign in");
-                ui.add_space(8.0);
-                let field_width = if compact { 300.0 } else { 250.0 };
+                let field_width = ui.available_width();
                 theme::labelled_field(ui, "Email", |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.auth.login_email)
+                            .margin(crate::ui::theme::FIELD_MARGIN)
                             .hint_text("you@example.com")
                             .char_limit(254)
                             .desired_width(field_width),
@@ -43,6 +42,7 @@ impl PinpointAppUI {
                 theme::labelled_field(ui, "Password", |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.auth.login_password)
+                            .margin(crate::ui::theme::FIELD_MARGIN)
                             .password(true)
                             .char_limit(128)
                             .desired_width(field_width),
@@ -52,13 +52,14 @@ impl PinpointAppUI {
                 theme::labelled_field(ui, "Authenticator code (if MFA is on)", |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.auth.login_totp)
+                            .margin(crate::ui::theme::FIELD_MARGIN)
                             .hint_text("6 digits")
                             .char_limit(6)
                             .desired_width(field_width),
                     )
                 });
                 ui.add_space(16.0);
-                if theme::primary_button(ui, "Sign in").clicked()
+                if wide(ui, |ui| theme::primary_button(ui, "Sign in")).clicked()
                     && !self.auth.login_email.is_empty()
                     && !self.auth.login_password.is_empty()
                 {
@@ -83,13 +84,13 @@ impl PinpointAppUI {
                     );
                 }
                 ui.add_space(8.0);
-                if ui.button("Register").clicked() {
+                if wide(ui, |ui| ui.button("Create account")).clicked() {
                     self.app.set_screen(CurrentScreen::Register);
                 }
             });
 
             ui.add_space(8.0);
-            let field_width = if compact { 300.0 } else { 250.0 };
+            let field_width = ui.available_width();
             let now = std::time::Instant::now();
             let anonymous_busy = self.app.is_loading()
                 || self
@@ -116,6 +117,7 @@ impl PinpointAppUI {
                     theme::labelled_field(ui, "Recovery code", |ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.auth.recover_code_input)
+                                .margin(crate::ui::theme::FIELD_MARGIN)
                                 .char_limit(64)
                                 .desired_width(field_width),
                         )
@@ -135,7 +137,10 @@ impl PinpointAppUI {
                 });
             }
             ui.add_space(8.0);
-            ui.collapsing("Server", |ui| self.draw_server_settings(ui));
+            // The header names the server, so nobody signs in to the wrong one unawares.
+            egui::CollapsingHeader::new(format!("Server: {}", self.app.backend_url()))
+                .id_salt("sign_in_server")
+                .show(ui, |ui| self.draw_server_settings(ui));
         });
     }
 
@@ -224,7 +229,7 @@ impl PinpointAppUI {
             return;
         }
         let compact = Self::is_compact(ctx);
-        ui.vertical_centered(|ui| {
+        column(ui, |ui| {
             if !compact {
                 ui.heading("Create Account");
             }
@@ -233,10 +238,11 @@ impl PinpointAppUI {
             theme::card(ui, |ui| {
                 ui.label("New to Pinpoint?");
                 ui.add_space(10.0);
-                let field_width = if compact { 300.0 } else { 200.0 };
+                let field_width = ui.available_width();
                 theme::labelled_field(ui, "Email", |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.auth.register_email)
+                            .margin(crate::ui::theme::FIELD_MARGIN)
                             .char_limit(254)
                             .desired_width(field_width),
                     )
@@ -245,6 +251,7 @@ impl PinpointAppUI {
                 theme::labelled_field(ui, "Password", |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.auth.register_password)
+                            .margin(crate::ui::theme::FIELD_MARGIN)
                             .password(true)
                             .char_limit(128)
                             .desired_width(field_width),
@@ -254,6 +261,7 @@ impl PinpointAppUI {
                 theme::labelled_field(ui, "Full name", |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.auth.register_full_name)
+                            .margin(crate::ui::theme::FIELD_MARGIN)
                             .char_limit(100)
                             .desired_width(field_width),
                     )
@@ -290,4 +298,26 @@ impl PinpointAppUI {
             });
         });
     }
+}
+
+/// A centred column for the sign-in and registration forms, scrolling in short windows.
+fn column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            let width = ui.available_width().min(380.0);
+            let side = (ui.available_width() - width) / 2.0;
+            ui.horizontal_top(|ui| {
+                ui.add_space((side - ui.spacing().item_spacing.x).max(0.0));
+                ui.vertical(|ui| {
+                    ui.set_width(width);
+                    add(ui);
+                });
+            });
+        });
+}
+
+/// One control stretched across the column.
+fn wide(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> egui::Response) -> egui::Response {
+    ui.vertical_centered_justified(add).inner
 }

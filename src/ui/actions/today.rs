@@ -4,10 +4,6 @@ use crate::app::LocateOutcome;
 use crate::app::PinpointApp;
 use std::sync::Mutex;
 
-pub(super) async fn publish_location(app: &PinpointApp, lat: f64, lon: f64, accuracy: f64) {
-    let _ = app.publish_location(lat, lon, accuracy).await;
-}
-
 pub(super) async fn create_note(
     app: &PinpointApp,
     note_saved: &Mutex<Option<(String, String)>>,
@@ -83,6 +79,7 @@ pub(super) async fn locate(app: &PinpointApp) {
         } => {
             app.set_notice(Some(format!("Located: {latitude:.5}, {longitude:.5}")));
         }
+        LocateOutcome::WifiFailed(reason) => app.set_error(Some(reason.to_string())),
         LocateOutcome::NoFix => app.set_error(Some(
             "No location fix yet. Check that device Location is on, then try again.".to_string(),
         )),

@@ -15,7 +15,25 @@ use super::CurrentScreen;
 use super::PendingAction;
 use super::PinpointAppUI;
 
+/// Widest the content of a text screen grows on a big window, in points.
+const READING_COLUMN: f32 = 920.0;
+
 impl PinpointAppUI {
+    /// Bring theme, font and text size in line with the saved choices.
+    fn apply_appearance(&mut self, ctx: &egui::Context) {
+        theme::sync_theme(ctx, self.prefs.theme_id());
+        if self.applied_font.as_deref() != Some(self.prefs.font.as_str()) {
+            super::fonts::apply(ctx, &self.prefs.font);
+            self.applied_font = Some(self.prefs.font.clone());
+        }
+        // Only on a change, so the Ctrl +/- shortcuts keep working between changes.
+        if self.applied_text_size != Some(self.prefs.text_size) {
+            let factor = f32::from(self.prefs.text_size.clamp(70, 160)) / 100.0;
+            ctx.set_zoom_factor(factor);
+            self.applied_text_size = Some(self.prefs.text_size);
+        }
+    }
+
     /// Startup steps and lock gates. Returns true when this frame must stop before drawing.
     pub(super) fn start_frame(&mut self, ctx: &egui::Context) -> bool {
         if !self.theme_installed {
@@ -26,7 +44,7 @@ impl PinpointAppUI {
             self.app
                 .set_repaint_hook(move || repaint_ctx.request_repaint());
         }
-        theme::sync_theme(ctx, self.prefs.light_theme);
+        self.apply_appearance(ctx);
         #[cfg(target_os = "android")]
         store_android_context(ctx);
         // Nothing of the app is shown until the keychain is open (Linux only).
@@ -194,114 +212,127 @@ impl PinpointAppUI {
         } else {
             egui::CentralPanel::default()
         };
+        self.draw_side_nav(ctx);
+        self.draw_spot_pick_banner(ctx);
+        self.draw_online_map_prompt(ctx);
+        self.draw_wifi_prompt(ctx);
         panel.show(ctx, |ui| {
             self.draw_header_bar(ui, ctx);
             self.draw_update_banner(ui);
             // The People tab holds Friends and Sharing; the switch moves
             // between them without a bottom tab of its own.
-            if compact
-                && matches!(
-                    self.app.current_screen(),
-                    CurrentScreen::Friends | CurrentScreen::Sharing
-                )
-            {
+            if matches!(
+                self.app.current_screen(),
+                CurrentScreen::Friends | CurrentScreen::Sharing
+            ) {
                 let current = self.app.current_screen();
                 if let Some(screen) = phone_tabs::draw_people_switch(ui, &current) {
                     self.app.set_screen(screen);
                 }
             }
-            let auth_screen = matches!(
-                self.app.current_screen(),
-                CurrentScreen::Login | CurrentScreen::Register
-            );
-            let forced_password = self.app.current_screen() == CurrentScreen::ChangePassword
-                && self
-                    .app
-                    .data()
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .must_change_password;
-            if !auth_screen && !forced_password {
-                self.draw_main_toolbar(ui);
-            }
-
-            match self.app.current_screen() {
-                CurrentScreen::Map => {
-                    self.draw_map_screen(ui, ctx);
-                }
-                CurrentScreen::Today => {
-                    if self.app.is_signed_in() {
-                        self.draw_today_screen(ui, ctx);
-                    } else {
-                        self.draw_sign_in_required(ui, ctx, "Today");
-                    }
-                }
-                CurrentScreen::Messages => {
-                    if self.app.is_signed_in() {
-                        self.draw_messages_screen(ui, ctx);
-                    } else {
-                        self.draw_sign_in_required(ui, ctx, "Messages");
-                    }
-                }
-                CurrentScreen::Login => self.draw_login_form(ui, ctx),
-                CurrentScreen::Register => self.draw_register(ui, ctx),
-                CurrentScreen::Places => self.draw_places_screen(ui, ctx),
-                CurrentScreen::Bookmarks => self.draw_bookmarks_screen(ui, ctx),
-                CurrentScreen::Trips => {
-                    if self.app.is_signed_in() {
-                        self.draw_trips_screen(ui, ctx);
-                    } else {
-                        self.draw_sign_in_required(ui, ctx, "Trips");
-                    }
-                }
-                CurrentScreen::Emergency => {
-                    if self.app.is_signed_in() {
-                        self.draw_emergency_screen(ui, ctx);
-                    } else {
-                        self.draw_sign_in_required(ui, ctx, "Emergency");
-                    }
-                }
-                CurrentScreen::Profile => {
-                    if self.app.is_signed_in() {
-                        self.draw_profile_screen(ui, ctx);
-                    } else {
-                        self.draw_sign_in_required(ui, ctx, "Profile");
-                    }
-                }
-                CurrentScreen::About => self.draw_about_screen(ui, ctx),
-                CurrentScreen::Friends => {
-                    if self.app.is_signed_in() {
-                        self.draw_friends_screen(ui, ctx);
-                    } else {
-                        self.draw_sign_in_required(ui, ctx, "Friends");
-                    }
-                }
-                CurrentScreen::Sharing => {
-                    if self.app.is_signed_in() {
-                        self.draw_sharing_screen(ui, ctx);
-                    } else {
-                        self.draw_sign_in_required(ui, ctx, "Sharing");
-                    }
-                }
-                CurrentScreen::Admin => {
-                    if self.app.is_signed_in() {
-                        self.draw_admin_screen(ui, ctx);
-                    } else {
-                        self.draw_sign_in_required(ui, ctx, "Admin");
-                    }
-                }
-                CurrentScreen::Kiosk => {
-                    self.draw_kiosk_screen(ui, ctx);
-                }
-                CurrentScreen::ChangePassword => {
-                    if self.app.is_signed_in() {
-                        self.draw_change_password_screen(ui, ctx);
-                    } else {
-                        self.draw_sign_in_required(ui, ctx, "Change Password");
-                    }
-                }
+            let screen = self.app.current_screen();
+            // The map, the admin tables and the kiosk board use the whole width.
+            if compact
+                || matches!(
+                    screen,
+                    CurrentScreen::Map | CurrentScreen::Admin | CurrentScreen::Kiosk
+                )
+            {
+                self.draw_current_screen(ui, ctx);
+            } else {
+                // Wide windows: keep text at a readable length instead of
+                // stretching every card across the whole screen.
+                let full = ui.max_rect();
+                let width = full.width().min(READING_COLUMN);
+                let column = egui::Rect::from_x_y_ranges(
+                    full.center().x - width / 2.0..=full.center().x + width / 2.0,
+                    full.y_range(),
+                );
+                ui.scope_builder(egui::UiBuilder::new().max_rect(column), |ui| {
+                    self.draw_current_screen(ui, ctx);
+                });
             }
         });
+    }
+
+    /// The screen the person is on, drawn into the space under the header.
+    fn draw_current_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        match self.app.current_screen() {
+            CurrentScreen::Map => {
+                self.draw_map_screen(ui, ctx);
+            }
+            CurrentScreen::Today => {
+                if self.app.is_signed_in() {
+                    self.draw_today_screen(ui, ctx);
+                } else {
+                    self.draw_sign_in_required(ui, ctx, "Today");
+                }
+            }
+            CurrentScreen::Messages => {
+                if self.app.is_signed_in() {
+                    self.draw_messages_screen(ui, ctx);
+                } else {
+                    self.draw_sign_in_required(ui, ctx, "Messages");
+                }
+            }
+            CurrentScreen::Login => self.draw_login_form(ui, ctx),
+            CurrentScreen::Register => self.draw_register(ui, ctx),
+            CurrentScreen::Places => self.draw_places_screen(ui, ctx),
+            CurrentScreen::Bookmarks => self.draw_bookmarks_screen(ui, ctx),
+            CurrentScreen::Trips => {
+                if self.app.is_signed_in() {
+                    self.draw_trips_screen(ui, ctx);
+                } else {
+                    self.draw_sign_in_required(ui, ctx, "Trips");
+                }
+            }
+            CurrentScreen::Emergency => {
+                if self.app.is_signed_in() {
+                    self.draw_emergency_screen(ui, ctx);
+                } else {
+                    self.draw_sign_in_required(ui, ctx, "Emergency");
+                }
+            }
+            CurrentScreen::Profile => {
+                if self.app.is_signed_in() {
+                    self.draw_profile_screen(ui, ctx);
+                } else {
+                    self.draw_sign_in_required(ui, ctx, "Profile");
+                }
+            }
+            CurrentScreen::About => self.draw_about_screen(ui, ctx),
+            CurrentScreen::Friends => {
+                if self.app.is_signed_in() {
+                    self.draw_friends_screen(ui, ctx);
+                } else {
+                    self.draw_sign_in_required(ui, ctx, "Friends");
+                }
+            }
+            CurrentScreen::Sharing => {
+                if self.app.is_signed_in() {
+                    self.draw_sharing_screen(ui, ctx);
+                } else {
+                    self.draw_sign_in_required(ui, ctx, "Sharing");
+                }
+            }
+            CurrentScreen::Admin => {
+                if self.app.is_signed_in() {
+                    self.draw_admin_screen(ui, ctx);
+                } else {
+                    self.draw_sign_in_required(ui, ctx, "Admin");
+                }
+            }
+            CurrentScreen::Kiosk => {
+                self.draw_kiosk_screen(ui, ctx);
+            }
+            CurrentScreen::ChangePassword => {
+                if self.app.is_signed_in() {
+                    self.draw_change_password_screen(ui, ctx);
+                } else {
+                    self.draw_sign_in_required(ui, ctx, "Change Password");
+                }
+            }
+        }
     }
 
     /// Dialogs drawn last: share sheet, recovery code, crash and update dialogs, and the focus guard.

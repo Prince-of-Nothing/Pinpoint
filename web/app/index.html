@@ -157,7 +157,6 @@
               </p>
               <button id="account-open" type="button" class="account-menu-item">Account and privacy</button>
               <button id="admin-tab" type="button" class="account-menu-item hidden">Admin console</button>
-              <button id="theme-toggle" type="button" class="account-menu-item" aria-label="Switch to dark theme">Dark theme</button>
               <button id="logout" type="button" class="account-menu-item danger-text">Sign out</button>
             </div>
           </details>
@@ -465,12 +464,6 @@
             </p>
             <button type="button" id="publish-gps" class="publish-gps">Share my current location</button>
             <p id="publish-status" class="muted small" role="status" aria-live="polite"></p>
-            <button type="button" id="publish-manual-toggle" class="publish-manual-toggle" aria-expanded="false" aria-controls="publish-form">Enter coordinates instead</button>
-            <form id="publish-form" class="publish-manual hidden">
-              <label>Latitude <input id="publish-lat" type="number" step="any" min="-90" max="90" required /></label>
-              <label>Longitude <input id="publish-lon" type="number" step="any" min="-180" max="180" required /></label>
-              <button type="submit" class="secondary">Publish these coordinates</button>
-            </form>
           </div>
 
           <div class="card" id="friends-card" data-sections="friends">
@@ -739,6 +732,20 @@
               account data are never sent.
             </p>
             <p id="online-map-error" class="online-map-error hidden" role="alert"></p>
+          </div>
+
+          <div class="card" data-sections="account">
+            <h2>Appearance</h2>
+            <label>Theme
+              <select id="theme-select"></select>
+            </label>
+            <label>Font
+              <select id="font-select"></select>
+            </label>
+            <label>Text size
+              <select id="textsize-select"></select>
+            </label>
+            <p class="muted">Saved on this device only.</p>
           </div>
 
           <div class="card" data-sections="account">

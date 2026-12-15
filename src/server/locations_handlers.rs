@@ -8,9 +8,11 @@ use serde_json::{json, Value};
 
 use super::events::EventKind;
 use super::handlers::{require_current_user, share_json};
-use super::state::{AppState, Store};
+use super::state::{AppState, IncidentChange, Store};
 use super::{error_envelope, CurrentUser, IntoResponse};
 use crate::models::{LocationShare, PlaceNote};
+
+const ROUTE_NEEDS_EXACT: &str = "Routes can only be shared with an exact location share.";
 
 /// Longest share the native and web UIs offer: seven days.
 const MAX_SHARE_HOURS: i64 = 168;
@@ -48,19 +50,23 @@ pub(crate) fn visible_share(store: &Store, viewer: i64, owner: i64) -> Option<&L
             && ((f.requester_id == viewer && f.receiver_id == owner)
                 || (f.requester_id == owner && f.receiver_id == viewer))
     })?;
-    let now = chrono::Utc::now();
     store.shares.iter().find(|s| {
         s.friendship_id == friendship.id
             && s.owner_id == owner
-            && s.is_active
             && s.direction != "from_friend"
             && ["exact", "approximate", "city_only"].contains(&s.precision_level.as_str())
-            && s.expires_at.as_deref().is_none_or(|raw| {
-                chrono::DateTime::parse_from_rfc3339(raw)
-                    .map(|expiry| expiry.with_timezone(&chrono::Utc) > now)
-                    .unwrap_or(false)
-            })
+            && is_running(s)
     })
+}
+
+/// Neither paused nor past its expiry. An unreadable expiry counts as past.
+fn is_running(share: &LocationShare) -> bool {
+    share.is_active
+        && share.expires_at.as_deref().is_none_or(|raw| {
+            chrono::DateTime::parse_from_rfc3339(raw)
+                .map(|expiry| expiry.with_timezone(&chrono::Utc) > chrono::Utc::now())
+                .unwrap_or(false)
+        })
 }
 
 fn round_for_precision(lat: f64, lon: f64, precision: &str) -> (f64, f64) {
@@ -151,6 +157,14 @@ pub async fn create_share(
     if friendship_id <= 0 {
         return error_envelope("VALIDATION_FAILED", "friendship_id is required");
     }
+    // Absent keeps what the owner chose before; a new share starts with it off.
+    let share_route = match body.get("share_route").map(Value::as_bool) {
+        Some(None) => return error_envelope("VALIDATION_FAILED", "share_route must be a boolean"),
+        wanted => wanted.flatten(),
+    };
+    if share_route == Some(true) && precision != "exact" {
+        return error_envelope("VALIDATION_FAILED", ROUTE_NEEDS_EXACT);
+    }
     // Per-friend control is an upsert: one share per friendship + direction.
     // Shares are written directly to Postgres, never by a whole-store
     // snapshot, so a stale replica cannot resurrect a revoked share.
@@ -172,6 +186,9 @@ pub async fn create_share(
         if let Some(existing) = store.shares.iter_mut().find(|s| {
             s.owner_id == cu.user_id && s.friendship_id == friendship_id && s.direction == direction
         }) {
+            // A paused or expired share made again starts with the switch off.
+            let kept = is_running(existing) && existing.share_route;
+            existing.share_route = precision == "exact" && share_route.unwrap_or(kept);
             existing.precision_level = precision;
             existing.expires_at = expires_at;
             existing.is_active = true;
@@ -192,6 +209,7 @@ pub async fn create_share(
                 last_location_update_at: None,
                 expires_at,
                 label,
+                share_route: share_route.unwrap_or(false),
             };
             store.shares.push(share.clone());
             (StatusCode::CREATED, share)
@@ -312,7 +330,24 @@ pub async fn update_share(
             None
         };
 
+        let next_route = match body.get("share_route").map(Value::as_bool) {
+            Some(None) => {
+                return error_envelope("VALIDATION_FAILED", "share_route must be a boolean")
+            }
+            wanted => wanted.flatten(),
+        };
+        let precision_after = next_precision
+            .as_deref()
+            .unwrap_or(&store.shares[pos].precision_level);
+        if next_route == Some(true) && precision_after != "exact" {
+            return error_envelope("VALIDATION_FAILED", ROUTE_NEEDS_EXACT);
+        }
+
         let share = &mut store.shares[pos];
+        let was_running = is_running(share);
+        if let Some(allowed) = next_route {
+            share.share_route = allowed;
+        }
         if let Some(active) = next_active {
             share.is_active = active;
         }
@@ -327,6 +362,12 @@ pub async fn update_share(
         }
         if let Some(e) = next_expiry {
             share.expires_at = e;
+        }
+        // Pausing, lapsing or coarsening turns the switch off, so resuming or
+        // going back to exact does not quietly turn route sharing on again.
+        let lapsed = !was_running && next_route.is_none();
+        if lapsed || !share.is_active || share.precision_level != "exact" {
+            share.share_route = false;
         }
         let updated = share.clone();
         (share_json(share), updated)
@@ -876,18 +917,17 @@ pub async fn create_check_in(
             "kind must be manual, scheduled, or trip",
         );
     }
-    let mut store = state
+    let me = state
         .store
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let me = match store.find_user_by_id(cu.user_id).cloned() {
-        Some(u) => u,
-        None => return error_envelope("USER_NOT_FOUND", "User not found."),
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .find_user_by_id(cu.user_id)
+        .cloned();
+    let Some(me) = me else {
+        return error_envelope("USER_NOT_FOUND", "User not found.");
     };
-    let id = store.next_check_in_id;
-    store.next_check_in_id += 1;
-    let ci = crate::models::CheckIn {
-        id,
+    let check_in = crate::models::CheckIn {
+        id: 0,
         user_id: me.id,
         user_name: me.full_name.clone(),
         latitude: lat,
@@ -896,7 +936,9 @@ pub async fn create_check_in(
         kind,
         created_at: chrono::Utc::now().to_rfc3339(),
     };
-    store.check_ins.push(ci.clone());
+    let Some(ci) = state.record_check_in(check_in).await else {
+        return error_envelope("STORE_UNAVAILABLE", "The check-in could not be saved.");
+    };
     (
         StatusCode::CREATED,
         Json(json!({
@@ -947,8 +989,14 @@ pub async fn delete_check_in(
         Ok(cu) => cu,
         Err(resp) => return resp,
     };
-    if !state.delete_check_in(id, cu.user_id).await {
-        return error_envelope("CHECK_IN_NOT_FOUND", "Check-in not found.");
+    match state.delete_check_in(id, cu.user_id).await {
+        Ok(()) => {}
+        Err(IncidentChange::NotFound) => {
+            return error_envelope("CHECK_IN_NOT_FOUND", "Check-in not found.")
+        }
+        Err(IncidentChange::Unavailable) => {
+            return error_envelope("STORE_UNAVAILABLE", "The check-in could not be deleted.")
+        }
     }
     (
         StatusCode::OK,
@@ -975,15 +1023,37 @@ pub async fn trigger_emergency(
             "latitude must be -90..90, longitude -180..180",
         );
     }
-    let (alert, location, viewers) = {
+    let me = state
+        .store
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .find_user_by_id(cu.user_id)
+        .cloned();
+    let Some(me) = me else {
+        return error_envelope("USER_NOT_FOUND", "User not found.");
+    };
+    // The alert is saved first: if it cannot be, nothing else changes and the person is
+    // told it did not go out.
+    let new_alert = crate::models::EmergencyAlert {
+        id: 0,
+        user_id: me.id,
+        user_name: me.full_name.clone(),
+        latitude: lat,
+        longitude: lon,
+        created_at: chrono::Utc::now().to_rfc3339(),
+        resolved: false,
+    };
+    let Some(alert) = state.record_emergency(new_alert).await else {
+        return error_envelope(
+            "STORE_UNAVAILABLE",
+            "The alert could not be saved, so your friends have not been told.",
+        );
+    };
+    let (location, viewers) = {
         let mut store = state
             .store
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let me = match store.find_user_by_id(cu.user_id).cloned() {
-            Some(u) => u,
-            None => return error_envelope("USER_NOT_FOUND", "User not found."),
-        };
         // Publish the emergency point as the latest location. Paused shares
         // stay paused: an emergency must not override the owner's consent.
         if let Some(loc) = store.locations.iter_mut().find(|l| l.user_id == me.id) {
@@ -1001,21 +1071,8 @@ pub async fn trigger_emergency(
                 accuracy: None,
             });
         }
-        let id = store.next_emergency_id;
-        store.next_emergency_id += 1;
-        let alert = crate::models::EmergencyAlert {
-            id,
-            user_id: me.id,
-            user_name: me.full_name.clone(),
-            latitude: lat,
-            longitude: lon,
-            created_at: chrono::Utc::now().to_rfc3339(),
-            resolved: false,
-        };
-        store.emergencies.push(alert.clone());
         let viewers = super::events::location_viewers(&store, me.id);
         (
-            alert,
             store.locations.iter().find(|l| l.user_id == me.id).cloned(),
             viewers,
         )
@@ -1081,23 +1138,28 @@ pub async fn resolve_emergency(
         .get("resolved")
         .and_then(Value::as_bool)
         .unwrap_or(true);
-    let mut store = state
-        .store
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let alert = match store.emergencies.iter_mut().find(|e| e.id == id) {
-        Some(e) if e.user_id == cu.user_id => e,
-        _ => return error_envelope("EMERGENCY_NOT_FOUND", "Emergency alert not found."),
+    let alert = match state.set_emergency_resolved(id, cu.user_id, resolved).await {
+        Ok(alert) => alert,
+        Err(IncidentChange::NotFound) => {
+            return error_envelope("EMERGENCY_NOT_FOUND", "Emergency alert not found.")
+        }
+        Err(IncidentChange::Unavailable) => {
+            return error_envelope("STORE_UNAVAILABLE", "The change could not be saved.")
+        }
     };
-    alert.resolved = resolved;
     let response_body = json!({
         "id": alert.id, "user_id": alert.user_id, "user_name": alert.user_name,
         "latitude": alert.latitude, "longitude": alert.longitude,
         "created_at": alert.created_at, "resolved": alert.resolved,
     });
     let owner = alert.user_id;
-    let viewers = super::events::location_viewers(&store, owner);
-    drop(store);
+    let viewers = super::events::location_viewers(
+        &state
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        owner,
+    );
     state.events.publish(viewers, EventKind::Locations);
     (StatusCode::OK, Json(response_body)).into_response()
 }

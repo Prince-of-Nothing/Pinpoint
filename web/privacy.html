@@ -28,6 +28,7 @@
     <tr><td>Current location publish</td><td>Served only to recipients of an active, explicit share</td><td>Latest overwritten by the next publish; a private trail is retained for 7 days, pruned hourly, and the app returns the last 24 hours. Only you can read it</td></tr>
     <tr><td>Background sharing (Android, opt-in)</td><td>Publishes the latest location on the interval you choose while the app is in the background</td><td>Off by default; a persistent notification stays visible and you can stop it at any time</td></tr>
     <tr><td>Share permissions</td><td>The consent records themselves</td><td>Until revoked or expired</td></tr>
+    <tr><td>Shared route (desktop and phone apps)</td><td>Lets the friends you chose follow one trip: the route line, the destination and the expected arrival time. Off for every friend until you turn it on, and sent only when you press Show this route</td><td>Until you stop it, or two hours after the arrival time, 24 hours at most; deleted with the account</td></tr>
     <tr><td>Friend relations</td><td>Precondition for sharing</td><td>Until removed</td></tr>
     <tr><td>Session metadata</td><td>Keep you signed in and let you revoke devices</td><td>Until sign-out, revoke, expiry or account deletion</td></tr>
     <tr><td>Encrypted messages</td><td>1:1 text with accepted friends; the server stores ciphertext, public keys and read state</td><td>Until account deletion; the server cannot read the message body</td></tr>
@@ -46,7 +47,8 @@
     <li>No friend-visible location history: the server stores the latest publish plus a private trail that only you can read. The trail is pruned hourly after 7 days.</li>
     <li>No IP-based geolocation, WebRTC location, or tracking IP addresses for analytics. Abuse limits use a short-lived keyed hash of the client address; raw IP addresses are not stored.</li>
     <li>No friend list, account data or trail sent to OpenStreetMap. Your searches, map tiles and the route endpoints you choose reach the OSM services.</li>
-    <li>Offline map downloads are the only other requests, and you start each one. Each fetches a file from the project's GitHub releases, which sees your IP address, as with any download.</li>
+    <li>Linux desktop app only, and only after you press Allow: on a computer without GPS, the hardware addresses and signal strength of nearby Wi-Fi routers are sent to beacondb.net when you ask where you are. Network names are not sent.</li>
+    <li>You start each offline map download. Each fetches a file from the project's GitHub releases, which sees your IP address, as with any download.</li>
     <li>No hidden requests. The only automatic external request is at most one GitHub releases check a day for the same app version, plus one after installing a new version. It sends only <code>Pinpoint/&lt;version&gt;</code> as the User-Agent. GitHub sees the request IP, as with any HTTPS request. You can turn it off in Profile &amp; settings.</li>
   </ul>
 

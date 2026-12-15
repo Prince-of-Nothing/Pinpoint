@@ -190,10 +190,10 @@ assert.match(
   "the desktop navigation banner must sit below the top search bar",
 );
 // Command bar: one row at the top; the header only shows on the sign-in screen,
-// and account, theme and sign-out live in the avatar menu at the end of the bar.
+// and account and sign-out live in the avatar menu at the end of the bar.
 assert.match(css, /body:has\(#app-panel:not\(\.hidden\)\) > header \{ display: none; \}/);
 const topbarHtml = page.slice(page.indexOf('<div class="map-topbar">'), page.indexOf('<div id="map-controls"'));
-for (const id of ["session-bar", "account-avatar", "user-handle", "account-open", "theme-toggle", "logout", "admin-tab"]) {
+for (const id of ["session-bar", "account-avatar", "user-handle", "account-open", "logout", "admin-tab"]) {
   assert.ok(topbarHtml.includes(`id="${id}"`), `#${id} must be in the command bar's account menu`);
 }
 assert.ok(!page.slice(0, page.indexOf("<main")).includes('id="logout"'), "the header must not hold session controls");

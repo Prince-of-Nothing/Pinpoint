@@ -124,6 +124,31 @@ async fn a_saved_password_change_is_read_back_after_a_reload() {
             .expect("read the row back");
     assert_eq!(stored.as_deref(), Some("new-hash"));
 
+    // The auth service also saves what it changes on its own copy of the users, such as the
+    // count of failed sign-ins that drives the lockout. That write keeps the user id counter
+    // ahead of every saved id, which needs UPDATE on the sequence. Without it the whole save
+    // was refused and the count never reached the database.
+    auth.refresh_from_db().await;
+    {
+        let mut store = auth.store.lock().expect("store lock");
+        let user = store
+            .users
+            .iter_mut()
+            .find(|user| user.id == 1)
+            .expect("the seeded account is loaded");
+        user.failed_login_attempts = 3;
+    }
+    auth.persist().await;
+    let failed: i32 =
+        sqlx::query_scalar("SELECT failed_login_attempts FROM pinpoint_users WHERE id = 1")
+            .fetch_one(&db)
+            .await
+            .expect("read the failed sign-in count back");
+    assert_eq!(
+        failed, 3,
+        "the auth role must be able to save its changes to users"
+    );
+
     auth_pool.close().await;
     db.close().await;
     sqlx::query(&format!(

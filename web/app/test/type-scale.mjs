@@ -45,5 +45,5 @@ const steps = {
   display: "26px",
 };
 for (const [name, value] of Object.entries(steps)) {
-  assert.match(tokens, new RegExp(`--type-${name}: ${value};`), `tokens.css must set --type-${name} to ${value}`);
+  assert.match(tokens, new RegExp(`--type-${name}: calc\\(${value} \\* var\\(--text-scale, 1\\)\\);`), `tokens.css must set --type-${name} to ${value} times the text size`);
 }

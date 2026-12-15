@@ -36,13 +36,13 @@ for (const sheet of SHEETS) {
     }
   }
 
-  // Spacing declarations: space tokens and the safe-area insets only. Viewport units stay.
+  // Spacing declarations: space tokens, the safe-area insets and the free edge band only. Viewport units stay.
   for (const match of css.matchAll(/(?<![\w-])(padding|margin|gap|row-gap|column-gap)(-[a-z-]+)?\s*:\s*([^;}]+)/g)) {
     const property = `${match[1]}${match[2] ?? ""}`;
     if (!SPACING.test(property)) continue;
     const value = match[3].trim();
     const names = varNames(value);
-    const allowed = names.every((name) => /^--(space-[1-6]|safe-(top|bottom))$/.test(name));
+    const allowed = names.every((name) => /^--(space-[1-6]|safe-(top|bottom)|edge-(x|top|bottom))$/.test(name));
     const rest = withoutVars(value);
     const literal = /(?<![\w.])\d*\.?\d+(rem|px|em)\b/.test(rest);
     if (!allowed || literal) {

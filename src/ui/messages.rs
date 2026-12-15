@@ -177,7 +177,7 @@ impl PinpointAppUI {
             }
         });
         if peer.is_none() {
-            theme::caption(ui, "Loading or select a friend.");
+            theme::caption(ui, "Choose a friend to read or send messages.");
         } else if peer.is_some_and(|peer| peer.key.is_none()) {
             theme::caption(ui, "Encryption key not published yet.");
         }
@@ -268,7 +268,7 @@ impl PinpointAppUI {
             }
         }
         ui.separator();
-        if messages.is_empty() {
+        if messages.is_empty() && peer.is_some() {
             theme::card(ui, |ui| {
                 ui.label("No messages yet. Say hello.");
             });
@@ -368,6 +368,7 @@ impl PinpointAppUI {
             let input = ui.add_sized(
                 [input_width, 44.0],
                 egui::TextEdit::singleline(&mut self.messages.draft)
+                    .margin(crate::ui::theme::FIELD_MARGIN)
                     .hint_text("Message (1-2000 characters)")
                     .char_limit(2000),
             );

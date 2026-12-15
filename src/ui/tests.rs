@@ -4,7 +4,7 @@ use super::map::{
     draw_mobile_map_search, draw_place_sheet_view, draw_publish_sheet_view, PlaceSheetAction,
     PublishSheetAction, SEARCH_INPUT_ID,
 };
-use super::route::{RoutePlan, RoutePoint, RouteSheetData};
+use super::route::{RoutePlan, RoutePoint, RouteSharingView, RouteSheetData};
 use super::share_sheet::{ShareSheet, ShareSheetAction, ShareSheetOutcome};
 use super::sheet_gate::gate_consumes_scroll;
 use super::{
@@ -389,6 +389,7 @@ fn real_share_sheet_save_and_stop_return_their_actions() {
         last_location_update_at: None,
         expires_at: None,
         label: None,
+        share_route: false,
     };
     let mut sheet = ShareSheet::for_friendship(&friendship, Some(1), &[existing]);
     assert_eq!(sheet.share_id, Some(9), "the stop control must be enabled");
@@ -488,6 +489,7 @@ fn real_route_sheet_blocks_the_page_and_focuses_close() {
                 true,
                 0.0,
                 RouteSheetData {
+                    sharing: RouteSharingView::default(),
                     map_center: (47.0, 28.8),
                     my_location: None,
                     selected_place: None,
@@ -582,6 +584,7 @@ fn real_route_sheet_actions_return_their_actions() {
         let _ = ctx.run(input, |ctx| {
             draw_sheet_input_gate(ctx);
             let data = RouteSheetData {
+                sharing: RouteSharingView::default(),
                 map_center: (47.0, 28.8),
                 my_location: None,
                 selected_place: None,
@@ -979,20 +982,7 @@ fn place_sheet_effects_write_the_bookmark_copy_and_share_text() {
 
 #[test]
 fn publish_effect_data_and_gps_steps_are_validated() {
-    use super::map::{gps_publish_step, parse_publish_fix, GpsPublishStep, PublishFix};
-
-    assert_eq!(
-        parse_publish_fix("47.01", "28.86"),
-        Some(PublishFix {
-            lat: 47.01,
-            lon: 28.86,
-            accuracy: 10.0,
-        })
-    );
-    assert!(parse_publish_fix(" 90 ", "-180 ").is_some());
-    assert!(parse_publish_fix("91", "0").is_none());
-    assert!(parse_publish_fix("0", "181").is_none());
-    assert!(parse_publish_fix("north", "28.86").is_none());
+    use super::map::{gps_publish_step, GpsPublishStep};
 
     use crate::platform::LocationPermission;
     assert_eq!(
@@ -1051,46 +1041,19 @@ fn publish_sheet_dispatch_produces_pending_actions_and_notices() {
     use super::map::publish_sheet_dispatch;
     use crate::platform::LocationPermission;
 
-    let publish = publish_sheet_dispatch(PublishSheetAction::Publish, "47.01", "28.86", || {
-        LocationPermission::Granted
-    });
-    assert_eq!(
-        publish.pending,
-        Some(PendingAction::PublishLocation {
-            lat: 47.01,
-            lon: 28.86,
-            accuracy: 10.0,
-        })
-    );
-    assert!(publish.close);
-    assert!(publish.error.is_none());
-
-    let invalid = publish_sheet_dispatch(PublishSheetAction::Publish, "91", "0", || unreachable!());
-    assert!(invalid.pending.is_none());
-    assert_eq!(
-        invalid.error.as_deref(),
-        Some("Enter a valid latitude (-90..90) and longitude (-180..180)")
-    );
-    assert!(!invalid.close);
-
-    let gps = publish_sheet_dispatch(PublishSheetAction::Gps, "", "", || {
-        LocationPermission::Granted
-    });
+    let gps = publish_sheet_dispatch(PublishSheetAction::Gps, || LocationPermission::Granted);
     assert_eq!(gps.pending, Some(PendingAction::PublishGpsLocation));
     assert!(!gps.close);
 
-    let waiting = publish_sheet_dispatch(PublishSheetAction::Gps, "", "", || {
-        LocationPermission::Requested
-    });
+    let waiting = publish_sheet_dispatch(PublishSheetAction::Gps, || LocationPermission::Requested);
     assert!(waiting.pending.is_none());
     assert!(waiting.notice.is_some());
 
-    let unavailable = publish_sheet_dispatch(PublishSheetAction::Gps, "", "", || {
-        LocationPermission::Unsupported
-    });
+    let unavailable =
+        publish_sheet_dispatch(PublishSheetAction::Gps, || LocationPermission::Unsupported);
     assert!(unavailable.error.is_some());
 
-    let close = publish_sheet_dispatch(PublishSheetAction::Close, "", "", || unreachable!());
+    let close = publish_sheet_dispatch(PublishSheetAction::Close, || unreachable!());
     assert!(close.close);
 }
 
@@ -1166,8 +1129,6 @@ fn real_publish_sheet_blocks_the_page_and_focuses_close() {
     use std::rc::Rc;
 
     let ctx = egui::Context::default();
-    let mut lat = String::new();
-    let mut lon = String::new();
     let background_clicks = Rc::new(Cell::new(0));
     let background_scroll = Rc::new(Cell::new(0.0_f32));
     let background_rect = Rc::new(Cell::new(None::<egui::Rect>));
@@ -1177,7 +1138,7 @@ fn real_publish_sheet_blocks_the_page_and_focuses_close() {
     let action = Rc::new(RefCell::new(None::<PublishSheetAction>));
     let focus_guard = Rc::new(RefCell::new(None::<egui::Id>));
 
-    let mut frame = |ctx: &egui::Context, events: Vec<egui::Event>| {
+    let frame = |ctx: &egui::Context, events: Vec<egui::Event>| {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -1199,14 +1160,7 @@ fn real_publish_sheet_blocks_the_page_and_focuses_close() {
             });
             let focus = focus_once.get();
             focus_once.set(false);
-            let outcome = draw_publish_sheet_view(
-                ctx,
-                crate::i18n::Lang::system(),
-                &mut lat,
-                &mut lon,
-                500.0,
-                focus,
-            );
+            let outcome = draw_publish_sheet_view(ctx, crate::i18n::Lang::system(), 500.0, focus);
             close_id.set(outcome.close_id);
             action.borrow_mut().replace(outcome.action);
             sheet_focus_guard(ctx, true, &mut focus_guard.borrow_mut());
@@ -1258,9 +1212,6 @@ fn real_publish_sheet_actions_return_their_actions() {
     use std::rc::Rc;
 
     let ctx = egui::Context::default();
-    let mut lat = String::new();
-    let mut lon = String::new();
-    let publish_rect = Rc::new(Cell::new(None::<egui::Rect>));
     let gps_rect = Rc::new(Cell::new(None::<egui::Rect>));
     let action = Rc::new(RefCell::new(None::<PublishSheetAction>));
 
@@ -1269,7 +1220,7 @@ fn real_publish_sheet_actions_return_their_actions() {
             .map(|response| response.rect)
     };
 
-    let mut frame = |ctx: &egui::Context, events: Vec<egui::Event>| {
+    let frame = |ctx: &egui::Context, events: Vec<egui::Event>| {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -1280,15 +1231,7 @@ fn real_publish_sheet_actions_return_their_actions() {
         };
         let _ = ctx.run(input, |ctx| {
             draw_sheet_input_gate(ctx);
-            let drawn = draw_publish_sheet_view(
-                ctx,
-                crate::i18n::Lang::system(),
-                &mut lat,
-                &mut lon,
-                500.0,
-                false,
-            );
-            publish_rect.set(rect_of(ctx, drawn.publish_id));
+            let drawn = draw_publish_sheet_view(ctx, crate::i18n::Lang::system(), 500.0, false);
             gps_rect.set(rect_of(ctx, drawn.gps_id));
             action.borrow_mut().replace(drawn.action);
         });
@@ -1296,160 +1239,16 @@ fn real_publish_sheet_actions_return_their_actions() {
 
     frame(&ctx, Vec::new());
     frame(&ctx, Vec::new());
-    let publish = publish_rect.get().expect("publish button rect");
     let gps = gps_rect.get().expect("gps button rect");
 
-    let mut click = |pos: egui::Pos2| {
+    let click = |pos: egui::Pos2| {
         frame(&ctx, vec![egui::Event::PointerMoved(pos)]);
         frame(&ctx, pointer_press(pos));
         frame(&ctx, pointer_release(pos));
     };
 
-    click(publish.center());
-    assert_eq!(action.borrow().clone(), Some(PublishSheetAction::Publish));
-
     click(gps.center());
     assert_eq!(action.borrow().clone(), Some(PublishSheetAction::Gps));
-}
-
-#[test]
-fn real_publish_sheet_manual_entry_returns_the_fix() {
-    use std::cell::{Cell, RefCell};
-    use std::rc::Rc;
-
-    let ctx = egui::Context::default();
-    let mut lat = String::new();
-    let mut lon = String::new();
-    let lat_rect = Rc::new(Cell::new(None::<egui::Rect>));
-    let lon_rect = Rc::new(Cell::new(None::<egui::Rect>));
-    let publish_rect = Rc::new(Cell::new(None::<egui::Rect>));
-    let action = Rc::new(RefCell::new(None::<PublishSheetAction>));
-
-    let mut frame = |ctx: &egui::Context, events: Vec<egui::Event>| {
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(500.0, 700.0),
-            )),
-            events,
-            ..Default::default()
-        };
-        let _ = ctx.run(input, |ctx| {
-            let drawn = draw_publish_sheet_view(
-                ctx,
-                crate::i18n::Lang::system(),
-                &mut lat,
-                &mut lon,
-                500.0,
-                false,
-            );
-            lat_rect.set(
-                ctx.read_response(egui::Id::new("publish_lat"))
-                    .map(|response| response.rect),
-            );
-            lon_rect.set(
-                ctx.read_response(egui::Id::new("publish_lon"))
-                    .map(|response| response.rect),
-            );
-            publish_rect.set(
-                drawn
-                    .publish_id
-                    .and_then(|id| ctx.read_response(id))
-                    .map(|response| response.rect),
-            );
-            action.borrow_mut().replace(drawn.action);
-        });
-    };
-
-    frame(&ctx, Vec::new());
-    frame(&ctx, Vec::new());
-    let lat_field = lat_rect.get().expect("latitude rect");
-    let lon_field = lon_rect.get().expect("longitude rect");
-    let publish_button = publish_rect.get().expect("publish rect");
-
-    frame(&ctx, vec![egui::Event::PointerMoved(lat_field.center())]);
-    frame(&ctx, pointer_press(lat_field.center()));
-    frame(&ctx, pointer_release(lat_field.center()));
-    frame(&ctx, vec![egui::Event::Text("47.01".into())]);
-
-    frame(&ctx, vec![egui::Event::PointerMoved(lon_field.center())]);
-    frame(&ctx, pointer_press(lon_field.center()));
-    frame(&ctx, pointer_release(lon_field.center()));
-    frame(&ctx, vec![egui::Event::Text("28.86".into())]);
-    frame(
-        &ctx,
-        vec![egui::Event::PointerMoved(publish_button.center())],
-    );
-    frame(&ctx, pointer_press(publish_button.center()));
-    frame(&ctx, pointer_release(publish_button.center()));
-    assert_eq!(lat, "47.01");
-    assert_eq!(lon, "28.86");
-    assert_eq!(action.borrow().clone(), Some(PublishSheetAction::Publish));
-
-    let dispatch =
-        super::map::publish_sheet_dispatch(PublishSheetAction::Publish, &lat, &lon, || {
-            unreachable!("manual publish does not ask for GPS permission")
-        });
-    assert_eq!(
-        dispatch.pending,
-        Some(PendingAction::PublishLocation {
-            lat: 47.01,
-            lon: 28.86,
-            accuracy: 10.0,
-        })
-    );
-}
-
-#[test]
-fn real_publish_sheet_fields_keep_stable_focus_ids() {
-    use std::cell::Cell;
-    use std::rc::Rc;
-
-    let ctx = egui::Context::default();
-    let mut lat = String::new();
-    let mut lon = String::new();
-    let lat_id = egui::Id::new("publish_lat");
-    let lon_id = egui::Id::new("publish_lon");
-    let both_seen = Rc::new(Cell::new(false));
-
-    let mut frame = |ctx: &egui::Context| {
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(500.0, 700.0),
-            )),
-            ..Default::default()
-        };
-        let _ = ctx.run(input, |ctx| {
-            draw_publish_sheet_view(
-                ctx,
-                crate::i18n::Lang::system(),
-                &mut lat,
-                &mut lon,
-                500.0,
-                false,
-            );
-            both_seen.set(
-                both_seen.get()
-                    || (ctx.read_response(lat_id).is_some() && ctx.read_response(lon_id).is_some()),
-            );
-        });
-    };
-
-    frame(&ctx);
-    frame(&ctx);
-    assert!(
-        both_seen.get(),
-        "both publish fields are addressable by their stable ids"
-    );
-
-    ctx.memory_mut(|memory| memory.request_focus(lat_id));
-    frame(&ctx);
-    assert_eq!(ctx.memory(|memory| memory.focused()), Some(lat_id));
-
-    ctx.memory_mut(|memory| memory.request_focus(lon_id));
-    frame(&ctx);
-    assert_eq!(ctx.memory(|memory| memory.focused()), Some(lon_id));
 }
 
 #[test]

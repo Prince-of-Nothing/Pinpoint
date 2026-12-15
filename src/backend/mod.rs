@@ -26,7 +26,7 @@ pub mod rest;
 use crate::models::{
     AdminAuditEntry, CheckIn, DiagnosticReport, EmergencyAlert, FriendLocation, Friendship,
     LocationPoint, LocationShare, Message, MessageConversation, MessageThread, PlaceNote,
-    SessionInfo, User,
+    SessionInfo, SharedRoute, User,
 };
 use crate::osm::{MapCapabilities, Route, SearchPlace};
 use crate::security::message_crypto::{MessagePublicBundle, SealedMessage};
@@ -199,6 +199,19 @@ pub trait LocationBackend: BackendBounds {
     ) -> BackendFuture<'a, ()>;
     fn delete_share<'a>(&'a self, share_id: i64) -> BackendFuture<'a, ()>;
     fn get_friend_locations<'a>(&'a self) -> BackendFuture<'a, Vec<FriendLocation>>;
+    /// Turn one friend's "also show my routes" switch on or off (exact shares only).
+    fn set_share_route<'a>(&'a self, share_id: i64, on: bool) -> BackendFuture<'a, ()>;
+    /// Start (or replace) the route shown to friends. Returns how many can see it.
+    fn set_shared_route<'a>(
+        &'a self,
+        destination_name: &'a str,
+        destination: (f64, f64),
+        path: &'a [(f64, f64)],
+        duration_s: i64,
+    ) -> BackendFuture<'a, usize>;
+    fn clear_shared_route<'a>(&'a self) -> BackendFuture<'a, ()>;
+    /// The caller's own shared route and the ones friends show them.
+    fn get_shared_routes<'a>(&'a self) -> BackendFuture<'a, Vec<SharedRoute>>;
     fn publish_location<'a>(
         &'a self,
         latitude: f64,

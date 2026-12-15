@@ -121,7 +121,6 @@ pub(super) struct BookmarkState {
 /// State for the Sharing group. See `PinpointAppUI`.
 pub(super) struct SharingState {
     // Sharing screen
-    pub(super) direction: String,
     pub(super) precision: String,
     pub(super) duration: String,
     pub(super) selected_friendship: Option<i64>,
@@ -132,7 +131,6 @@ pub(super) struct SharingState {
 impl Default for SharingState {
     fn default() -> Self {
         Self {
-            direction: "to_friend".to_string(),
             precision: "exact".to_string(),
             duration: String::new(),
             selected_friendship: None,
@@ -188,8 +186,6 @@ impl Default for MessagesState {
 pub(super) struct MapViewState {
     // Map screen: persistent publish inputs (a fresh String every frame
     // would swallow typing)
-    pub(super) publish_lat: String,
-    pub(super) publish_lon: String,
     // Search query input (results live in AppData)
     pub(super) search_query: String,
     /// First map view asked for location; a grant retries the fix once.
@@ -198,6 +194,14 @@ pub(super) struct MapViewState {
     /// Locate was pressed and stays on: fixes keep coming (see `ui/map.rs`).
     pub(super) follow_me: bool,
     pub(super) last_follow_fix: Option<std::time::Instant>,
+    /// The online map offer was put aside for this run.
+    pub(super) online_prompt_dismissed: bool,
+    /// Set while asking to use Wi-Fi, with what the person was trying to do.
+    pub(super) wifi_prompt: Option<super::spot_pick::Wanted>,
+    /// A form waiting for the position the device is looking up.
+    pub(super) awaiting_fix: Option<super::spot_pick::Form>,
+    /// Set while the next map click is the person's own spot (see `ui/spot_pick.rs`).
+    pub(super) pick: Option<super::spot_pick::SpotPick>,
     /// Last point reported by the Android MapLibre WebView bridge.
     pub(super) webview_click: Option<(f64, f64)>,
 }

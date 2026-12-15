@@ -1720,6 +1720,121 @@
         ]
       }
     },
+    "/api/v1/locations/route": {
+      "put": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Share a planned route",
+        "operationId": "put_api_v1_locations_route",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "destination_name": {
+                    "type": "string"
+                  },
+                  "destination_lat": {
+                    "type": "number"
+                  },
+                  "destination_lon": {
+                    "type": "number"
+                  },
+                  "path": {
+                    "type": "array"
+                  },
+                  "duration_s": {
+                    "type": "integer"
+                  }
+                },
+                "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "Stop sharing a route",
+        "operationId": "delete_api_v1_locations_route",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/routes": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "summary": "List shared routes",
+        "operationId": "get_api_v1_locations_routes",
+        "responses": {
+          "200": {
+            "description": "Success. The body is JSON; the handler defines its fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/locations/history": {
       "get": {
         "tags": [
@@ -2026,6 +2141,9 @@
                   },
                   "label": {
                     "type": "string"
+                  },
+                  "share_route": {
+                    "type": "boolean"
                   }
                 },
                 "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."
@@ -2097,6 +2215,9 @@
                   },
                   "duration_hours": {
                     "type": "integer"
+                  },
+                  "share_route": {
+                    "type": "boolean"
                   }
                 },
                 "description": "Fields this handler reads. Types are as the handler uses them; a field with no type is read as any JSON value."

@@ -13,7 +13,6 @@ use super::tokens;
 
 /// The semantic colours of one theme. The values come from `tokens.rs`, which is
 /// generated from `design/tokens.json`.
-#[allow(dead_code)] // The light palette is read by the parity test until the theme switch lands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Palette {
     pub bg: Color32,
@@ -38,7 +37,7 @@ pub(crate) struct Palette {
     pub success: Color32,
 }
 
-/// Forest-night theme, the palette the native client draws with
+/// Forest-night theme, chosen under Profile and settings
 /// (`[data-theme="dark"]` in the web shell).
 pub(crate) const DARK: Palette = Palette {
     bg: tokens::dark::BG,
@@ -57,8 +56,7 @@ pub(crate) const DARK: Palette = Palette {
     success: tokens::dark::SUCCESS,
 };
 
-/// Limestone theme (`:root` in the web shell). Not applied yet.
-#[allow(dead_code)] // Read by the tests until the theme switch lands.
+/// Limestone theme (`:root` in the web shell), the default.
 pub(crate) const LIGHT: Palette = Palette {
     bg: tokens::light::BG,
     panel: tokens::light::PANEL,
@@ -77,7 +75,8 @@ pub(crate) const LIGHT: Palette = Palette {
 };
 
 thread_local! {
-    /// The palette the frame draws with on this thread. Dark until the user chooses light.
+    /// The palette the frame draws with on this thread. Dark until the first frame applies the
+    /// saved choice.
     static ACTIVE: std::cell::Cell<Palette> = const { std::cell::Cell::new(DARK) };
 }
 
@@ -86,16 +85,90 @@ pub(crate) fn active() -> Palette {
     ACTIVE.with(std::cell::Cell::get)
 }
 
-/// True when the light palette is in use.
-pub(crate) fn is_light() -> bool {
-    active() == LIGHT
+/// One colour theme offered under Profile and settings.
+pub(crate) struct Theme {
+    /// Saved in preferences, and the web's `data-theme` value.
+    pub id: &'static str,
+    pub name: &'static str,
+    pub palette: Palette,
 }
 
-/// Match the frame to the user's choice: dark by default, light when chosen. The egui style is
-/// rebuilt only when the choice changes.
-pub(crate) fn sync_theme(ctx: &egui::Context, light: bool) {
-    if is_light() != light {
-        ACTIVE.with(|cell| cell.set(if light { LIGHT } else { DARK }));
+macro_rules! palette {
+    ($theme:ident) => {
+        Palette {
+            bg: tokens::$theme::BG,
+            panel: tokens::$theme::PANEL,
+            panel_2: tokens::$theme::PANEL_2,
+            border: tokens::$theme::BORDER,
+            control_border: tokens::$theme::CONTROL_BORDER,
+            text: tokens::$theme::TEXT,
+            muted: tokens::$theme::MUTED,
+            accent: tokens::$theme::ACCENT,
+            accent_ink: tokens::$theme::ACCENT_INK,
+            live: tokens::$theme::LIVE,
+            danger: tokens::$theme::DANGER,
+            live_ink: tokens::$theme::LIVE_INK,
+            focus_fill: tokens::$theme::FOCUS_FILL,
+            success: tokens::$theme::SUCCESS,
+        }
+    };
+}
+
+/// Every theme, the default first.
+pub(crate) const THEMES: [Theme; 6] = [
+    Theme {
+        id: "light",
+        name: "Limestone",
+        palette: LIGHT,
+    },
+    Theme {
+        id: "dark",
+        name: "Forest night",
+        palette: DARK,
+    },
+    Theme {
+        id: "midnight",
+        name: "Midnight",
+        palette: palette!(midnight),
+    },
+    Theme {
+        id: "sand",
+        name: "Sand",
+        palette: palette!(sand),
+    },
+    Theme {
+        id: "ocean",
+        name: "Ocean",
+        palette: palette!(ocean),
+    },
+    Theme {
+        id: "contrast",
+        name: "High contrast",
+        palette: palette!(contrast),
+    },
+];
+
+/// The theme saved as `id`, or the default for one this version does not know.
+pub(crate) fn theme_by_id(id: &str) -> &'static Theme {
+    THEMES.iter().find(|t| t.id == id).unwrap_or(&THEMES[0])
+}
+
+/// True when a palette is drawn on a light ground.
+pub(crate) fn is_light_palette(palette: Palette) -> bool {
+    let [r, g, b, _] = palette.bg.to_array();
+    u16::from(r) + u16::from(g) + u16::from(b) > 3 * 128
+}
+
+/// True when the palette in use is a light one.
+pub(crate) fn is_light() -> bool {
+    is_light_palette(active())
+}
+
+/// Match the frame to the chosen theme. The egui style is rebuilt only when it changes.
+pub(crate) fn sync_theme(ctx: &egui::Context, id: &str) {
+    let palette = theme_by_id(id).palette;
+    if active() != palette {
+        ACTIVE.with(|cell| cell.set(palette));
         apply(ctx);
     }
 }
@@ -182,6 +255,9 @@ fn themed_shadow(palette: &Palette, offset_y: i8, blur: u8, dark_alpha: u8) -> e
     }
 }
 
+/// Inner padding of a text field, so it is as tall and easy to hit as a button.
+pub(crate) const FIELD_MARGIN: Margin = Margin::symmetric(12, 10);
+
 /// Card radius in points; used by [`card`] and matching custom frames.
 pub const CARD_RADIUS: u8 = 14;
 
@@ -197,7 +273,7 @@ pub fn apply(ctx: &egui::Context) {
     visuals.panel_fill = bg_col();
     visuals.window_fill = panel_col();
     visuals.extreme_bg_color = bg_col();
-    visuals.text_edit_bg_color = Some(bg_col());
+    visuals.text_edit_bg_color = Some(panel2_col());
     visuals.faint_bg_color = panel2_col();
     visuals.code_bg_color = panel2_col();
     visuals.window_stroke = Stroke::new(1.0_f32, border_col());
@@ -328,11 +404,11 @@ pub fn card<R>(
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::InnerResponse<R> {
     egui::Frame::new()
-        .fill(panel2_col())
+        .fill(panel_col())
         .stroke(Stroke::new(1.0_f32, border_col()))
         .shadow(card_shadow())
         .corner_radius(CornerRadius::same(CARD_RADIUS))
-        .inner_margin(Margin::same(16))
+        .inner_margin(Margin::same(20))
         .show(ui, add_contents)
 }
 
@@ -575,7 +651,7 @@ mod tests {
 
     #[test]
     fn control_edges_reach_three_to_one_on_both_themes() {
-        for (name, palette) in [("dark", DARK), ("light", LIGHT)] {
+        for (name, palette) in THEMES.iter().map(|t| (t.id, t.palette)) {
             assert!(
                 contrast(palette.control_border, palette.panel_2) >= 3.0,
                 "{name} control border on panel-2"
@@ -691,7 +767,7 @@ mod tests {
     #[test]
     fn button_variants_are_five_and_their_text_passes_contrast() {
         assert_eq!(ButtonVariant::ALL.len(), 5);
-        for (name, palette) in [("dark", DARK), ("light", LIGHT)] {
+        for (name, palette) in THEMES.iter().map(|t| (t.id, t.palette)) {
             assert!(
                 contrast(palette.accent_ink, palette.accent) >= 4.5,
                 "{name} primary text"
@@ -722,55 +798,51 @@ mod tests {
     }
 
     #[test]
-    fn light_theme_pairs_meet_their_contrast_targets() {
-        let p = LIGHT;
-        for surface in [p.bg, p.panel, p.panel_2] {
+    fn every_theme_meets_its_contrast_targets() {
+        for theme in &THEMES {
+            let (name, p) = (theme.id, theme.palette);
+            for surface in [p.bg, p.panel, p.panel_2] {
+                for (what, ink) in [
+                    ("text", p.text),
+                    ("muted text", p.muted),
+                    ("accent text", p.accent),
+                    ("danger text", p.danger),
+                    ("success text", p.success),
+                ] {
+                    assert!(
+                        contrast(ink, surface) >= 4.5,
+                        "{name} {what} on {surface:?}"
+                    );
+                }
+            }
+            for (what, ink, fill) in [
+                ("live ink", p.live_ink, p.live),
+                ("primary label", p.accent_ink, p.accent),
+                ("danger label", p.accent_ink, p.danger),
+                ("text on focus", p.text, p.focus_fill),
+            ] {
+                assert!(contrast(ink, fill) >= 4.5, "{name} {what}");
+            }
+            assert!(contrast(p.accent, p.focus_fill) >= 3.0, "{name} focus ring");
             assert!(
-                contrast(p.text, surface) >= 4.5,
-                "light text on {surface:?}"
-            );
-            assert!(
-                contrast(p.muted, surface) >= 4.5,
-                "light muted text on {surface:?}"
-            );
-            assert!(
-                contrast(p.accent, surface) >= 4.5,
-                "light accent text on {surface:?}"
-            );
-            assert!(
-                contrast(p.danger, surface) >= 4.5,
-                "light danger text on {surface:?}"
-            );
-            assert!(
-                contrast(p.success, surface) >= 4.5,
-                "light success text on {surface:?}"
+                contrast(p.control_border, p.panel) >= 3.0,
+                "{name} control edge"
             );
         }
-        assert!(
-            contrast(p.live_ink, p.live) >= 4.5,
-            "light live ink on the live fill"
-        );
-        assert!(
-            contrast(p.accent_ink, p.accent) >= 4.5,
-            "light primary label"
-        );
-        assert!(
-            contrast(p.accent_ink, p.danger) >= 4.5,
-            "light danger label"
-        );
-        assert!(
-            contrast(p.text, p.focus_fill) >= 4.5,
-            "light text on the focus fill"
-        );
-        assert!(
-            contrast(p.accent, p.focus_fill) >= 3.0,
-            "light focus ring on the focus fill"
-        );
     }
 
     #[test]
-    fn the_theme_preference_defaults_to_dark() {
-        assert!(!crate::prefs::LocalPrefs::default().light_theme);
+    fn theme_ids_are_unique_and_unknown_ones_fall_back_to_the_default() {
+        let mut ids: Vec<_> = THEMES.iter().map(|t| t.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), THEMES.len());
+        assert_eq!(theme_by_id("no-such-theme").id, "light");
+    }
+
+    #[test]
+    fn the_theme_preference_defaults_to_light() {
+        assert!(crate::prefs::LocalPrefs::default().light_theme);
     }
 
     #[test]

@@ -278,6 +278,91 @@ impl Lang {
         }
     }
 
+    /// The language's name in English, so it can be found by searching for it.
+    pub fn english_name(self) -> &'static str {
+        use Lang::*;
+        match self {
+            En => "English",
+            Ro => "Romanian",
+            Ru => "Russian",
+            Fr => "French",
+            De => "German",
+            Es => "Spanish",
+            Pt => "Portuguese",
+            It => "Italian",
+            Nl => "Dutch",
+            Pl => "Polish",
+            Uk => "Ukrainian",
+            Be => "Belarusian",
+            Tr => "Turkish",
+            Ar => "Arabic",
+            He => "Hebrew",
+            Fa => "Persian",
+            Hi => "Hindi",
+            Bn => "Bengali",
+            Zh => "Chinese",
+            Ja => "Japanese",
+            Ko => "Korean",
+            Vi => "Vietnamese",
+            Th => "Thai",
+            Id => "Indonesian",
+            El => "Greek",
+            Cs => "Czech",
+            Sk => "Slovak",
+            Hu => "Hungarian",
+            Bg => "Bulgarian",
+            Hr => "Croatian",
+            Sr => "Serbian",
+            Lt => "Lithuanian",
+            Lv => "Latvian",
+            Et => "Estonian",
+            Fi => "Finnish",
+            Sv => "Swedish",
+            No => "Norwegian",
+            Da => "Danish",
+            Is => "Icelandic",
+            Ca => "Catalan",
+            Eu => "Basque",
+            Gl => "Galician",
+            Af => "Afrikaans",
+            Sw => "Swahili",
+            Am => "Amharic",
+            Yo => "Yoruba",
+            Ig => "Igbo",
+            Zu => "Zulu",
+            Sq => "Albanian",
+            Mk => "Macedonian",
+            Bs => "Bosnian",
+            Ka => "Georgian",
+            Hy => "Armenian",
+            Az => "Azerbaijani",
+            Kk => "Kazakh",
+            Uz => "Uzbek",
+            Mn => "Mongolian",
+            Ne => "Nepali",
+            Si => "Sinhala",
+            Ta => "Tamil",
+            Te => "Telugu",
+            Ml => "Malayalam",
+            Kn => "Kannada",
+            Gu => "Gujarati",
+            Mr => "Marathi",
+            Pa => "Punjabi",
+            Ur => "Urdu",
+            Ps => "Pashto",
+            So => "Somali",
+            Ha => "Hausa",
+            Rw => "Kinyarwanda",
+            Ny => "Chichewa",
+            Mg => "Malagasy",
+            St => "Sesotho",
+            Tn => "Setswana",
+            Xh => "Xhosa",
+            Sn => "Shona",
+            Nn => "Dutch (Netherlands)",
+        }
+    }
+
     /// Parse a locale string (`ro-MD`, `ro_MD`, `ro`, `ru-RU`) into a Lang.
     pub fn from_locale(locale: &str) -> Option<Self> {
         let base = locale.split(['-', '_']).next().unwrap_or("").to_lowercase();
@@ -375,7 +460,10 @@ fn en() -> HashMap<&'static str, &'static str> {
     m.insert(REJECT, "Reject");
     m.insert(AWAITING_RESPONSE, "awaiting response");
     m.insert(LOCATION_SHARING, "Location Sharing");
-    m.insert(NO_SHARING, "No location sharing permissions");
+    m.insert(
+        NO_SHARING,
+        "You are not sharing your location with anyone yet.",
+    );
     m.insert(PAUSE, "Pause");
     m.insert(RESUME, "Resume");
     m.insert(NAVIGATE_TO_FRIEND, "Navigate to a friend");

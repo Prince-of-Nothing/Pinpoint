@@ -104,7 +104,7 @@ quick-xml = "0.41"
 aead = "0.6"
 aes-gcm = "0.11"
 argon2 = "0.6"
-base64 = { version = "0.22", features = ["std"] }
+base64 = { version = "0.23", features = ["std"] }
 chrono = "0.4"
 crypto-common = "0.1.5"
 generic-array = "0.14"
@@ -112,7 +112,7 @@ hybrid-array = "0.4"
 hmac = "0.12"
 rand = "0.8"
 sha1 = "0.10"
-sha2 = "0.10"
+sha2 = "0.11"
 typenum = "1.15"
 zeroize = "1.7"
 
@@ -121,7 +121,7 @@ zeroize = "1.7"
 # Protocol; see ADR-0023 for the threat model and limits.
 x25519-dalek = { version = "2", features = ["static_secrets"] }
 ed25519-dalek = { version = "2", features = ["rand_core"] }
-hkdf = "0.12"
+hkdf = "0.13"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # On-device place search (src/offline_search.rs) reads the installed FTS5 index,
@@ -158,7 +158,7 @@ which = "8.0"
 axum = "0.7"
 # Panic guard for the HTTP services (`server::guard`). Already in the lock file through
 # the axum stack; only the `catch-panic` layer is enabled here.
-tower-http = { version = "0.6", default-features = false, features = ["catch-panic"] }
+tower-http = { version = "0.7", default-features = false, features = ["catch-panic"] }
 sqlx = { version = "0.8", default-features = false, features = [
   "runtime-tokio-rustls",
   "postgres",

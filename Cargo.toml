@@ -98,7 +98,7 @@ regex = "1"
 qrcode = { version = "0.15", default-features = false }
 # GPX and KML import/export for tracks. The parser reads elements and the five
 # predefined entities only: DTD entity declarations are never expanded.
-quick-xml = "0.41"
+quick-xml = "0.42"
 
 # Security dependencies
 aead = "0.6"

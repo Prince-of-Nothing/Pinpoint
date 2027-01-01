@@ -115,7 +115,7 @@ jobs:
           fi
 
       - name: Upload manifest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: offline-manifest-${{ inputs.region }}
           path: dist/offline/${{ inputs.region }}/manifest.json

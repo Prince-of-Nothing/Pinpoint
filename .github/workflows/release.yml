@@ -266,7 +266,7 @@ jobs:
         run: |
           ./scripts/check-release.ps1 -SkipHealth -Apk "dist/pinpoint-android-$env:VERSION.apk"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-apk
           path: dist/*
@@ -376,7 +376,7 @@ jobs:
           if (-not $setup) { throw "cargo packager did not produce a setup .exe" }
           Copy-Item $setup.FullName "dist/pinpoint-desktop-windows-x64-$version-setup.exe"
           Write-Host "built pinpoint-desktop-windows-x64-$version-setup.exe"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-windows
           path: |
@@ -486,7 +486,7 @@ jobs:
           desktop-file-validate "$appdir/pinpoint.desktop"
           ARCH=x86_64 "$tool" "$appdir" "dist/pinpoint-desktop-linux-x86_64-$version.AppImage"
           chmod +x "dist/pinpoint-desktop-linux-x86_64-$version.AppImage"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-linux
           path: |
@@ -607,7 +607,7 @@ jobs:
             -fs HFS+ -format UDZO -imagekey zlib-level=9 -ov \
             "dist/pinpoint-desktop-macos-$version.dmg"
           hdiutil verify "dist/pinpoint-desktop-macos-$version.dmg"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-macos
           path: |
@@ -653,7 +653,7 @@ jobs:
           (cd "$work" && zip -qry "$ipa" Payload)
           unzip -l "$ipa" | grep -Fq "Payload/Pinpoint.app/pinpoint-desktop"
           echo "built pinpoint-ios-$version-unsigned.ipa (build $build)"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-ios
           path: dist/*.ipa
@@ -1211,7 +1211,7 @@ jobs:
             echo '```'
           } >>"$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-checksums
           path: dist/SHA256SUMS.txt

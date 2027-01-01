@@ -247,7 +247,7 @@ jobs:
       - name: Build web app bins (native stubs)
         run: cargo build --locked --bin pinpoint-web --bin pinpoint-weba --bin pinpoint-webk
       - name: Upload macOS binary artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pinpoint-desktop-macos
           path: target/release/pinpoint-desktop
@@ -317,7 +317,7 @@ jobs:
           if (-not (Test-Path $exePath)) { throw "Missing binary: $exePath" }
           Compress-Archive -Path $exePath -DestinationPath $zipPath -Force
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pinpoint-desktop-windows
           path: pinpoint-desktop-windows.zip
